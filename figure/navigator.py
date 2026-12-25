@@ -20,16 +20,17 @@ def browser(figure, path):
     with tempfile.TemporaryDirectory() as folder:
         page = Path(folder, "page.html")
         page.write_text(f'<!DOCTYPE html><meta charset=utf-8><body style="margin:0">{figure.paper()}', encoding="utf-8")
-        program = next(filter(shutil.which, ("chromium", "google-chrome", "chromium-browser")), None)
-        if not program:
-            raise ValueError("the light picture needs chromium or google-chrome. --mode dark works without it")
-        try:
-            subprocess.run([program, "--headless", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={folder}/profile",
-                            f"--window-size={figure.width},{figure.height}", f"--screenshot={path.absolute()}", str(page)],
-                           capture_output=True, timeout=60, check=True)
-        except subprocess.SubprocessError as why:
-            said = (why.stderr or b"").decode(errors="replace").strip().splitlines()
-            raise ValueError(f"{program} could not draw the light picture" + (f": {said[0]}" if said else "")) from None
+        why = "the light picture needs chromium or google-chrome. --mode dark works without it"
+        # One can be there and fail, as where the system denies it a sandbox. Then another may do.
+        for program in filter(shutil.which, ("chromium", "google-chrome", "chromium-browser")):
+            try:
+                return subprocess.run([program, "--headless", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={folder}/{program}",
+                                       f"--window-size={figure.width},{figure.height}", f"--screenshot={path.absolute()}", str(page)],
+                                      capture_output=True, timeout=60, check=True)
+            except subprocess.SubprocessError as wrong:
+                said = (wrong.stderr or b"").decode(errors="replace").strip().splitlines()
+                why = f"{program} could not draw the light picture" + (f": {said[0]}" if said else "")
+        raise ValueError(why)
 
 
 def put(path, write):
