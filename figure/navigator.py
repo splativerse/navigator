@@ -27,8 +27,9 @@ def browser(figure, path):
             subprocess.run([program, "--headless", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={folder}/profile",
                             f"--window-size={figure.width},{figure.height}", f"--screenshot={path.absolute()}", str(page)],
                            capture_output=True, timeout=60, check=True)
-        except subprocess.SubprocessError:
-            raise ValueError(f"{program} could not draw the light picture") from None
+        except subprocess.SubprocessError as why:
+            said = (why.stderr or b"").decode(errors="replace").strip().splitlines()
+            raise ValueError(f"{program} could not draw the light picture" + (f": {said[0]}" if said else "")) from None
 
 
 def put(path, write):
