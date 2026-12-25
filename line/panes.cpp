@@ -84,10 +84,7 @@ void Link::menu(QMenu& menu, const QString& id) {
 
 // ---- What is gray in a pane that is not the active one
 
-void rest(QWidget* w, bool is) {
-    w->setProperty("rest", is);
-    w->style()->unpolish(w), w->style()->polish(w), w->update();
-}
+void rest(QWidget* w, bool is) { w->setProperty("rest", is), restyle(w); }
 
 QPixmap rested(const QPixmap& picture, const QJsonArray& where, const Look& look) {
     auto image = picture.toImage().convertToFormat(QImage::Format_RGB32);
@@ -305,11 +302,12 @@ void FigurePane::draw() {
     auto now = link.now;
     if (moving) now["from"] = from; // the line hears of it when the move is over
     auto words = figure::arguments(program, data, now, now["at"].toString(), look.mode, width, folder.filePath("figure"), folder.filePath("map")).mid(1);
+    if (valued) words << "--valued";
     // Bare bytes are faster than a PNG, but there are only dark ones.
     if (look.mode == "dark") words.replace(words.indexOf("--draw"), "--raw");
     if (drawing.state() == QProcess::NotRunning) drawing.start("python3", {program, "--serve"});
     drawing.write(QJsonDocument(QJsonArray::fromStringList(words)).toJson(QJsonDocument::Compact) + "\n");
-    busy = true;
+    busy = true, asked = now["at"].toString();
 }
 
 void FigurePane::take(const QString& error) {
@@ -333,7 +331,7 @@ void FigurePane::take(const QString& error) {
     if (drawn) drawn(page->size());
     if (!link.tell) return;
     const auto plates = std::count_if(page->places.begin(), page->places.end(), [](const auto& p) { return p.toObject()["drawn"].toBool(); });
-    link.tell(QJsonDocument(QJsonObject{{"shows", link.now["at"]}, {"title", title}, {"mode", look.mode}, {"width", page->width()}, {"room", scroll->viewport()->width()}, {"places", page->places.size()}, {"plates", int(plates)}, {"from", page->strip["from"]}, {"of", page->strip["of"]},
+    link.tell(QJsonDocument(QJsonObject{{"shows", asked}, {"title", title}, {"mode", look.mode}, {"width", page->width()}, {"room", scroll->viewport()->width()}, {"places", page->places.size()}, {"plates", int(plates)}, {"from", page->strip["from"]}, {"of", page->strip["of"]},
                                                  {"back", int(std::count_if(bodies.begin(), bodies.end(), [](const auto& b) { return b.toObject()["back"].toBool(); }))}}).toJson(QJsonDocument::Compact));
 }
 
@@ -343,15 +341,13 @@ LinePane::LinePane(Link& link, const Look& look, const QString& program)
     : link(link), look(look), program(program), past(new Past(look)), prompt(new QLabel(">")), choices(new QLabel), entry(new Entry) {
     entry->cursor = [this] { return QColor(entry->resting ? this->look.thin : this->look.accent); };
     past->installEventFilter(entry);
-    past->setMinimumHeight(past->lines(2));
     past->copy = [this](const QString& text) { QGuiApplication::clipboard()->setText(text), note("Copied: " + text); };
     past->send = [this](const QString& text) { this->link.send(text); };
     if (link.tell) past->tell = [this, last = QString()](const QString& text) mutable { if (std::exchange(last, text) != text) this->link.tell(QJsonDocument(QJsonObject{{"past", text}}).toJson(QJsonDocument::Compact)); };
-    choices->setFont(letters::font(look.small, look.scale)), choices->setTextFormat(Qt::RichText), choices->setWordWrap(true), choices->setFocusPolicy(Qt::NoFocus);
-    choices->setTextInteractionFlags(Qt::LinksAccessibleByMouse), choices->setContentsMargins(4, 2, 4, 2), choices->hide();
-    prompt->setFont(letters::font(look.large, look.scale)), entry->setFont(letters::font(look.large, look.scale));
-    auto* bottom = new QHBoxLayout;
-    bottom->setContentsMargins(4, 0, 4, 4), bottom->setSpacing(6), bottom->addWidget(prompt), bottom->addWidget(entry, 1);
+    choices->setTextFormat(Qt::RichText), choices->setWordWrap(true), choices->setFocusPolicy(Qt::NoFocus);
+    choices->setTextInteractionFlags(Qt::LinksAccessibleByMouse), choices->hide();
+    bottom->addWidget(prompt), bottom->addWidget(entry, 1);
+    resized();
     auto* all = new QVBoxLayout(this);
     all->setContentsMargins(0, 0, 0, 0), all->setSpacing(0);
     all->addWidget(past, 1), all->addWidget(choices), all->addLayout(bottom);
@@ -384,6 +380,23 @@ LinePane::LinePane(Link& link, const Look& look, const QString& program)
         menu.exec(past->mapToGlobal(at));
     });
     link.listeners.push_back([this](const QJsonObject& change) { hear(change); });
+}
+
+void LinePane::resized() {
+    past->resized();
+    for (QWidget* w : {static_cast<QWidget*>(choices), static_cast<QWidget*>(prompt), static_cast<QWidget*>(entry)}) w->setFont(letters::font(look.small, look.scale));
+    // The sign and the words begin where they do in the history.
+    const auto [sign, words] = past->begins();
+    const int gap = words - sign - prompt->fontMetrics().horizontalAdvance('>') - 2; // 2: inside of a QLineEdit
+    bottom->setContentsMargins(sign, 2, 4, int(std::lround(8 * letters::unit(look.small, look.scale)))), bottom->setSpacing(std::max(0, gap));
+    choices->setContentsMargins(words, 2, 4, 2);
+}
+
+// With Ctrl the wheel changes the size, as elsewhere. The history lets it through.
+void LinePane::wheelEvent(QWheelEvent* e) {
+    if (!(e->modifiers() & Qt::ControlModifier) || !sized) return e->ignore();
+    turned += e->angleDelta().y();
+    if (const int steps = turned / 120) turned -= 120 * steps, sized(steps);
 }
 
 void LinePane::active(bool is) {
@@ -428,7 +441,7 @@ void LinePane::note(const QString& text) { past->note(text); }
 // Drawn here once more, for the width of the history, since letters of whole
 // pixels do not shrink well. It stays as it was.
 void LinePane::put(const QString& of) {
-    if (!pictures++ && grow) grow();
+    if (!pictures++ && past->sight() < past->lines(12) && grow) grow();
     const auto file = folder.filePath(QString("snapshot-%1").arg(pictures));
     if (const auto why = figure::write(file + ".jsonl", link.now, of); !why.isEmpty()) return note(why);
     const int place = past->note("the figure is being drawn"); // more lines may come before it is there
@@ -448,23 +461,26 @@ void LinePane::put(const QString& of) {
 
 // A body drawn large is there already, and only gets smaller here.
 void LinePane::paste(const QString& file, const QString& of) {
-    if (!pictures++ && grow) grow();
+    if (!pictures++ && past->sight() < past->lines(12) && grow) grow();
     QImage picture(file);
     if (picture.isNull()) return note("The picture of " + of + " cannot be read.");
-    const double fine = devicePixelRatioF() / letters::whole(devicePixelRatioF());
-    const QSize room(int(past->room() * fine), int(std::max(past->sight(), past->lines(8)) * fine));
-    if (picture.width() > room.width() || picture.height() > room.height()) picture = picture.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    picture.setDevicePixelRatio(fine);
-    past->picture(past->note(of), picture);
-    if (link.tell) link.tell(QString("{\"pasted\":\"%1\",\"width\":%2}").arg(of).arg(picture.width()));
+    const int place = past->note(of);
+    QTimer::singleShot(100, this, [=, this]() mutable { // the pane has its new height then
+        const double fine = devicePixelRatioF() / letters::whole(devicePixelRatioF());
+        const QSize room(int(past->room() * fine), int(std::max(past->sight(), past->lines(8)) * fine));
+        if (picture.width() > room.width() || picture.height() > room.height()) picture = picture.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        picture.setDevicePixelRatio(fine);
+        past->picture(place, picture);
+        if (link.tell) link.tell(QString("{\"pasted\":\"%1\",\"width\":%2}").arg(of).arg(picture.width()));
+    });
 }
 
 // ---- The values
 
 ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), title(new QLabel), rows(new QTreeWidget) {
     setFocusProxy(rows);
-    title->setFont(letters::font(look.large, look.scale)), title->setContentsMargins(8, 8, 8, 4);
-    rows->setFont(letters::font(look.small, look.scale)), rows->setColumnCount(3), rows->setHeaderHidden(true), rows->setRootIsDecorated(false), rows->setIndentation(0);
+    resized();
+    rows->setColumnCount(3), rows->setHeaderHidden(true), rows->setRootIsDecorated(false), rows->setIndentation(0);
     rows->setFrameShape(QFrame::NoFrame), rows->setFocusPolicy(Qt::NoFocus), rows->setSelectionMode(QAbstractItemView::NoSelection), rows->setContextMenuPolicy(Qt::CustomContextMenu);
     rows->header()->setStretchLastSection(false), rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents), rows->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* all = new QVBoxLayout(this);
@@ -487,6 +503,12 @@ ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), t
         const auto key = o["changed"].toString();
         if (o.contains("now") || key == "at" || key == "bodies") show();
     });
+}
+
+void ValuesPane::resized() {
+    title->setFont(letters::font(look.large, look.scale)), title->setContentsMargins(8, 8, 8, 4);
+    rows->setFont(letters::font(look.small, look.scale)), rows->setMinimumWidth(0);
+    show();
 }
 
 void ValuesPane::active(bool is) { resting = !is, rest(title, resting), show(); }
