@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
                         {"letters", "How large the letters in the navigator's history and line are.", "small,large", "1,2"},
                         {"window", "The program of the navigator's window.", "file", beside + "ray_navigator"},
                         {"ray", "The program of Ray.", "file", nearby("ray", "ray/build")},
+                        {"systems", "The folder with kept systems, which load takes by their short names.", "folder", QDir::cleanPath(QStringLiteral(NAVIGATOR_ROOT "/../bodies/system"))},
                         {"scenes", "The folder scenes of Ray. Without it, the one beside the folder of --ray.", "folder"}});
     options.process(app);
 
@@ -91,6 +92,8 @@ int main(int argc, char** argv) {
     line.shown = options.value("shown");
     Settings settings(options.value("settings"));
     line.settings = &settings;
+    line.systems = options.value("systems");
+    line.keepMappings(settings.folder() + "/mappings");
     line.readMappings = [&] { return Mappings(QStringLiteral(NAVIGATOR_ROOT "/line/mappings"), settings.folder() + "/mappings"); };
     // Soon after a change, and at the end.
     QTimer writing;
@@ -216,6 +219,26 @@ int main(int argc, char** argv) {
         return {};
     };
 
+    // A body drawn large takes some seconds, and nobody waits for it.
+    int paintings = 0;
+    std::vector<std::unique_ptr<QProcess>> painters; // they end with this program
+    if (options.isSet("plate")) line.paint = [&](const QJsonArray& bodies, const QString& of) -> QString {
+        const auto png = own.filePath(QString("picture-%1.png").arg(++paintings));
+        std::erase_if(painters, [](const auto& p) { return p->state() == QProcess::NotRunning; });
+        auto* run = painters.emplace_back(std::make_unique<QProcess>()).get();
+        run->setStandardOutputFile(png);
+        QObject::connect(run, &QProcess::finished, [&line, run, png, of](int code, QProcess::ExitStatus how) {
+            const auto words = QString::fromUtf8(run->readAllStandardError()).trimmed();
+            if (code || how != QProcess::NormalExit) line.tell({{"refused", "The picture of " + of + " cannot be drawn. " + words.section('\n', -1)}, {"from", "picture"}});
+            else line.tell({{"picture", png}, {"of", of}, {"plate", true}, {"text", (of + " " + words).trimmed()}});
+        });
+        run->start(options.value("plate"), {of, "900"});
+        if (!run->waitForStarted()) return "The picture cannot be drawn: " + run->errorString();
+        for (const auto& b : bodies) run->write(json(b.toObject()));
+        run->closeWriteChannel();
+        return {};
+    };
+
     // Everybody on the socket gets all of it now, and each change later.
     QLocalServer server;
     std::vector<QLocalSocket*> listeners;
@@ -224,6 +247,7 @@ int main(int argc, char** argv) {
     QTimer rests;
     rests.setSingleShot(true), rests.setInterval(700);
     QJsonObject moving;
+    QString wrote;  // what somebody typed for the entry that begins, if it says something shorter
     QString inside; // the entry whose command speaks now: typed, or of a pane
     const auto print = [&](const QJsonObject& e) {
         const auto by = e["by"].toString();
@@ -246,18 +270,20 @@ int main(int argc, char** argv) {
         for (auto* one : listeners) one->write(json(change));
         if (plain) printf("%s", json(change).constData()), fflush(stdout);
         if (change.contains("refused")) refused = true;
+        if (change["changed"] == "at" || change["changed"] == "bodies") screen.where = line.here(); // before all that is printed below
         if (plain) return;
         const auto from = change["from"].toString();
         // At a terminal, entries stand for all that commands say. A script gets every answer whole.
         if (screen.typing && change.contains("entry")) {
             const auto e = change["entry"].toObject();
+            wrote = e["typed"].toString();
             inside = e["done"].toBool() ? QString() : e["by"].toString().isEmpty() ? "typed" : "pane";
             return answers(e);
         }
         if (screen.typing && (change.contains("said") || change.contains("refused")) && (!inside.isEmpty() || (amount() == "quiet" && !change.contains("refused")))) return;
         if (screen.typing && change.contains("line") && inside == "pane") return;
         if (change.contains("line") && (from != "terminal" || !screen.typing)) screen.say("> " + change["line"].toString() + (from == "terminal" ? QString() : "   (" + from + ")"));
-        else if (change.contains("line")) screen.say("> " + change["line"].toString());
+        else if (change.contains("line")) screen.say("> " + (wrote.isEmpty() ? change["line"].toString() : wrote));
         for (const char* key : {"said", "refused"})
             if (change.contains(key)) screen.say(change[key].toString());
         if (change.contains("picture")) {
@@ -287,6 +313,7 @@ int main(int argc, char** argv) {
     ray.loads = [&](const QJsonObject& how) { hear({{"changed", "loading"}, {"to", how}}), line.showing(); };
     ray.runs = [&](bool now) { hear({{"changed", "running"}, {"to", now}}), line.showing(); };
     line.watched = [&] { return std::any_of(listeners.begin(), listeners.end(), [](const auto* one) { return one->property("name") == "navigator"; }); };
+    line.quit = [&] { QTimer::singleShot(0, &app, &QCoreApplication::quit); }; // once everybody has heard of it
     line.openNavigator = [&]() -> QString {
         if (!server.isListening()) return "There is no socket for it: " + server.errorString();
         windows.push_back(child({}, [&](const QString& how) { hear({{"said", "The navigator " + how}, {"from", "navigator"}}), done(); }));
@@ -324,7 +351,7 @@ int main(int argc, char** argv) {
                         const auto [completed, offers] = line.complete(to.toStdString());
                         QJsonArray names;
                         for (const auto& name : offers) names << QString::fromStdString(name);
-                        one->write(json({{"completed", QString::fromStdString(completed)}, {"offers", names}}));
+                        one->write(json({{"completed", QString::fromStdString(completed)}, {"of", to}, {"offers", names}}));
                         continue;
                     }
                     // The first line may say who is there.
@@ -346,7 +373,6 @@ int main(int argc, char** argv) {
     QSocketNotifier keyboard(STDIN_FILENO, QSocketNotifier::Read);
     screen.prompt.complete = [&](const std::string& text) { return line.complete(text); };
     const auto one = [&](const QString& text) {
-        if (text.trimmed() == "quit") return app.quit();
         if (!text.trimmed().startsWith('#')) line.take(text, "terminal");
     };
     QObject::connect(&keyboard, &QSocketNotifier::activated, [&] {
@@ -359,6 +385,7 @@ int main(int argc, char** argv) {
         }
         if (screen.typing) {
             if (n == 1 && bytes[0] == 27) return line.cancel("terminal");
+            if (n == 1 && bytes[0] == 12) return printf("\x1b[H\x1b[2J"), screen.draw(); // Ctrl+L
             for (const auto& text : screen.prompt.type({bytes, size_t(n)})) one(QString::fromStdString(text));
             if (!screen.prompt.offers.empty()) {
                 QStringList names;
@@ -387,6 +414,7 @@ int main(int argc, char** argv) {
     screen.draw();
     app.exec();
     for (auto& w : windows) end(*w);
+    for (auto& p : painters) p->blockSignals(true), p->kill(), p->waitForFinished(); // nobody hears of them any more
     ray.leave();
     write();
     return refused && !screen.typing ? 1 : 0;

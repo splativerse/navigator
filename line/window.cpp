@@ -1,5 +1,6 @@
 // The application's window. It holds panes, and each is a view of the command
 // line: it sends lines of text and draws what it hears. Qt does the rest.
+#include "active.h"
 #include "figure.h"
 #include "light.h"
 #include "loading.h"
@@ -13,8 +14,10 @@
 #include <QMainWindow>
 #include <QLoggingCategory>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPalette>
 #include <QScreen>
+#include <QStyle>
 #include <QStyleHints>
 #include <QTabBar>
 #include <QVBoxLayout>
@@ -47,7 +50,9 @@ int main(int argc, char** argv) {
                                   "QTreeWidget::item:hover { background: %4; color: %2 } QDockWidget::title { background: %4; padding: 3px }"
                                   // The names of panes that lie behind each other, as the figure underlines the body one looks at.
                                   "QTabBar { background: %1; qproperty-drawBase: 0 } QTabBar::tab { background: %1; color: %3; border: 0; border-bottom: 1px solid %1; margin: 6px 0 2px 24px; padding: 2px 0 }"
-                                  "QTabBar::tab:selected { color: %2; border-bottom-color: %5 } QTabBar::tab:hover { color: %2 }")
+                                  "QTabBar::tab:selected { color: %2; border-bottom-color: %3 } QTabBar::tab:hover { color: %2 }"
+                                  // The pane that gets the keys has the accent, and the others are gray.
+                                  "QTabBar[active=\"true\"]::tab:selected { border-bottom-color: %5 } QLabel[rest=\"true\"] { color: %3 }")
                               .arg(look.page, look.ink, look.thin, look.faint, look.accent));
         return look.mode != was.mode;
     };
@@ -82,12 +87,27 @@ int main(int argc, char** argv) {
     auto* loading = new LoadingStrip(link, look);
     const int low = line->lowest() + loading->height();
     order->addWidget(loading), order->addWidget(line, 1);
+    lower->setFocusProxy(line);
     auto* below = pane("Line", lower, Qt::BottomDockWidgetArea);
     auto* side = pane("Values", values, Qt::TopDockWidgetArea);
     below->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
     window.splitDockWidget(top, side, Qt::Horizontal);
     side->hide();
     // System and light lie behind each other, with their names above them.
+    // The line gets the keys until somebody clicks into another pane.
+    Active active(window, look);
+    active.add(below, [line](bool is) { line->active(is); });
+    active.add(top, [drawing](bool is) { drawing->active(is); });
+    active.add(second, [light](bool is) { light->active(is); });
+    active.add(third, [space](bool is) { space->active(is); });
+    active.add(side, [values](bool is) { values->active(is); });
+    if (link.tell) active.told = [&](const QString& name) { link.tell("{\"active\":\"" + name + "\"}"); };
+    link.typing = [&] { active.to(below); };
+    // Tab completes words, so it cannot be Tab.
+    auto* over = new QAction("Give the keys to the other pane", &window);
+    over->setShortcut(Qt::Key_F6), over->setShortcutContext(Qt::ApplicationShortcut);
+    window.addAction(over);
+    QObject::connect(over, &QAction::triggered, &active, [&] { active.over(); });
     window.setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
     window.tabifyDockWidget(top, second), window.tabifyDockWidget(second, third);
     top->setWindowTitle("system"), second->setWindowTitle("light"), third->setWindowTitle("orbits");
@@ -165,11 +185,66 @@ int main(int argc, char** argv) {
         QTimer::singleShot(400, &window, [&window, to] { window.restoreState(to); });
     };
     drawing->trouble = light->trouble = [&](const QString& why) { line->note(why); };
+    // What a pane shows has to fit without scroll bars: the border above the line
+    // moves down for it, and if that is not enough the window grows, as far as the
+    // screen goes. Neither ever gets smaller by itself, or all would jump with each
+    // body, and a border that somebody has dragged stays where it is.
+    struct Hand : QObject {
+        bool dragged = false;
+        bool eventFilter(QObject* of, QEvent* e) override {
+            // The borders between the panes belong to the window itself.
+            if (e->type() == QEvent::MouseMove && of->isWidgetType() && static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton) dragged = true;
+            return false;
+        }
+    } hand;
+    window.installEventFilter(&hand);
+    QHash<QWidget*, QSize> wants;
+    bool widened = false;
+    int tries = 0;
+    std::function<void()> once;
+    const std::function<void()> fit = [&] {
+        for (auto* dock : {top, second}) {
+            const QSize size = wants.value(dock);
+            if (size.isEmpty() || hand.dragged || dock->isFloating() || dock->visibleRegion().isEmpty()) continue;
+            const auto screen = window.screen()->availableSize() * .95;
+            const bool fixed = window.isMaximized() || window.isFullScreen();
+            // First the width: a figure has a least one, and the bar at its right side.
+            const int bar = window.style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 2, lacks = size.width() + bar - dock->width();
+            const int wide = lacks > 4 ? lacks + 8 : 0; // it takes what room there is, so only a real lack counts
+            if (wide && !std::exchange(widened, true)) {
+                const bool beside = !side->isHidden() && !side->isFloating();
+                const int spare = beside ? std::max(0, side->width() - values->minimumSizeHint().width()) : 0;
+                if (!fixed && wide > spare) window.resize(std::min(window.width() + wide - spare, std::max(window.width(), screen.width())), window.height());
+                if (beside) window.resizeDocks({dock, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal);
+                QTimer::singleShot(100, &window, once); // with the sizes that came of it
+                return;
+            }
+            widened = false;
+            const int needs = size.height() + 1 + (wide ? bar : 0), more = needs - dock->height(), rest = below->isFloating() ? 0 : below->height();
+            if (more <= 0) continue;
+            const int grown = fixed ? 0 : std::clamp(more - std::max(0, rest - low), 0, std::max(0, screen.height() - window.height()));
+            const int line = std::max(low * 2 / 3, rest + grown - more), both = dock->height() + rest + grown;
+            const int tabs = window.height() - dock->height() - rest; // Qt counts the row of names as a part of the upper pane
+            window.resizeDocks({dock, below}, {both - line + std::max(0, tabs), line}, Qt::Vertical);
+            if (grown) window.resize(window.width(), window.height() + grown);
+            // The desktop gives a window its size later, and then the border may stand elsewhere.
+            if (tries++ < 3) QTimer::singleShot(100, &window, once);
+            return;
+        }
+        tries = 0;
+    };
+    once = fit;
+    drawing->drawn = [&, fit](const QSize& size) { wants[top] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
+    light->drawn = [&, fit](const QSize& size) { wants[second] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
+    for (auto* dock : {top, second}) QObject::connect(dock, &QDockWidget::visibilityChanged, &window, [&window, fit](bool is) { if (is) QTimer::singleShot(0, &window, fit); });
+    // The values take the width they need, and the figure has the rest.
+    if (!known && !side->isHidden()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
     drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {
         auto* arrange = menu.addMenu("Panes");
         for (auto* dock : panes)
             if (dock != below) arrange->addAction(dock->toggleViewAction());
         arrange->addSeparator();
+        arrange->addAction(over);
         auto* move = arrange->addAction("Move them about", [&](bool on) { show(on); });
         move->setCheckable(true), move->setChecked(bars);
         // Every pane on the desktop, and the line alone in this window. The
@@ -186,19 +261,10 @@ int main(int argc, char** argv) {
         });
         apart->setCheckable(true), apart->setChecked(!together.isEmpty());
         arrange->addAction("As at first", [&] {
+            hand.dragged = false;
             back(first);
+            QTimer::singleShot(600, &window, fit); // after the sizes that come back
         });
-    };
-    // The first figure may ask for a larger window, as far as the screen goes.
-    bool sized = known;
-    drawing->drawn = [&](const QSize& size) {
-        if (std::exchange(sized, true) || window.isMaximized() || window.isFullScreen()) return;
-        int tabs = 0; // the row of tabs above the figure
-        for (const auto* bar : window.findChildren<QTabBar*>())
-            if (bar->isVisible()) tabs = std::max(tabs, bar->sizeHint().height() + 8); // 8: the margins in the style
-        const int wanted = size.height() + 1 + tabs + low;
-        window.resize(QSize(window.width(), std::max(window.height(), wanted)).boundedTo(window.screen()->availableSize() * .95));
-        window.resizeDocks({top, below}, {window.height() - low, low}, Qt::Vertical);
     };
     line->grow = [&] { window.resizeDocks({top, below}, {window.height() / 2, window.height() / 2}, Qt::Vertical); };
     const auto again = [&] {
@@ -210,7 +276,7 @@ int main(int argc, char** argv) {
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &window, again);
     window.show();
     names();
-    line->setFocus();
+    active.to(below);
     link.hear();
     return app.exec();
 }

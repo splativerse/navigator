@@ -9,13 +9,14 @@ QJsonValue valueOf(const QJsonObject& body, const QString& name) {
     const auto v = body[name];
     return v.isObject() ? v.toObject()["value"] : v;
 }
-bool some(const QJsonValue& v) {
+} // namespace
+
+bool Filter::some(const QJsonValue& v) {
     if (v.isDouble()) return v.toDouble() != 0;
     if (v.isBool()) return v.toBool();
     static const QStringList nothing{"", "no", "none", "lost"};
     return v.isString() && !nothing.contains(v.toString());
 }
-} // namespace
 
 QString Filter::read(const QStringList& words, const QStringList& names) {
     static const QRegularExpression form("^([a-z][a-z0-9-]*)(?:(<=|>=|!=|=|<|>)(.+))?$");
@@ -64,4 +65,20 @@ QStringList Filter::passing(const std::vector<QJsonObject>& bodies) const {
     for (size_t k = 0; k < bodies.size(); ++k)
         if (stays[k]) ids << bodies[k]["id"].toString();
     return ids;
+}
+
+QStringList Filter::offers(const QString& start, const QStringList& names, const std::vector<QJsonObject>& bodies) {
+    const auto name = start.section(QRegularExpression("[!=<>]"), 0, 0), sign = start.contains("!=") ? QString("!=") : QString("=");
+    if (!names.contains(name)) return names;
+    QStringList values, all = names;
+    for (const auto& b : bodies)
+        if (const auto v = valueOf(b, name); v.isString() && !v.toString().isEmpty() && !values.contains(v.toString())) values << v.toString();
+    for (const auto& value : values) {
+        // A condition is one word, so a value of several goes by the longest that no other value has.
+        QString best;
+        for (const auto& word : value.split(' ', Qt::SkipEmptyParts))
+            if (word.size() > best.size() && (word == value || values.filter(word, Qt::CaseInsensitive).size() == 1)) best = word;
+        if (!best.isEmpty()) all << name + sign + best;
+    }
+    return all;
 }

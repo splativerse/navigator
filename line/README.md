@@ -23,23 +23,35 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 | `state BODY.PROPERTY VALUE` | state one value, and what depends on it follows |
 | `why BODY.PROPERTY` | where a value comes from |
 | `snapshot [BODY] [> FILE]` | the figure of a body as things are now, between the lines |
-| `seed NUMBER`, `load FILE`, `keep FILE` | another system, one from a file, or this one into a new file |
+| `picture [BODY]` | a body large, as it looks from space. `--plate` names the program that draws it, and it comes into the history when it is ready |
+| `seed NUMBER`, `load FILE`, `keep FILE` | another system, one from a file, or this one into a new file. The kept ones have short names: `load 1797`, `load 190`, and `load sun` for our own system |
 | `sort well`, `sort orbit` | the order of the table |
 | `filter [CONDITION ...]` | let the bodies step back that do not meet all of them. Alone, it takes the filter away |
 | `pan COLUMNS` | move along a figure that does not fit |
 | `undo` | take back the last change |
 | `show [NUMBER]` | all that an answer holds, by the number behind it, or the last one that has more to say |
+| `list [WHAT]` | what is here: what circles the body, or `places`, `systems`, `settings`, `mappings`, `changes`, `scenes`, `history`, `commands`. With a body, what circles that one |
+| `tree [-a] [BODY]` | all that is below a body, indented by what circles what |
+| `grep TEXT` | the bodies with a text in their name, kind or class, or in what they have |
 | `go BODY PLACE` | send Ray to a place on a body with ground |
 | `set [NAME VALUE]` | how the navigator looks and what it tells Ray, kept for the next time |
+| `mapping NAME CHANGE` | change which light becomes which color, or `copy`, `save`, `rename` and `remove` one |
 | `navigator` | open a window. There can be several |
 | `ray COMMAND` | a command of Ray |
+| `where` | the body one looks at, with the way to it: `/p4/m1` |
+| `values [BODY]` | all values of a body, and where each comes from |
 | `help [WORD]`, `quit` | |
 
 - **A word that lacks something asks for it.** `state` asks for the body, the property and the value, and the first letters are enough for an answer. A click on a body answers as well. An empty line or Escape ends the question.
-- **An empty line repeats** the last command. Tab completes words, bodies and properties. In the window, the answers to a question can be clicked.
+- **An empty line repeats** the last command. Tab completes words, bodies, places, properties, settings, conditions of a filter, and files folder by folder. If there are several, it shows them. In the window, the rest of a word stands in gray behind the cursor as soon as only one fits, and Tab takes it. There, the answers to a question can be clicked.
+- **Short names go from where one is.** At `p4`, `at m1` means `p4.m1`, `why water` is the water of `p4`, and at `p12` `go coast` is its coast. `.` is the body itself, `..` what it circles, and `/` goes on from there: `at ../p12`, `why p4/m1.mass`. A whole name means the same everywhere and comes first. If a short name fits twice, the line says so and does nothing. The prompt shows where one is, such as `p4 >`, and nothing at the star.
 - **The history is a script.** Clicks and answers stand in it as whole commands.
 - **Ray's own commands** go through one door: `ray turn 90`. A word that is not one of the above also goes there by itself, such as `scene NAME`, which starts Ray. So neither side has to ask before it takes a new word.
 - **A stated value overrules its cause.** The answer names what it no longer follows from, and what else changed for this body and for the one that Ray shows.
+- **Names from Unix** stand for words of ours: `ls` for `list`, `cd` for `at` (alone, it goes to the star), `pwd` for `where`, `cat` for `values`, `man` for `help`, `history` for `list history`, `exit` for `quit`. The history shows what was typed, and a script gets the full word. `clear` and `find` are words of Ray. Ctrl+L empties the view of the history, and nothing else changes.
+- **A list can be clicked.** Each row of `list` stands for a command, such as `at p4` or `load 1797`. Its names are those that Tab offers for the same thing.
+- **A tree** gives a line to each star, planet, moon from 1,000 km in radius, and ring that takes a tenth of the light. Smaller ones are one line with their number, and a click there or `tree -a` spells them out. The large moons of the Sun begin at 1,350 km, and the next smaller one has 790.
+- **A search** such as `grep ice`, `grep ring` or `grep liquid` says where it found the text and hides nothing. It ignores the filter.
 - **A filter** has conditions such as `class=ice`, `mass>1` and `air`, in the usual unit of a value. A name alone means that a body has some of it. A word such as `ice` finds `ice and rock` too, unless a body has just that word. The table leaves out what the filter holds back.
 - **Filter and position belong to the view.** Everybody sees the same, and `undo` leaves them alone.
 - **A snapshot stays as it was.** `snapshot p4`, `state p4.mass 30`, `snapshot p4` leaves before and after below each other. The picture stands between the lines in a terminal that knows [kitty's graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), which the program asks for at its start. Elsewhere come a table and the path of the file. The files last as long as the program, unless `> FILE.png` keeps one.
@@ -48,7 +60,7 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 ## Who holds what
 
 - `ray_line` holds the seed or file, what was stated, the body one looks at, the order and the history. It runs the generator for each change.
-- The navigator holds nothing. It sends `at p4` for a click on p4, and draws what it then hears. So two windows show the same, and one that opens later stands where the others do. The folder [figure](../figure) draws the figure, and `--plates FOLDER` names pictures for its squares, one `ID.png` for each body. They may arrive later. The folder can hold one folder for each system, named by its number, and more of them for the same system in another state: `190` and `190-mass-0.6`. Each has a `system.jsonl` that says how the bodies were, and a picture shows as long as its body is like that, to 1 %. With `--plate PROGRAM`, `plate` of bodies draws the missing ones after each change, the body that Ray shows first.
+- The navigator holds nothing. It sends `at p4` for a click on "near" at p4, and draws what it then hears. So two windows show the same, and one that opens later stands where the others do. The folder [figure](../figure) draws the figure, and `--plates FOLDER` names pictures for its squares, one `ID.png` for each body. They may arrive later. The folder can hold one folder for each system, named by its number, and more of them for the same system in another state: `190` and `190-mass-0.6`. Each has a `system.jsonl` that says how the bodies were, and a picture shows as long as its body is like that, to 1 %. With `--plate PROGRAM`, `plate` of bodies draws the missing ones after each change, the body that Ray shows first.
 - If a window or Ray ends, the rest stays, and the next command for Ray starts it again. If `ray_line` ends, its windows go with it.
 
 ## What it remembers
@@ -83,7 +95,21 @@ A mapping says which light becomes which color, in nanometers. It is a file `NAM
   (band (at 850) (width 100) (falloff 20) (to 610)))
 ```
 
-Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `titan` and `h-alpha`. Nothing writes over them. A copy in one's own folder with the same name stands before them. A file with a fault is left out, and the line names the file, the line and the word. The windows get all of them as data. **They are to look at:** Ray cannot draw other light yet.
+Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `titan` and `h-alpha`. Nothing writes over them. One in one's own folder with the same name stands before them. A file with a fault is left out, and the line names the file, the line and the word. The windows get all of them as data. **They are to look at:** Ray cannot draw other light yet.
+
+The word `mapping` changes them:
+
+| Word | What it does |
+| --- | --- |
+| `mapping NAME band 1 at 860` | also `width`, `falloff` and `to`, several in a row if you like |
+| `mapping NAME range 1 to 450 640` | or `from` |
+| `mapping NAME add band 700 40 10 610`, `add range 700 1000 450 640` | at, width, falloff, to, or both ends of from and to |
+| `mapping NAME drop band 2` | or a range |
+| `mapping copy NAME [NEW]` | a copy to change |
+| `mapping save [NAME]` | writes it, the chosen one without a name |
+| `mapping rename NAME NEW`, `mapping remove NAME` | for one's own |
+
+An edit of one that comes along makes a copy, such as `vegetation-2`, and that one is looked at from then on. An edit counts at once, and `save` writes `NAME.mapping`, whole or not at all. What else stands in a file stays word for word. A file with a fault, or with remarks in the mapping that would get lost, is not written, and the line offers another name. `undo` takes back each of these steps, `remove` and `save` too, unless somebody has changed the file since. What is not saved is gone when the program ends.
 
 ## What Ray shows
 
@@ -95,6 +121,8 @@ Another system (`seed`, `load`) leaves Ray as it is, until `go` names a body of 
 
 ## The window
 
+**A click on a body in the figure keeps a card about it**, the same as in the orbits, with the places to go to. The path in the first line and the sign for the way up lead there at once, and while the line asks for a body, a click is the answer. Esc or a click beside the card closes it.
+
 A figure that does not fit can be pulled along with the mouse, or moved with the wheel turned sideways or with Shift.
 
 It opens with the figure above and the line below, and the border between them can be dragged. A right click offers what one can do with a body, and under "Panes":
@@ -103,7 +131,9 @@ It opens with the figure above and the line below, and the border between them c
 - **Move them about** gives each pane a bar to drag it by: to another side, onto another pane as a tab, or out of the window.
 - **All on the desktop** takes every pane out at once and leaves the line in the window. The same again brings them back, and "As at first" does so from anywhere.
 
-**system**, **light** and **orbits** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. Ray hears of the exposure alone and goes on drawing what the eye sees, and the pane says so when another mapping is chosen.
+**One pane is the active one, and it alone gets the keys.** A click into a pane or on its tab makes it so, and F6 changes between the line and the pane that was active before it. The active pane has a rule along its top edge and the accent color. In the others the accent is gray: the underline of the tab, the marks in the figure, the prompt and its cursor. A refused command keeps its color. In the system and light panes the arrows move a figure that does not fit. "State a value" in a menu makes the line the active one, since it asks for something to type. [active.h](active.h) does this for all panes alike.
+
+**system**, **light** and **orbits** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. One can take hold of a mapping there: of a band at its middle, its edges and its corners, of its end above, and of both ends of a range. A label at the hand says the wavelength or the width, and the colors follow at once. The numbers in the table can be typed, and the words at the upper right are those of [the line](#mappings). The line hears one command when the hand lets go. A mark at the name says that it is not saved. Ray hears of the exposure alone and goes on drawing what the eye sees, and the pane says so when another mapping is chosen.
 
 The orbits pane ([orbits.h](orbits.h)) shows the system in space, with the axes of Ray: x to the right, y up, z toward the viewer.
 
@@ -114,7 +144,7 @@ The orbits pane ([orbits.h](orbits.h)) shows the system in space, with the axes 
 | Shift and drag | it moves in the plane of the picture |
 | Ctrl and drag | it moves along the plane of reference, x and z |
 | point at a body | a card says what one asks for first, with the signs of the figure: `*` for drawn, `=` for what follows |
-| click on it | the card stays and offers the places to go to: `near` sends `at p12`, and the moons come up on the way. The others are those that `go` knows. Esc or a click beside it closes the card |
+| click on it | the card stays and offers the places to go to: `near` sends `at p12`, and the moons come up on the way. `picture` draws the body large. The others are those that `go` knows. Esc or a click beside it closes the card |
 | Ctrl and click on a body | it zooms to the body with what circles it |
 | Shift and click, anywhere | it zooms out one step: to what circles the body where the view stands, then to what circles its parent, and so on until all shows |
 | right click | what one can do with the body |
@@ -146,7 +176,7 @@ A line that a pane sends begins with `@` and its name: `@light set exposure came
 `--socket FILE` says where others can connect. Without it, the file lies in the user's runtime folder, and only that user can open it. In go lines of text, the first of which may be `hello NAME`. Out comes one JSON object on a line for each change:
 
 ```json
-{"now":{"settings":{"mode":"dark"},"mappings":[],"seed":"190","at":"star","sort":"well","filter":"","passing":null,"from":0,"stated":{},"about":[],"bodies":[],"history":[],"prompt":"","asks":"","options":[],"worlds":{"p12":["coast","orbit","home"]},"plates":"","running":false,"loading":{},"shown":""}}
+{"now":{"settings":{"mode":"dark"},"mappings":[],"seed":"190","at":"star","sort":"well","filter":"","passing":null,"from":0,"stated":{},"about":[],"bodies":[],"history":[],"prompt":"","asks":"","options":[],"worlds":{"p12":["coast","orbit","home"]},"paints":false,"plates":"","running":false,"loading":{},"shown":""}}
 {"line":"at p4","from":"navigator"}
 {"changed":"at","to":"p4"}
 {"prompt":"state which body?","asks":"body","options":["star","p9"]}
@@ -167,9 +197,9 @@ Around all that a command says stands its entry, once when it begins and once wh
  "details":{"columns":["body","value","before","after"],"rows":[["star","class","G","K"]],"first":11,"bodies":16}},"from":"terminal"}
 ```
 
-`by` is the pane, or empty if it was typed. The same `id` again changes an entry. Of the `rows`, the `first` ones matter most. Instead of them, or beside them, `details` can have a `text` and `commands` to copy. An entry can also have `notes`, `refused` in place of a summary, `open` if its details are what one asked for, and `view` if it only moved the view.
+`by` is the pane, or empty if it was typed. `command` has whole names, so that it means the same from everywhere, and `typed` is what somebody wrote if that was shorter. The same `id` again changes an entry. Of the `rows`, the `first` ones matter most. Instead of them, or beside them, `details` can have a `text` and `commands` to copy. If rows stand for commands, `clicks` has one for each. An entry can also have `notes`, `refused` in place of a summary, `open` if its details are what one asked for, and `view` if it only moved the view.
 
-A line that begins with a tab asks what Tab would make of the rest. Only who asked hears the answer: `{"completed":"at p4","offers":["p4","p4.m1"]}`.
+A line that begins with a tab asks what Tab would make of the rest. Only who asked hears the answer: `{"completed":"at p4","of":"at p4","offers":["p4","p4.m1"]}`. `of` is the text that was asked about, since somebody may have typed on. Without `offers`, there is only one way to go on, or none if nothing was added.
 
 `now` comes once, to whoever connects. `--json` prints the same lines on standard output.
 

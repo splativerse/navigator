@@ -16,6 +16,7 @@ class QMenu;
 class QScrollArea;
 class Past;
 class QTreeWidget;
+struct Entry;
 
 // The colors of the figure (figure/painters.py).
 struct Look {
@@ -34,6 +35,7 @@ class Link {
     QStringList history;
     std::vector<std::function<void(const QJsonObject& change)>> listeners;
     std::function<void(const QString&)> tell; // for tests
+    std::function<void()> typing; // a pane has sent a word that asks for something to type
 
     bool open(const QString& path);
     // pane: the name of the one that sends it, since nobody typed it.
@@ -43,8 +45,14 @@ class Link {
     void menu(QMenu& menu, const QString& id);
 };
 
+// Whether this takes its accent color from the style, or is gray since another pane is active.
+void rest(QWidget* w, bool is);
+// The same for a picture. where: the places in it that have the accent.
+QPixmap rested(const QPixmap& picture, const QJsonArray& where, const Look& look);
+
 // The figure of the body that one looks at. Another program draws it and says
-// what lies where. A click is a word, or the answer if the line asks for a body.
+// what lies where. A click on a body keeps its card, with the places to go to,
+// or is the answer if the line asks for a body.
 class FigurePane : public QWidget {
   public:
     FigurePane(Link& link, const Look& look, const QString& program);
@@ -53,6 +61,7 @@ class FigurePane : public QWidget {
     std::function<void(const QSize&)> drawn;       // the size of a new figure
     std::function<void(const QString&)> trouble;
     void draw();
+    void active(bool is); // of all panes the one that gets the keys
 
   private:
     struct Page;
@@ -72,6 +81,7 @@ class FigurePane : public QWidget {
     QTimer settle;
     void move(double to, bool over);
     void wheelEvent(QWheelEvent*) override;
+    void keyPressEvent(QKeyEvent*) override; // Esc closes the card
     void take(const QString& error);
     void ask(const QPoint& at, const QString& id);
     void resizeEvent(QResizeEvent*) override { soon.start(); }
@@ -85,10 +95,10 @@ class LinePane : public QWidget {
     std::function<void()> grow; // the first snapshot asks for room
     std::function<void(QMenu&)> more; // for the menu of the history
     void note(const QString& text);
+    void active(bool is);
     int lowest() const; // the height for a short answer
 
   private:
-    struct Entry;
     Link& link;
     const Look& look;
     QString program;
@@ -102,18 +112,21 @@ class LinePane : public QWidget {
     void ask();
     void offer(const QJsonArray& options);
     void put(const QString& body); // a snapshot
+    void paste(const QString& file, const QString& body); // a body drawn large
 };
 
 // All values of the body that one looks at. A click asks why.
 class ValuesPane : public QWidget {
   public:
     ValuesPane(Link& link, const Look& look);
+    void active(bool is);
 
   private:
     Link& link;
     const Look& look;
     QLabel* title;
     QTreeWidget* rows;
+    bool resting = false;
     bool whole = false; // all of them, or only those that one asks for first
     void show();
 };

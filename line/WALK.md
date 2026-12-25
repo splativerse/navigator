@@ -1,6 +1,6 @@
 # A walk of seven steps
 
-You look at a star, change it, and then stand on one of its planets in the new light. `undo` takes back every change, and `help` lists all words.
+You look at a star, change it, and then stand on one of its planets in the new light. `undo` takes back every change, and `help` lists all words. While you type, gray letters show the rest of a word as soon as only one fits. Tab takes them, or shows what there is.
 
 Type into the large line at the bottom of the window. A click does the same as a word. A long answer is cut to one line, and a click on the small triangle before it opens the rest.
 
@@ -18,7 +18,7 @@ At the left stands a star, and beside it the ten planets that circle it, from th
 
 ## 2. Look around
 
-Click on **p4**, the giant. It moves to the left, and its three moons take the line. To go back, click on **star** in the first line behind the title, or type `up`.
+Click on **p4**, the giant. A card shows its key figures. Click on **near** there. The giant moves to the left, and its three moons take the line. To go back, click on **star** in the first line behind the title, or type `up`.
 
 Type `filter water`. The planets on which water plays no part turn pale, and four stay. `filter` alone brings all back.
 

@@ -1,4 +1,4 @@
-// A copy of src/apps/ray/picture_text.h of Ray, so that this folder can stand alone. test.py compares the two.
+// A copy of src/apps/ray/picture_text.h of Ray, so that this folder can stand alone. test.py compares the two if Ray lies beside this repository.
 #pragma once
 #include <algorithm>
 #include <array>
