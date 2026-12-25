@@ -38,7 +38,15 @@ jobs:
       - name: Install Qt, a compiler, CMake and Python
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends cmake qt6-base-dev python3 python3-numpy python3-pil fontconfig fonts-libertinus ${{ matrix.compiler == 'GCC' && 'g++' || 'clang' }}
+          sudo apt-get install -y -q --no-install-recommends cmake qt6-base-dev python3 python3-numpy python3-pil fontconfig unzip ${{ matrix.compiler == 'GCC' && 'g++' || 'clang' }}
+      # Ubuntu has it only within a large part of TeX. License: SIL OFL 1.1.
+      - name: Install the font that the figures are laid out for
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/font.zip" https://github.com/alerque/libertinus/releases/download/v7.051/Libertinus-7.051.zip
+          echo "4d9be29b5cb380c35af8ba967abcc752ad1e07be1f738a9789c33e0dd7478c92  $RUNNER_TEMP/font.zip" | sha256sum -c
+          mkdir -p ~/.local/share/fonts
+          unzip -qj "$RUNNER_TEMP/font.zip" '*/static/OTF/LibertinusSerif-*.otf' -d ~/.local/share/fonts
+          fc-cache -f
       # Without these two, tests fail in ways that say little about the reason.
       - name: Check the font and the browser of the figures
         run: |
