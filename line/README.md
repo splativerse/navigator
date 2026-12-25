@@ -2,20 +2,18 @@
 
 [WALK.md](WALK.md) leads through it in seven steps.
 
-`ray_line` is the program. It holds a system that [`system`](../system/README.md) has generated, and everybody talks to it in lines of text: somebody at a terminal, a script, the navigator's window, another program. It is a trial, apart from Ray's build.
-
-![Two pictures of the navigator's window: the system of seed 190 with the menu of p12, and p4 with its moons](../../docs/media/command-line-navigator.png)
+`ray_line` is the program. It holds a system that [`system`](https://github.com/splativerse/bodies/blob/main/system/README.md) has generated, and everybody talks to it in lines of text: somebody at a terminal, a script, the navigator's window, another program.
 
 ```sh
-cmake -S tools/line -B build-line && cmake --build build-line
-./build-line/ray_line 190                                  # alone, in the terminal
-./build-line/ray_line 190 --navigator                      # with the window of the navigator
-./build-line/ray_line tools/system/kept-190.jsonl --navigator --shown p12 # with Ray after go p12 coast
-printf 'at p4\nup\nstate p4.mass 2 jupiter\n' | ./build-line/ray_line 190 --json
-ctest --test-dir build-line
+cmake -B build && cmake --build build
+./build/bin/ray_line 190                                  # alone, in the terminal
+./build/bin/ray_line 190 --navigator                      # with the window of the navigator
+./build/bin/ray_line ../bodies/system/kept-190.jsonl --navigator --shown p12 # with Ray after go p12 coast
+printf 'at p4\nup\nstate p4.mass 2 jupiter\n' | ./build/bin/ray_line 190 --json
+ctest --test-dir build
 ```
 
-It needs Qt 6 with Network and Widgets. The navigator also needs what [its figures](../navigator/README.md) need. Ray is taken from `build/ray`, or from where `--ray` says.
+It needs Qt 6 with Network and Widgets. The navigator also needs what [its figures](../figure/README.md) need. The [first page](../README.md#the-other-programs) says where it looks for the other programs, and which options name them.
 
 ## Words
 
@@ -50,7 +48,7 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 ## Who holds what
 
 - `ray_line` holds the seed or file, what was stated, the body one looks at, the order and the history. It runs the generator for each change.
-- The navigator holds nothing. It sends `at p4` for a click on p4, and draws what it then hears. So two windows show the same, and one that opens later stands where the others do. `tools/navigator` draws the figure, and `--plates FOLDER` names pictures for its squares, one `ID.png` for each body. They may arrive later. The folder can hold one folder for each system, named by its number, and more of them for the same system in another state: `190` and `190-mass-0.6`. Each has a `system.jsonl` that says how the bodies were, and a picture shows as long as its body is like that, to 1 %. With `--plate PROGRAM` tools/plate draws the missing ones after each change, the body that Ray shows first.
+- The navigator holds nothing. It sends `at p4` for a click on p4, and draws what it then hears. So two windows show the same, and one that opens later stands where the others do. The folder [figure](../figure) draws the figure, and `--plates FOLDER` names pictures for its squares, one `ID.png` for each body. They may arrive later. The folder can hold one folder for each system, named by its number, and more of them for the same system in another state: `190` and `190-mass-0.6`. Each has a `system.jsonl` that says how the bodies were, and a picture shows as long as its body is like that, to 1 %. With `--plate PROGRAM`, `plate` of bodies draws the missing ones after each change, the body that Ray shows first.
 - If a window or Ray ends, the rest stays, and the next command for Ray starts it again. If `ray_line` ends, its windows go with it.
 
 ## What it remembers
@@ -89,7 +87,7 @@ Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `
 
 ## What Ray shows
 
-[tools/looks](../looks) turns a body with ground into a scene file for Ray, whose own planet stands in for it, and says in words what Ray cannot show. `go p12 coast` starts Ray with that file, or opens it in the Ray that runs. `--shown p12` names the body whose values are told after a change before anybody went to one.
+[`looks`](https://github.com/splativerse/bodies/blob/main/looks/README.md) turns a body with ground into a scene file for Ray, whose own planet stands in for it, and says in words what Ray cannot show. `go p12 coast` starts Ray with that file, or opens it in the Ray that runs. `--shown p12` names the body whose values are told after a change before anybody went to one.
 
 After each change of the system the scene is made again. If it is another one and Ray shows p12, Ray loads it, which takes about ten seconds. If only the light and the air changed, the line asks Ray for the address of its camera first (`copy-address`) and sends the camera back there (`goto`), so somebody stays where they stand, but has to press F7 again to walk. If the ground changed too, the camera goes to the last named place. Several changes while Ray loads are one.
 
@@ -105,7 +103,7 @@ It opens with the figure above and the line below, and the border between them c
 - **Move them about** gives each pane a bar to drag it by: to another side, onto another pane as a tab, or out of the window.
 - **All on the desktop** takes every pane out at once and leaves the line in the window. The same again brings them back, and "As at first" does so from anywhere.
 
-**system**, **light** and **orbits** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../navigator/README.md) draws it, only while somebody sees it. Ray hears of the exposure alone and goes on drawing what the eye sees, and the pane says so when another mapping is chosen.
+**system**, **light** and **orbits** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. Ray hears of the exposure alone and goes on drawing what the eye sees, and the pane says so when another mapping is chosen.
 
 The orbits pane ([orbits.h](orbits.h)) shows the system in space, with the axes of Ray: x to the right, y up, z toward the viewer.
 
@@ -177,7 +175,13 @@ A line that begins with a tab asks what Tab would make of the rest. Only who ask
 
 ## What ties it to Ray
 
-[ray.cpp](ray.cpp) is the only file that knows Ray: its words, its scenes, and how a command is written for it. It uses Ray's table of commands (`commands.cpp`) and the lookup of scenes (`scene_files.h`) from its sources. [screen.cpp](screen.cpp) borrows the prompt from `terminal.cpp`, and [letters.h](letters.h) shares the letters of the figure with `tools/navigator`. These are the places to cut if this folder moves to a repository of its own. Ray could then print its table itself.
+[ray.cpp](ray.cpp) is the only file that knows how one talks to Ray. It starts `ray --control-stdin SCENE`, writes a JSON array for each command, and reads what Ray prints.
+
+- **Its words:** `ray --commands` lists them, and [ray_words.cpp](ray_words.cpp) reads names, help, and what is a number or a switch from that list. Ray is asked once, when somebody types a word of its own, asks for help, or presses Tab. Whether a command is right is for Ray to say. [test_ray_commands.txt](test_ray_commands.txt) is what a Ray with the commands of 46144b7 prints, for the tests.
+- **Its scenes:** Ray finds a scene by its name. The line lists the folder `--scenes` only for Tab.
+- **What it takes for granted:** the commands `scene`, `viewpoint`, `goto`, `copy-address` and `exposure`, the words `Rejected scene command:` before a refusal, and the answers to `copy-address` and `exposure`.
+
+[prompt.cpp](prompt.cpp) is a copy of the prompt in Ray's terminal, and [letters.h](letters.h) takes its letters from the folder figure.
 
 ## What it does not do yet
 

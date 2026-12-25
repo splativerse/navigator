@@ -1,17 +1,17 @@
 # A navigator for star systems
 
-`navigator.py` shows the bodies that [`system`](../system/README.md) prints: a table in the terminal, or a figure in light and dark. It is a sketch in Python, apart from Ray: no window, no graphics card, and nothing in Ray uses it.
+`navigator.py` shows the bodies that [`system`](https://github.com/splativerse/bodies/blob/main/system/README.md) prints: a table in the terminal, or a figure in light and dark. It is a sketch in Python: no window and no graphics card. The [command line and its window](../line/README.md) draw with it.
 
-![A star at the left, eleven planets in a line to the right with their moons in columns below them, and a row of pictures](../../docs/media/system-navigator.png)
+![A star at the left, eleven planets in a line to the right with their moons in columns below them, and a row of pictures](../media/system-navigator.png)
 
-The pictures in the squares come from `tools/plate`, which stands on the branch `explore/system-plates` for now.
+The pictures in the squares come from [`plate`](https://github.com/splativerse/bodies/blob/main/plate/README.md).
 
 ```sh
-cmake -S tools/system -B build-system && cmake --build build-system
-./build-system/system 15046 | tools/navigator/navigator.py                              # a table
-./build-system/system 15046 | tools/navigator/navigator.py --draw a                     # a-dark.png and a-light.png
-./build-system/system 15046 | tools/navigator/navigator.py --at p13 --mode dark --draw b # a planet and its moons
-python3 tools/navigator/test.py
+system=../bodies/build/bin/system
+$system 15046 | figure/navigator.py                              # a table
+$system 15046 | figure/navigator.py --draw a                     # a-dark.png and a-light.png
+$system 15046 | figure/navigator.py --at p13 --mode dark --draw b # a planet and its moons
+python3 figure/test.py
 ```
 
 It needs Python with Pillow and NumPy, and `fc-match` to find a serif font. The light picture also needs `chromium`, and `--mode dark` works without it.
@@ -71,7 +71,7 @@ A mistake is answered with `{"error": "why"}` and ends nothing. The process ends
 ## For tuning the generator
 
 ```sh
-system=./build-system/system; navigator=tools/navigator/navigator.py
+system=../bodies/build/bin/system; navigator=figure/navigator.py
 $system 14 > a.jsonl; $system 14 --set p3.mass=30 > b.jsonl
 $navigator a.jsonl b.jsonl --draw c              # below each other, by the speed to escape
 $navigator a.jsonl b.jsonl --on light --draw d   # or by another quantity
@@ -88,7 +88,7 @@ Between rows of one system a line joins each body with itself, and it stands upr
 
 ## What it does not do yet
 
-- There is no window. The figure is a picture, and the map says what was clicked.
+- The figure is a picture, and the map says what was clicked.
 - A second star and orbits that are not round are not drawn.
 - The rows for tuning leave out rings.
 - The figure needs a radius for each body and takes distance as the order along the line. Data without them, such as a family over some generations, get a table only.
@@ -115,4 +115,4 @@ The answer is `{"done": FILE}` once all files are whole, or `{"error": "why"}`.
 | `mappings`, `mapping` | all that can be chosen, and the chosen one. A band goes to one wavelength of the screen, a range `from` two `to` two others. All in nm, and `falloff` is the slope on both sides. Of a range, the figure shows what it has room for, and a band outside of it stands in the table as beyond. A mapping that makes no sense is left out, and says why if it is chosen. `note` is a sentence below the figure |
 | `drawn` | the mapping that Ray draws, `"eye"` if left out. If another one is chosen, the figure says that Ray does not draw it |
 
-What an eye sees is filled, and everything else is lines. Each range beyond has a pattern and a color of its own. `python3 tools/navigator/spectrum_test.py` checks the program.
+What an eye sees is filled, and everything else is lines. Each range beyond has a pattern and a color of its own. `python3 figure/spectrum_test.py` checks the program.

@@ -7,10 +7,10 @@ Type into the large line at the bottom of the window. A click does the same as a
 ## 1. A star drawn from dice
 
 ```sh
-./build-line/ray_line tools/system/kept-190.jsonl --navigator --shown p12
+./build/bin/ray_line ../bodies/system/kept-190.jsonl --navigator --shown p12
 ```
 
-[README.md](README.md) says how to build it. Step 5 also needs Ray itself, built in `build`, since that build makes the plants. `--plates FOLDER` fills the row of squares with pictures of the planets.
+[The first page](../README.md) says how to build it. Step 5 also needs [Ray](https://github.com/aaronsb/ray) itself, built in `../ray/build`, since that build makes the plants. `--plates FOLDER` fills the row of squares with pictures of the planets.
 
 At the left stands a star, and beside it the ten planets that circle it, from the inside out. Below them are their moons, and a table. A `*` before a value means drawn: dice decided it. A `=` means that it follows from other values.
 
@@ -91,4 +91,4 @@ The navigator is still open beside it, and everything you did stands in its hist
 
 ## If you want more
 
-`load tools/system/kept-1797.jsonl` brings another system. `at p16` shows a planet with a broad ring and five moons, and `go p4 coast` leads to a planet that is nearly all sea. `go` works for every body with ground.
+`load ../bodies/system/kept-1797.jsonl` brings another system. `at p16` shows a planet with a broad ring and five moons, and `go p4 coast` leads to a planet that is nearly all sea. `go` works for every body with ground.
