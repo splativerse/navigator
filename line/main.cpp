@@ -1,0 +1,202 @@
+// The command line over a generated system, as a program. It reads lines from
+// the terminal, from a script and from a local socket, and tells everybody on
+// that socket what changed, one JSON object on a line. Windows are programs of
+// their own: they can end, or be ended, without this one.
+#include "../../src/apps/ray/terminal.h" // for the prompt alone
+#include "line.h"
+#include "ray.h"
+#include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QDir>
+#include <QJsonDocument>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QProcess>
+#include <QSocketNotifier>
+#include <QStandardPaths>
+#include <QTimer>
+#include <csignal>
+#include <memory>
+#include <termios.h>
+#include <unistd.h>
+
+namespace {
+QByteArray json(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact) + "\n"; }
+int wake[2]; // a signal arrives as a byte, since a handler may do little else
+void stop(int) { [[maybe_unused]] const auto n = write(wake[1], "", 1); }
+
+// Standard output, with the line that somebody types always below it.
+struct Screen {
+    bool typing = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
+    stats::Prompt prompt;
+    std::function<QString()> asks;
+    termios usual{};
+    Screen() {
+        typing = typing && !tcgetattr(STDIN_FILENO, &usual);
+        if (!typing) return;
+        auto now = usual;
+        now.c_lflag &= ~tcflag_t(ICANON | ECHO);
+        tcsetattr(STDIN_FILENO, TCSANOW, &now);
+    }
+    ~Screen() {
+        if (typing) printf("\r\x1b[J"), fflush(stdout), tcsetattr(STDIN_FILENO, TCSANOW, &usual);
+    }
+    void say(QString text) {
+        while (text.endsWith('\n')) text.chop(1);
+        printf("%s%s\n", typing ? "\r\x1b[J" : "", qPrintable(text));
+        draw();
+    }
+    void draw() {
+        if (typing) printf("\r\x1b[J%s", prompt.show(std::max(20, stats::Terminal::width()), true).c_str());
+        fflush(stdout);
+    }
+};
+
+} // namespace
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    QCommandLineParser options;
+    options.setApplicationDescription("A command line over a generated system. Type help. It works alone, and with the navigator and Ray in windows of their own.");
+    options.addHelpOption();
+    options.addPositionalArgument("system", "The system to begin with: a seed, or a file.", "[system]");
+    const auto beside = QCoreApplication::applicationDirPath() + "/";
+    options.addOptions({{"generator", "The program that makes a system (tools/system).", "file", beside + "system"},
+                        {"navigator", "Open the navigator's window at once."},
+                        {"scene", "Open Ray with this scene at once.", "name"},
+                        {"shown", "The body for which the scene in Ray stands in.", "id"},
+                        {"plates", "A folder with pictures of the bodies, as ID.png.", "folder"},
+                        {"socket", "Where other programs can connect.", "file"},
+                        {"json", "Print the lines that go to the socket, and not those for people."},
+                        {"draw", "The program that draws the figure.", "file", QStringLiteral(LINE_ROOT "/tools/navigator/navigator.py")},
+                        {"window", "The program of the navigator's window.", "file", beside + "ray_navigator"},
+                        {"ray", "The program of Ray.", "file", QStringLiteral(LINE_ROOT "/build/ray")}});
+    options.process(app);
+    if (const auto both = Line::clashes(); !both.isEmpty()) return fprintf(stderr, "Ray has the same words: %s\n", qPrintable(both.join(", "))), 2;
+
+    Screen screen;
+    Line line;
+    const bool plain = options.isSet("json");
+    bool refused = false, over = false; // over: nothing more comes on standard input
+    line.shown = options.value("shown"), line.plates = options.isSet("plates") ? QDir(options.value("plates")).absolutePath() : QString();
+    line.generate = [&](const QStringList& arguments, const QByteArray& input) {
+        QProcess run;
+        run.start(options.value("generator"), arguments);
+        if (!run.waitForStarted()) return Line::Ran{1, {}, run.errorString().toUtf8()};
+        run.write(input);
+        run.closeWriteChannel();
+        if (!run.waitForFinished(20000)) return run.kill(), run.waitForFinished(), Line::Ran{1, {}, "The generator takes too long."};
+        const bool good = run.exitStatus() == QProcess::NormalExit && !run.exitCode();
+        return Line::Ran{good ? 0 : 1, run.readAllStandardOutput(), run.readAllStandardError()};
+    };
+
+    // Everybody on the socket gets all of it now, and each change later.
+    QLocalServer server;
+    std::vector<QLocalSocket*> listeners;
+    const auto hear = [&](const QJsonObject& change) {
+        for (auto* one : listeners) one->write(json(change));
+        if (plain) printf("%s", json(change).constData()), fflush(stdout);
+        if (change.contains("refused")) refused = true;
+        if (plain) return;
+        const auto from = change["from"].toString();
+        if (change.contains("line") && (from != "terminal" || !screen.typing)) screen.say("> " + change["line"].toString() + (from == "terminal" ? QString() : "   (" + from + ")"));
+        else if (change.contains("line")) screen.say("> " + change["line"].toString());
+        for (const char* key : {"said", "refused", "ray"})
+            if (change.contains(key)) screen.say(change[key].toString());
+        if (change.contains("prompt")) !line.prompt().isEmpty() ? screen.say(line.prompt()) : screen.draw();
+    };
+    line.tell = hear;
+
+    std::vector<std::unique_ptr<QProcess>> windows;
+    Ray ray;
+    line.ray = &ray;
+    ray.program = options.value("ray");
+    const auto alone = [&] { // when the last window goes, and nobody can type
+        const auto open = [](const auto& p) { return p && p->state() != QProcess::NotRunning; };
+        return over && !ray.running() && std::none_of(windows.begin(), windows.end(), open);
+    };
+    const auto done = [&] {
+        if (alone()) QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    };
+    ray.said = [&](const QString& text) { hear({{"ray", text}}), done(); };
+    ray.changed = [&](const QString& what, const QJsonValue& to) { hear({{"changed", what}, {"to", to}}); };
+    line.openNavigator = [&]() -> QString {
+        if (!server.isListening()) return "There is no socket for it: " + server.errorString();
+        windows.push_back(child({}, [&](const QString& how) { hear({{"ray", "The navigator " + how}}), done(); }));
+        windows.back()->start(options.value("window"), {"--socket", server.fullServerName(), "--draw", options.value("draw")});
+        return {};
+    };
+
+    const auto folder = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    const auto name = options.isSet("socket") ? options.value("socket") : folder + QString("/ray-line-%1").arg(QCoreApplication::applicationPid());
+    server.setSocketOptions(QLocalServer::UserAccessOption);
+    if (!server.listen(name)) fprintf(stderr, "Nobody can connect to %s: %s\n", qPrintable(name), qPrintable(server.errorString()));
+    int visitors = 0;
+    QObject::connect(&server, &QLocalServer::newConnection, [&] {
+        while (auto* one = server.nextPendingConnection()) {
+            one->setProperty("name", QString("visitor %1").arg(++visitors));
+            listeners.push_back(one);
+            one->write(json(line.everything()));
+            QObject::connect(one, &QLocalSocket::disconnected, [&, one] { std::erase(listeners, one), one->deleteLater(); });
+            QObject::connect(one, &QLocalSocket::readyRead, [&, one] {
+                while (one->canReadLine()) {
+                    const auto text = QString::fromUtf8(one->readLine()).trimmed();
+                    // The first line may say who is there.
+                    if (!one->property("spoken").toBool() && text.startsWith("hello ")) one->setProperty("name", text.mid(6).left(40));
+                    else if (text == "\x1b") line.cancel(one->property("name").toString());
+                    else line.take(text, one->property("name").toString());
+                    one->setProperty("spoken", true);
+                }
+                if (one->bytesAvailable() > 65536) one->abort();
+            });
+        }
+    });
+
+    if (const auto why = line.begin(options.positionalArguments().value(0, "1")); !why.isEmpty()) return fprintf(stderr, "%s\n", qPrintable(why)), 1;
+
+    QByteArray typed;
+    QSocketNotifier keyboard(STDIN_FILENO, QSocketNotifier::Read);
+    screen.prompt.complete = [&](const std::string& text) { return line.complete(text); };
+    const auto one = [&](const QString& text) {
+        if (text.trimmed() == "quit") return app.quit();
+        if (!text.trimmed().startsWith('#')) line.take(text, "terminal");
+    };
+    QObject::connect(&keyboard, &QSocketNotifier::activated, [&] {
+        char bytes[4096];
+        const auto n = read(STDIN_FILENO, bytes, sizeof bytes);
+        if (n <= 0 || (screen.typing && n == 1 && bytes[0] == 4)) { // the end, or Ctrl+D
+            keyboard.setEnabled(false), over = true;
+            if (screen.typing || alone()) app.quit();
+            return;
+        }
+        if (screen.typing) {
+            if (n == 1 && bytes[0] == 27) return line.cancel("terminal");
+            for (const auto& text : screen.prompt.type({bytes, size_t(n)})) one(QString::fromStdString(text));
+            if (!screen.prompt.offers.empty()) {
+                QStringList names;
+                for (const auto& o : screen.prompt.offers) names << QString::fromStdString(o);
+                screen.say(names.join("  "));
+            }
+            return screen.draw();
+        }
+        typed.append(bytes, n);
+        for (int end; (end = int(typed.indexOf('\n'))) >= 0;) {
+            const auto text = QString::fromUtf8(typed.left(end));
+            typed.remove(0, end + 1);
+            one(text);
+        }
+    });
+    if (pipe(wake)) return 1;
+    QSocketNotifier signals_(wake[0], QSocketNotifier::Read);
+    QObject::connect(&signals_, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
+    for (const int s : {SIGINT, SIGTERM, SIGHUP}) signal(s, stop);
+    signal(SIGPIPE, SIG_IGN);
+
+    if (options.isSet("scene") && !line.take("scene " + options.value("scene"), "start")) return 1;
+    if (options.isSet("navigator")) line.take("navigator", "start");
+    screen.draw();
+    app.exec();
+    for (auto& w : windows) end(*w);
+    ray.leave();
+    return refused && !screen.typing ? 1 : 0;
+}
