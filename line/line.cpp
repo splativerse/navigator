@@ -228,7 +228,7 @@ Line::Line() {
         {"ray", "ray COMMAND", "A command of Ray, whatever its word. A word that is not one of these goes there by itself.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"ray which command?", "", Ray::words()} : Ask{}; },
          [this](const QStringList& w, QString&) -> QString {
-             if (!Ray::knows(w[1])) return "Ray has no word " + w[1] + ". help ray lists them.";
+             if (!Ray::knows(w[1]) && Ray::silent().isEmpty()) return "Ray has no word " + w[1] + ". help ray lists them.";
              return ray ? ray->run(w.mid(1).join(' ')) : "Ray is not here.";
          }},
         {"show", "show [NUMBER]", "All that an answer holds, by the number behind it. Alone, it takes the last one that has more to say.", none,
@@ -323,10 +323,7 @@ QString Line::change(const State& wanted, QString& said) {
     state = next, bodies = std::move(made), about = speaks;
     if (state.stated.isEmpty() && !first.contains(state.seed))
         for (const auto& b : bodies) first[state.seed][b.id] = b.data;
-    worlds = {};
-    if (places)
-        for (const auto all = data(); const auto& b : bodies)
-            if (const auto there = places(all, b.id); !there.isEmpty()) worlds[b.id] = QJsonArray::fromStringList(there);
+    worlds = places ? places(data()) : QJsonObject();
     findPlates();
     letThrough();
     said = table(state, state.at);
@@ -577,7 +574,7 @@ bool Line::finish(const QStringList& all, const QString& from, const QString& pa
     runs = true, asides.clear();
     QString said, why;
     if (word) why = word->run(all, said);
-    else if (!Ray::knows(all[0])) why = "There is no word " + all[0] + ". help lists them.";
+    else if (!Ray::knows(all[0])) why = "There is no word " + all[0] + ". help lists them." + Ray::silent();
     else why = ray ? ray->run(command) : "Ray is not here.";
     hear("refused", why), hear("said", said);
     answer.refused = why, answer.notes = std::exchange(news, {});

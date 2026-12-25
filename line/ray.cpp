@@ -1,10 +1,9 @@
 #include "ray.h"
-// All that this folder takes from Ray's sources, but for the prompt in main.cpp.
-#include "../../src/apps/ray/commands.h"
-#include "../../src/apps/ray/scene_files.h"
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QFile>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <csignal>
 #ifdef Q_OS_LINUX
@@ -36,6 +35,28 @@ void end(QProcess& p) {
     p.disconnect();
     p.terminate();
     if (!p.waitForFinished(10000)) p.kill(), p.waitForFinished();
+}
+
+QString Ray::program, Ray::scenes;
+
+// Ray lists its commands without a window. It is asked once.
+struct Told { RayWords words; QString silent; };
+static const Told& told() {
+    static Told all;
+    static bool asked = false;
+    if (asked) return all;
+    QProcess ray;
+    auto quiet = QProcessEnvironment::systemEnvironment();
+    quiet.insert("QT_QPA_PLATFORM", "offscreen");
+    ray.setProcessEnvironment(quiet);
+    ray.start(Ray::program, {"--commands"});
+    ray.closeWriteChannel();
+    if ((asked = ray.waitForStarted())) { // or it may be there the next time
+        if (!ray.waitForFinished(5000)) ray.kill(), ray.waitForFinished();
+        all.words = RayWords(QString::fromUtf8(ray.readAllStandardOutput()));
+        all.silent = all.words.empty() ? " " + Ray::program + " --commands lists none. An older Ray cannot do that." : QString();
+    } else all.silent = " Ray cannot be asked for its words, " + Ray::program + ": " + ray.errorString() + ". --ray names the program.";
+    return all;
 }
 
 Ray::~Ray() { leave(); }
@@ -101,6 +122,7 @@ void Ray::hear(const QString& text) {
         return refused(text.mid(no.size()));
     }
     if (text.contains("error", Qt::CaseInsensitive)) trouble = text;
+    else if (!ready && !text.isEmpty()) last = text;
     printed(text);
     if (asked.isValid() && asked.elapsed() < 1000 && !text.isEmpty()) said(text);
 }
@@ -123,13 +145,15 @@ QJsonObject Ray::loading() const {
 }
 void Ray::begin(const QString& file) {
     if (!since.isValid()) since.start();
-    scene = file, stays = false;
+    scene = file, was.clear(), stays = false;
     loads(loading());
 }
 void Ray::finish(const QString& how) {
     if (!since.isValid()) return;
     auto end = loading();
     end.remove("for"), end["done"] = how;
+    if (how == "refused" && !was.isEmpty()) scene = was; // it still shows that one
+    was.clear();
     since.invalidate();
     loads(end);
 }
@@ -144,22 +168,17 @@ void Ray::open(const QString& address) {
     address.isEmpty() ? write({"viewpoint", place}) : write({"goto", address});
 }
 
-QStringList Ray::places(const QString& text) {
-    static const QRegularExpression form(R"re(^\s*\(viewpoint\s+([^\s()"]+))re", QRegularExpression::MultilineOption);
-    QStringList names;
-    for (auto all = form.globalMatch(text); all.hasNext();) names << all.next().captured(1);
-    return names << "home";
-}
-
 void Ray::start() {
-    asked.invalidate(), locating = false, trouble.clear(), unanswered = 0;
+    asked.invalidate(), locating = false, trouble.clear(), last.clear(), unanswered = 0;
     process = child([this](const QString& text) { hear(text); }, [this](const QString& how) {
+        if (trouble.isEmpty() && !ready) trouble = last;
         said("Ray " + how + (how.contains("code") && !trouble.isEmpty() ? " It said: " + trouble : QString()));
         next = {}, locating = false;
         finish(how);
+        if (!ready && !QFileInfo(scene).isFile()) scene.clear(); // a name that Ray may not know
         runs(false);
     });
-    process->start(program, {"--view", "--control-stdin", "--scene", scene});
+    process->start(program, {"--control-stdin", scene});
     probe();
     said("Ray starts.");
     runs(true);
@@ -167,24 +186,23 @@ void Ray::start() {
 
 QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
-    const auto [args, wrong] = commands::parse(typed);
+    const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
-    if (const auto why = commands::refusal(args); !why.isEmpty()) return why;
-    if (args[0] == "scene" && args.size() > 1) {
-        const auto found = findScene(args[1].toString(), QDir(QStringLiteral(RAY_SCENE_DIR)));
-        if (found.file.isEmpty()) return found.problem;
+    const bool other = args[0] == "scene" && args.size() > 1;
+    if (other) { // Ray itself knows its scenes by name, and says so if there is none
         next = {}, locating = false;
-        begin(found.file);
+        const auto before = running() ? scene : QString();
+        begin(args[1].toString());
+        was = before;
         if (!running()) return start(), QString();
     }
     if (scene.isEmpty()) return "Ray is not here. scene NAME starts it.";
     // It reads what waits for it once the scene shows.
     const bool here = running();
     if (!here) begin(scene), start();
-    const bool other = args[0] == "scene" && args.size() > 1;
     if (here && !ready) said("Ray does this once it has loaded.");
     else if (!other) asked.start();
-    process->write(QJsonDocument(args).toJson(QJsonDocument::Compact) + "\n");
+    tell(args);
     if (other) probe();
     return {};
 }
@@ -195,8 +213,44 @@ QString Ray::go(const QString& place) {
     return run("viewpoint " + place);
 }
 
-QString Ray::scenes() { return QStringLiteral(RAY_SCENE_DIR); }
-bool Ray::knows(const QString& word) { return commands::find(word); }
-QStringList Ray::words() { return commands::names(); }
-QString Ray::help(const QString& about) { return commands::help(about.isEmpty() ? "help" : "help " + about, 100).trimmed(); }
-std::pair<std::string, std::vector<std::string>> Ray::complete(const std::string& typed) { return commands::complete(typed); }
+bool Ray::knows(const QString& word) { return word == "scene" || told().words.knows(word); }
+QStringList Ray::words() { return told().words.names(); }
+QString Ray::help(const QString& about) { return about.isEmpty() && words().isEmpty() ? silent().trimmed() : told().words.help(about); }
+QString Ray::silent() { return told().silent; }
+
+QStringList Ray::scenesHere() {
+    QStringList names;
+    for (const auto& folder : QDir(scenes).entryList(QDir::Dirs | QDir::NoDotDot)) // with the folder itself, as "."
+        if (folder != "assets" && folder != "lib")
+            for (const auto& file : QDir(scenes + "/" + folder).entryInfoList({"*.scene"}, QDir::Files)) names << file.completeBaseName();
+    names.sort(), names.removeDuplicates();
+    return names;
+}
+
+// What Tab makes of a line for Ray: its words, and what it can choose from after scene and exposure.
+std::pair<std::string, std::vector<std::string>> Ray::complete(const std::string& typed) {
+    const auto line = QString::fromStdString(typed), before = line.left(line.indexOf(' ') + 1), start = line.mid(before.size());
+    const std::pair<std::string, std::vector<std::string>> nothing{typed, {}};
+    if (start.contains(' ')) return nothing;
+    const auto word = before.trimmed();
+    const bool names = word.isEmpty() || word == "help";
+    const auto all = names ? words() : word == "scene" ? scenesHere() : word == "exposure" && help(word).contains("exposure eye") ? QStringList{"eye", "camera", "fixed"} : QStringList();
+    QStringList fit;
+    for (const auto& name : all)
+        if (name.startsWith(start)) fit << name;
+    const auto offers = [&] {
+        std::vector<std::string> list;
+        for (const auto& name : fit) list.push_back(name.toStdString());
+        return list;
+    };
+    if (fit.isEmpty() && !names) { // a part of a name does as well
+        fit = all.filter(start, Qt::CaseInsensitive);
+        if (fit.size() > 1) return {typed, offers()};
+    }
+    if (fit.isEmpty()) return nothing;
+    if (fit.size() == 1) return {(before + fit[0] + (word.isEmpty() ? " " : "")).toStdString(), {}};
+    auto common = fit[0];
+    for (const auto& name : fit)
+        while (!name.startsWith(common)) common.chop(1);
+    return {(before + common).toStdString(), common == start ? offers() : std::vector<std::string>()};
+}

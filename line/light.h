@@ -4,7 +4,7 @@
 #include <utility>
 
 // How the light of a star becomes the picture on the screen, at the body that
-// one looks at. tools/navigator/spectrum.py draws it and says what lies where.
+// one looks at. figure/spectrum.py draws it and says what lies where.
 // A click is a word of the line, as in the figure, and Ray hears of it there.
 class LightPane : public QWidget {
   public:

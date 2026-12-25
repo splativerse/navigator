@@ -18,7 +18,7 @@
 class Line {
   public:
     struct Ran { int code = 0; QByteArray out, error; };
-    std::function<Ran(const QStringList&, const QByteArray&)> generate; // tools/system with these arguments and this input
+    std::function<Ran(const QStringList&, const QByteArray&)> generate; // system of splativerse/bodies, with these arguments and this input
     Ray* ray = nullptr;                                 // without it, its words are refused
     std::function<QString()> openNavigator;             // the same for another window
     std::function<void(const QJsonObject&)> tell;       // one change
@@ -35,7 +35,7 @@ class Line {
         QString refused; // why there is nothing to see
     };
     std::function<Scene(const QJsonArray& bodies, const QString& of)> scene;
-    std::function<QStringList(const QJsonArray& bodies, const QString& of)> places; // the same without a file: where one can go there, or nothing
+    std::function<QJsonObject(const QJsonArray& bodies)> places; // the same for all bodies without files: the places by body, where one can go
     // A folder with pictures of the bodies that have one now, as ID.png, or
     // nothing. same: those that are as they were before anybody stated anything.
     std::function<QString(const QString& seed, const QJsonArray& bodies, const QStringList& same)> pictures;

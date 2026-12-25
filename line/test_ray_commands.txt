@@ -1,0 +1,279 @@
+VIEW
+  viewpoint NAME
+      Jump to a named viewpoint of the scene, or to home, where it started.
+      Key Home: start view, with viewpoints, in a capture or in the projection
+      room.
+  walk on/off
+      Walk through the scene, or return to its camera path. W, A, S and D walk,
+      the mouse looks around, Space jumps and Shift runs. Lamps and other tracks
+      keep moving. Works only outside the projection room.
+      Key F7: walk.
+      Key Esc: stop walking, while walking.
+  stride FORWARD RIGHT UP RUN
+      Go on walking or flying without a key: forward, right and up as shares of
+      full speed, and whether to run. Works only while walking.
+      FORWARD, RIGHT and UP are numbers from -1 to 1. RUN is on or off.
+      Key W A S D or arrows: walk, while walking.
+      Key Shift: run, while walking.
+      Key Space: jump or rise, while walking.
+  fly
+      Start or end flight. Works only while walking on a land.
+      Key Space twice: fly or land, while walking on a land.
+  turn DEGREES
+      Turn the camera on the spot, in degrees to the left.
+      DEGREES is a number from -360 to 360.
+  orbit SPEED
+      Circle the target at so many degrees per second. Negative speed reverses
+      direction. Zero stops the orbit.
+      SPEED is a number from -360 to 360.
+  distance UNITS
+      Set the distance from the eye to the target in scene units.
+      UNITS is a number from 0.001 to 1000000.
+  target X Y Z
+      Set the point that the camera looks at and circles.
+      X, Y and Z are numbers from -100000000 to 100000000.
+  goto ADDRESS
+      Go to a place on the planet and look the same way as there. An address is
+      PLANET@LATITUDE,LONGITUDE,HEIGHT,HEADING,PITCH. North, east and up are
+      positive, HEADING is clockwise from north, and all angles are in degrees.
+      HEIGHT is in meters above the zero level of the planet, not above its
+      ground. HEADING and PITCH may be left out, and PLANET@ too on planet 1. An
+      orbit ends, and all tracks pause unless you walk. Works only on a planet.
+  copy-address
+      Put the address of the camera on the clipboard, for goto, and write it
+      into the terminal. Works only on a planet.
+      Key F3: copy address.
+  exposure STOPS [ADAPTS]
+      Correct the brightness in stops, and say whether the exposure adapts to
+      the light. While it adapts, more than 4 stops count as 4. Works only in a
+      landscape.
+      STOPS is a number from -10 to 10. ADAPTS is on or off, and may be left
+      out.
+      Key [: darker.
+      Key ]: brighter.
+      Key F10: automatic exposure.
+  stats [on/off]
+      Show the running figures in the upper right corner of the picture, or take
+      them away. Without a value it switches over. Saved pictures never have
+      them.
+      Key F2: stats on the picture.
+  lens FOCAL FOCUS APERTURE
+      Set the focal length in millimeters, and the focus distance and the width
+      of the aperture in scene units. An aperture of 0 keeps everything sharp.
+      FOCAL is a number from 5 to 500. FOCUS is a number from 0.001 to 1000000.
+      APERTURE is a number from 0 to 100.
+  antialias on/off
+      Refine high-contrast edges and divergent glass paths while the pinhole
+      camera and scene are still.
+
+LIGHT
+  shadow-cache on/off
+      Test each lamp from small pieces of surface and trace only near shadow
+      edges. Without it every lamp is traced for every pixel. Exports always do
+      that. Works only outside the projection room.
+      Key F4: shared shadows.
+  light-memory on/off
+      Keep the bounce light a lamp causes from each place it has been, and blend
+      it as lamps move. Works only with glowing spheres and no physics.
+      Key F5: light memory.
+  field-coverage on/off
+      Color where indirect light is missing, refining or settled.
+      Key F8: field coverage.
+      Key G: show field coverage, outside physics scenes and captures with a
+      surface.
+  indirect-light on/off
+      Show indirect light alone, six times as strong as it is.
+      Key F9: indirect light.
+  clear-field
+      Clear all measured light and measure again.
+      Key C: clear field, outside physics scenes.
+  room-caustics on/off
+      Show the caustics and nothing else. Works only in the projection room.
+      Key V: caustics alone, in the projection room.
+  room-polish on/off
+      Make the metal sphere smooth, or rough again. Works only in the projection
+      room.
+      Key R: polished metal, in the projection room.
+  room-shift on/off
+      Move the glass sphere, or put it back. Works only in the projection room.
+      Key M: move the glass, in the projection room.
+
+SPLATS
+  show-splats on/off
+      Place Gaussians on the matte meshes and light them every frame. Glass,
+      metal, lamps and simple shapes stay traced. Placing them takes a few
+      seconds. Works only outside captures and the projection room.
+      Key F6: meshes as splats.
+  splat-count COUNT
+      Place this many splats on the meshes. More splats show finer pictures and
+      take longer to place, light and draw.
+      COUNT is a whole number from 1000 to 4000000.
+  splat-size SIZE
+      Shrink the splats to see each one.
+      SIZE is a number from 0.05 to 1.
+  splat-geometry on/off
+      Draw the surface of a capture that bodies hit. Works only in a capture
+      with a surface or physics.
+      Key G: collision geometry, in a capture with a surface or physics.
+  splat-caustics on/off
+      Draw the caustics that glass bodies add to a capture. Works only in a
+      capture with a surface and caustics.
+      Key V: added caustics, in a capture with a surface and caustics.
+  splat-levels on/off
+      Draw distant copies of a mesh as merged splats, and near ones as
+      triangles. Works only in scenes with many copies of a mesh.
+  level-pixels NEAR PIXELS [MARGIN] [SHARP] [EDGE]
+      Set where splat levels begin and how many pixels wide their splats are.
+      Works only in scenes with many copies of a mesh.
+      NEAR is a number, 0 or more. PIXELS is a number, more than 0. MARGIN and
+      SHARP are numbers, and may be left out. EDGE is a number more than 0, up
+      to 1, and may be left out.
+
+TRACKS
+  pause-tracks
+      Pause the authored motion, or let it go on. Works only in scenes with
+      tracks.
+  restart-tracks
+      Play the authored motion from the start. Works only in scenes with tracks.
+  seek-tracks SECONDS
+      Show one moment of the authored motion and stay there. Works only in
+      scenes with tracks.
+      SECONDS is a number from 0 to less than 1000000000.
+
+PHYSICS
+  pause
+      Pause the bodies, or let them go on. Works only in physics scenes.
+      Key Space: pause, in a capture with physics.
+  restart
+      Play the physics scene from the start. Works only in physics scenes.
+      Key R: restart, in a capture with physics.
+  clear
+      Take away all bodies. Works only in physics scenes.
+  reset
+      Take away all bodies and return the camera. Works only in physics scenes.
+  call ACTION
+      Run an action of the scene. Works only in physics scenes.
+  emit EMITTER
+      Let an emitter of the scene drop its bodies once. Works only in physics
+      scenes.
+  repeat EMITTER
+      Let an emitter drop bodies again and again, or stop it. Works only in
+      physics scenes.
+  spawn BODY
+      Add one body of the scene. Works only in physics scenes.
+  select BODY
+      Select a body by its number from 0, or none with -1. Works only in physics
+      scenes.
+      BODY is a whole number, -1 or more.
+  move INDEX X Y Z
+      Move a body, or a mesh in a scene without physics, by its number from 0.
+      INDEX is a whole number, 0 or more. X, Y and Z are numbers from -100000000
+      to 100000000.
+  impulse BODY X Y Z
+      Push a body by its number from 0. Works only in physics scenes.
+      BODY is a whole number, 0 or more. X, Y and Z are numbers from -100000000
+      to 100000000.
+  drop [THING]
+      Drop a ball, a box, a teapot or a lamp in front of the camera, or remove
+      all of them with nothing. THING is ball, box, teapot, lamp or nothing.
+      Without it the first three follow each other. Works only on a land.
+  toss [THING]
+      Throw a ball, a box, a teapot or a lamp along the view. While you walk or
+      fly, it also gets your speed. THING is ball, box, teapot or lamp. Without
+      it the first three follow each other. Works only on a land.
+      Key B: throw a thing.
+      Key Shift+B: throw a light.
+  bodies
+      Write into the terminal how far away each dropped thing is, how fast it
+      moves and how much simulated time has passed since its drop. Works only on
+      a land.
+  throw
+      Throw yourself up and ahead, to fall and land on foot. Starts walking if
+      needed. Works only on a land.
+      Key T: throw yourself.
+
+FILES
+  scene [NAME]
+      Open a scene by its name or a part of it, or list the scenes. A whole name
+      wins over a part. The name of a file works too. Without a name, the
+      terminal lists the scenes by folder and marks the open one.
+  set NAME VALUE
+      Set a variable of the scene, or a choice by its number from 0, and rebuild
+      the scene.
+      VALUE is a number.
+  reload
+      Load the scene again from its files.
+      Key Ctrl+R: reload.
+  save-image FILE
+      Save the view as PNG.
+      FILE is a file that ends in .png.
+  screenshot
+      Save the view as PNG in the working directory, named by the time.
+      Key Ctrl+Shift+P: screenshot.
+  export-ply FILE [VIEWS FRAMES]
+      Bake the view as Gaussian PLY, or a sweep around the target with so many
+      views and frames for each view.
+      FILE is a file that ends in .ply. VIEWS is a whole number from 2 to 64.
+      FRAMES is a whole number from 1 to 4096. VIEWS and FRAMES may be left out,
+      but only together.
+  cancel-export
+      Stop the export that is running.
+  (Open, by key only)
+      Open a scene file. At the prompt, scene NAME opens one.
+      Key Ctrl+O: open.
+  (Quick open, by key only)
+      Choose a scene of the folder, in the editor a file of the project.
+      Key Ctrl+P: quick open.
+  (Previous file, by key only)
+      Open the previous scene of the folder.
+      Key Ctrl+PgUp: previous.
+  (Next file, by key only)
+      Open the next scene of the folder.
+      Key Ctrl+PgDown: next.
+  (New scene, by key only)
+      Start an empty scene. Works only in the editor.
+      Key Ctrl+N: new scene.
+  (Open folder, by key only)
+      Choose the folder that Explorer shows. Works only in the editor.
+      Key Ctrl+Shift+O: open folder.
+  (Save, by key only)
+      Save the source file. Works only in the editor.
+      Key Ctrl+S: save.
+  (Save as, by key only)
+      Save the source file under another name. Works only in the editor.
+      Key Ctrl+Shift+S: save as.
+
+WINDOW
+  (Developer controls, by key only)
+      Show or hide Developer controls.
+      Key Ctrl+D: developer controls.
+  (Command palette, by key only)
+      Go to the command line below the menu. Works only in the editor.
+      Key Ctrl+Enter: commands.
+  (Preview edits, by key only)
+      Preview the source without saving. An error keeps the picture from before.
+      Works only in the editor.
+      Key Ctrl+B: preview.
+  (Check scene, by key only)
+      Check the source without starting the scene again. Works only in the
+      editor.
+      Key Ctrl+Shift+B: check scene.
+  (Find, by key only)
+      Search the source. Works only in the editor.
+      Key Ctrl+F: find.
+  (Go to line, by key only)
+      Go to a line of the source. Works only in the editor.
+      Key Ctrl+G: go to line.
+  (Scene source, by key only)
+      Show or hide the source. Works only in the editor.
+      Key Ctrl+E: scene source.
+  (Explorer, by key only)
+      Show or hide Explorer. Works only in the editor.
+      Key Ctrl+Alt+P: explorer.
+  (Toggle full screen, by key only)
+      Fill the screen, or return to a window. Works only in the editor.
+      Key Alt+Enter: full screen.
+  (Quit, by key only)
+      Close Ray.
+      Key Esc: quit, when not walking.
+      Key Ctrl+Q: quit, in the editor.

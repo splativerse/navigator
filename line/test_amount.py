@@ -9,7 +9,7 @@ import termios
 import time
 from pathlib import Path
 
-from test import BUILD, KEPT, Visitor, all_of, ended, until
+from test import BUILD, Visitor, all_of, ended, line, until
 
 
 class Terminal:
@@ -18,7 +18,7 @@ class Terminal:
         (folder / "set/navigator").write_text(f"lines {amount}\n" if amount else "")
         self.pid, self.screen = pty.fork()
         if not self.pid:
-            os.execv(BUILD / "ray_line", ["ray_line", str(KEPT), "--socket", str(folder / "s"), "--settings", str(folder / "set"), "--shown", "p12"])
+            os.execv(BUILD / "ray_line", line("--socket", folder / "s", "--settings", folder / "set", "--shown", "p12"))
         os.set_blocking(self.screen, False)
         fcntl.ioctl(self.screen, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 150, 1500, 2000))
         self.seen = b""

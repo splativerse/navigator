@@ -102,7 +102,7 @@ const QLocale& english() {
     return one;
 }
 
-// Numbers and signs as in the figure (tools/navigator/bodies.py): * for drawn, = for what follows.
+// Numbers and signs as in the figure (figure/bodies.py): * for drawn, = for what follows.
 QString digits(double v) {
     const double size = std::abs(v);
     if (v == 0) return "0";
@@ -120,7 +120,7 @@ QString said(const QJsonObject& of, const char* name, const std::function<QStrin
 }
 QColor mixed(const QColor& a, const QColor& b, double share) { return QColor::fromRgbF(float(a.redF() * share + b.redF() * (1 - share)), float(a.greenF() * share + b.greenF() * (1 - share)), float(a.blueF() * share + b.blueF() * (1 - share))); }
 
-// Colors and hatching by kind, as in the figure (tools/navigator/scope.py).
+// Colors and hatching by kind, as in the figure (figure/scope.py).
 QColor colorOf(const QString& kind, bool light) {
     static const QHash<QString, std::pair<const char*, const char*>> all{{"star", {"#f2a600", "#d28e05"}}, {"rock", {"#f47230", "#e76624"}}, {"air", {"#008a17", "#0aac23"}}, {"ice", {"#257de0", "#338ced"}}, {"hull", {"#6a4ce2", "#9887ef"}}, {"giant", {"#d6508a", "#e24d8b"}}, {"none", {"#707070", "#8b939e"}}};
     const auto both = all.value(kind, all["none"]);

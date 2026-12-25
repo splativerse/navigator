@@ -2,6 +2,7 @@
 """Tests of the navigator. They need Pillow and NumPy, and no browser."""
 import json
 import math
+import os
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,7 @@ from painters import Figure
 from scope import KINDS, OPEN, Scope, cuts, draw_body, draw_ring, hatch, kind_of, lean
 
 HERE = Path(__file__).resolve().parent
-KEPT = HERE.parent / "system/kept-190.jsonl"
+KEPT = Path(os.environ.get("BODIES", HERE.parents[1] / "bodies")) / "system/kept-190.jsonl"
 
 
 def value(v, unit=None, origin="follows", **more):

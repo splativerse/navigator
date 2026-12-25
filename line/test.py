@@ -12,18 +12,27 @@ import sys
 import tempfile
 import termios
 import time
+import zlib
 from pathlib import Path
 
-BUILD = Path(sys.argv[1] if len(sys.argv) > 1 else "build-line").absolute()
-ROOT = Path(__file__).resolve().parents[2]
-KEPT = ROOT / "tools/system/kept-190.jsonl"
+BUILD = Path(sys.argv[1] if len(sys.argv) > 1 else "build/bin").absolute()
+ROOT = Path(__file__).resolve().parents[1]
+BODIES = Path(os.environ.get("BODIES", ROOT.parent / "bodies")).absolute()  # splativerse/bodies, built in its folder build
+KEPT = BODIES / "system/kept-190.jsonl"
+OTHER = BODIES / "system/kept-1797.jsonl"
 REMEMBERED = tempfile.TemporaryDirectory()  # never the folder of whoever runs this
 os.environ["SPLATIVERSE_SETTINGS"] = REMEMBERED.name
 STAND_IN = """#!/usr/bin/env python3
 import json, os, sys, time
+if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
+    print(open("{words}").read(), end="")
+    sys.exit()
 here = "{folder}/{name}"
 with open(here + ".pids", "a") as f: print(os.getpid(), file=f)
 with open(here + ".args", "w") as f: print(*sys.argv[1:], sep="\\n", file=f)
+if sys.argv[-1] == "no-such-scene":
+    print("There is no scene file and no scene no-such-scene below here.", file=sys.stderr, flush=True)
+    sys.exit(2)
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
     if line == '["screenshot"]\\n': print("Rejected scene command: for the test", file=sys.stderr, flush=True)
@@ -41,6 +50,35 @@ while True: time.sleep(1)  # as Ray does when nobody can send commands any more
 """
 
 
+def stand_in(folder, name):
+    path = Path(folder, f"{name}.py")
+    path.write_text(STAND_IN.format(folder=folder, name=name, words=Path(__file__).with_name("test_ray_commands.txt")))
+    path.chmod(0o755)
+    return path
+
+
+def scenes():
+    """A folder as Ray has it: the scene that looks needs, and two more names."""
+    folder = Path(REMEMBERED.name, "scenes")
+    for name, text in (("planet/continents", (BODIES / "looks/scenes/planet/continents.scene").read_text()), ("physics/pendant", ""), ("physics/pendant-tour", "")):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name}.scene").write_text(text)
+    return folder
+
+
+def line(*options):
+    """The program with the others that it asks."""
+    return [str(word) for word in (BUILD / "ray_line", KEPT, "--generator", BODIES / "build/bin/system", "--looks", BODIES / "build/bin/looks", "--scenes", scenes(), "--ray", stand_in(REMEMBERED.name, "nobody"), *options)]
+
+
+def chunk(name, data):
+    return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+
+# A gray picture of 8 by 8 pixels, as PNG.
+PICTURE = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes([0] + [128] * 8) * 8)) + chunk(b"IEND", b"")
+
+
 def until(ready, what, seconds=10):
     end = time.monotonic() + seconds
     while not (found := ready()):
@@ -51,7 +89,7 @@ def until(ready, what, seconds=10):
 
 def script(text, *options, code=0):
     """What a script gives, as the lines that everybody hears."""
-    run = subprocess.run([BUILD / "ray_line", KEPT, "--json", *options], input=text, capture_output=True, text=True, timeout=60)
+    run = subprocess.run(line("--json", *options), input=text, capture_output=True, text=True, timeout=60)
     assert run.returncode == code, (run.returncode, run.stdout[-500:], run.stderr)
     return [json.loads(line) for line in run.stdout.splitlines()]
 
@@ -143,6 +181,37 @@ def by_text():
         assert "exists" in all_of(script(f"keep {kept}\n", code=1), "refused")[-1] and kept.stat().st_size == size, "keep has written over a file"
 
 
+def without_the_others():
+    """What the program says when one of those that it asks is not there, or an older one."""
+    lines = script("turn 90\nhelp ray\nray turn 90\nat p4\n", "--ray", "/nowhere/ray", code=1)
+    assert all("/nowhere/ray" in why and "--ray names" in why for why in all_of(lines, "refused")[:1] + [a for a in all_of(lines, "said") if "Ray" in a]), lines
+    assert "Ray is not here" in all_of(lines, "refused")[1] and changed(lines, "at")[-1] == "p4", all_of(lines, "refused")
+    assert "An older Ray" in all_of(script("turn 90\n", "--ray", "/bin/true", code=1), "refused")[0]
+    lines = script("go p12 coast\nstate p12.mass 2\n", "--looks", "/nowhere/looks", code=1)
+    assert "looks does not answer: /nowhere/looks" in all_of(lines, "refused")[0] and changed(lines, "stated")[-1] == {"p12.mass": "2"}
+    assert "/nowhere" in all_of(script("go p12 coast\n", "--scenes", "/nowhere", code=1), "refused")[0]
+
+
+def scenes_by_name(folder):
+    """Ray knows its scenes, and the line hears whether there is one."""
+    with Whole(folder) as whole:
+        one = Visitor(folder / "s", "one")
+        said = lambda: [a["said"] for a in one.heard() if "said" in a]
+        shown = lambda: [a["to"] for a in one.heard() if a.get("changed") == "shown"]
+        whole.type("scene no-such-scene")
+        until(lambda: any("code 2. It said: There is no scene file" in a for a in said()), f"nobody says why Ray has ended: {said()}")
+        whole.type("turn 90")
+        until(lambda: any("Ray is not here" in a.get("refused", "") for a in one.heard()), "a wrong name is tried again")
+        whole.type("go p12 coast")
+        until(lambda: "Ray shows p12." in said(), "Ray does not start after a wrong name")
+        (folder / "refuses").touch()
+        whole.type("scene pendant")
+        until(lambda: any("pendant did not open" in a.get("refused", "") for a in one.heard()), "nobody hears that there is no such scene")
+        until(lambda: shown() == ["p12", "", "p12"], f"Ray still shows p12: {shown()}")
+        one.send("\tscene cont")
+        until(lambda: any(a.get("completed") == "scene continents" for a in one.heard()), "Tab does not know the scenes")
+
+
 class Visitor:
     def __init__(self, path, name):
         self.link = socket.socket(socket.AF_UNIX)
@@ -168,12 +237,8 @@ class Whole:
 
     def __init__(self, folder, *options):
         self.folder = folder
-        for name in ("ray", "window"):
-            path = folder / f"{name}.py"
-            path.write_text(STAND_IN.format(folder=folder, name=name))
-            path.chmod(0o755)
         self.log = open(folder / "log", "w+")
-        self.run = subprocess.Popen([BUILD / "ray_line", KEPT, "--socket", folder / "s", "--shown", "p12", "--ray", folder / "ray.py", "--window", folder / "window.py", *options],
+        self.run = subprocess.Popen(line("--socket", folder / "s", "--shown", "p12", "--ray", stand_in(folder, "ray"), "--window", stand_in(folder, "window"), *options),
                                     stdin=subprocess.PIPE, stdout=self.log, stderr=subprocess.STDOUT, text=True)
         until((folder / "s").exists, "no socket")
 
@@ -300,7 +365,7 @@ def entries(folder):
 def with_windows(folder):
     with Whole(folder, "--navigator", "--scene", "continents") as whole:
         until(lambda: whole.pids("ray") and whole.pids("window"), "the two did not start")
-        until(lambda: "continents.scene" in whole.read("ray.args") and str(folder / "s") in whole.read("window.args"), "wrong arguments")
+        until(lambda: "continents" in whole.read("ray.args").split() and str(folder / "s") in whole.read("window.args"), "wrong arguments")
         click = Visitor(folder / "s", "navigator")
         assert until(lambda: click.heard(), "silence")[0]["now"]["worlds"]["p12"] == ["coast", "orbit", "home"]
         click.send("go p12")
@@ -343,7 +408,7 @@ def with_windows(folder):
 
         # The same name is another body in another system, and Ray does not follow there by itself.
         loads = len(scene())
-        click.send(f"load {ROOT}/tools/system/kept-1797.jsonl"), click.send("state star.mass 0.7 sun")
+        click.send(f"load {OTHER}"), click.send("state star.mass 0.7 sun")
         until(lambda: any("still shows p12 of the system before" in a.get("said", "") for a in click.heard()), "nothing says that Ray shows another system")
         click.send("go p4 orbit")
         until(lambda: len(scene()) == loads + 1 and scene()[-1].endswith("/p4.scene"), "one cannot go to a body of the other system")
@@ -376,7 +441,7 @@ class Navigator:
 
     def __init__(self, folder, *options):
         self.log = open(folder / f"navigator-{time.monotonic_ns()}", "w+")
-        self.run = subprocess.Popen([BUILD / "ray_navigator", "--socket", folder / "s", "--draw", ROOT / "tools/navigator/navigator.py", "--tell", *options],
+        self.run = subprocess.Popen([BUILD / "ray_navigator", "--socket", folder / "s", "--draw", ROOT / "figure/navigator.py", "--tell", *options],
                                     stdout=self.log, stderr=subprocess.DEVNULL, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
 
     def shows(self):
@@ -434,7 +499,7 @@ def two_navigators(folder):
             whole.type("at p4.m1")
             one.follows("p4.m1"), two.follows("p4.m1")
             # A picture that arrives later comes into both.
-            (folder / "p4.m1.png").write_bytes((ROOT / "docs/media/system-navigator.png").read_bytes())
+            (folder / "p4.m1.png").write_bytes(PICTURE)
             (folder / "p4.m1.png").rename(plates / "p4.m1.png")
             one.follows("p4.m1", plates=1), two.follows("p4.m1", plates=1)
             # It shows the body as it was, so it goes when the body changes.
@@ -443,7 +508,7 @@ def two_navigators(folder):
             whole.type("undo")
             one.follows("p4.m1", plates=1), two.follows("p4.m1", plates=1)
             # The heading is that of the system which shows.
-            for text, title in ((f"load {ROOT}/tools/system/kept-1797.jsonl", "Seed 1797"), ("seed 5", "Seed 5"), (f"load {KEPT}", "Seed 190, as it was shown on 25 December 2026"), (f"load {ROOT}/tools/system/kept-1797.jsonl", "Seed 1797")):
+            for text, title in ((f"load {OTHER}", "Seed 1797"), ("seed 5", "Seed 5"), (f"load {KEPT}", "Seed 190, as it was shown on 25 December 2026"), (f"load {OTHER}", "Seed 1797")):
                 whole.type(text)
                 one.follows("star", title=title), two.follows("star", title=title)
         finally:
@@ -501,7 +566,7 @@ def orbits(folder):
             shows("star", "p12", "p4")
             whole.type("at p4")
             shows("p4", "p4.m1")
-            whole.type(f"load {KEPT.with_name('kept-1797.jsonl')}")
+            whole.type(f"load {OTHER}")
             shows("star", "p16")
         finally:
             one.close()
@@ -589,7 +654,7 @@ def killed(folder):
 def in_a_terminal(pictures):
     pid, screen = pty.fork()
     if not pid:
-        os.execv(BUILD / "ray_line", ["ray_line", str(KEPT)])
+        os.execv(BUILD / "ray_line", line())
     os.set_blocking(screen, False)
     seen = b""
 
@@ -644,9 +709,10 @@ def in_a_terminal(pictures):
 
 def main():
     by_text()
+    without_the_others()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (by_socket, entries, with_windows, two_navigators, loading, light, orbits, draws_what_is_missing, killed):
+    for part in (by_socket, entries, scenes_by_name, with_windows, two_navigators, loading, light, orbits, draws_what_is_missing, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

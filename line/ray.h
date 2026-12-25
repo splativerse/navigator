@@ -1,4 +1,5 @@
 #pragma once
+#include "ray_words.h"
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -17,10 +18,10 @@ std::unique_ptr<QProcess> child(std::function<void(const QString&)> heard, std::
 void end(QProcess& process);
 
 // Ray as a program to talk to. Everything that is known about it stands in
-// ray.cpp: its words, its scenes, and how a command is written for it.
+// ray.cpp: how one asks for its words, and how a command is written for it.
 class Ray {
   public:
-    QString program;
+    static QString program, scenes; // scenes: the folder with its own ones, for Tab
     std::function<void(const QString&)> printed;                          // any line of its output
     std::function<void(const QString&)> said;                             // what somebody at the line wants to know: an answer, or that it ended
     std::function<void(const QString&)> refused;                          // a command
@@ -48,15 +49,17 @@ class Ray {
     // What Ray cannot do at all yet.
     static QString lacks(const QString& setting, const QString& value);
 
-    static QString scenes(); // the folder with its scenes
-    static QStringList places(const QString& text); // of a scene
+    // Its words, which Ray itself lists, also while it does not run.
     static bool knows(const QString& word);
     static QStringList words(); // that can be typed
     static QString help(const QString& about = {});
+    static QString silent(); // a sentence more if it does not say them
+    static QStringList scenesHere(); // by the names that scene takes
     static std::pair<std::string, std::vector<std::string>> complete(const std::string& typed);
 
   private:
-    QString scene, trouble; // trouble: the last error that it printed
+    QString scene, was;     // was: the one that shows while another one loads by name
+    QString trouble, last;  // the last error that it printed, and the last line before its scene came
     bool stays = false;     // it has refused the scene, and shows the one before
     int unanswered = 0;     // questions whether the scene is there
     QElapsedTimer since;    // it loads

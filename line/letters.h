@@ -1,5 +1,5 @@
 #pragma once
-#include "../navigator/picture_text.h"
+#include "../figure/picture_text.h"
 #include <QByteArray>
 #include <QFont>
 #include <QFontDatabase>
@@ -10,7 +10,7 @@
 #include <vector>
 
 // The letters of the figure as a font, so that Qt can write with them. They
-// come from Ray's stats plate, as those of tools/navigator do.
+// come from Ray's stats plate, as those of the folder figure do.
 namespace letters {
 constexpr int line = 17; // pixels from one line of the figure to the next
 

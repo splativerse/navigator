@@ -9,7 +9,7 @@
 #include <QStringList>
 #include <algorithm>
 
-// How the navigator (tools/navigator) is asked for a figure. The window and the
+// How the navigator (the folder figure) is asked for a figure. The window and the
 // command line both draw this way, so a snapshot is the figure of the window.
 namespace figure {
 constexpr int least = 960; // pixels, the narrowest one

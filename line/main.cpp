@@ -4,7 +4,6 @@
 // their own: they can end, or be ended, without this one.
 #include "figure.h"
 #include "line.h"
-#include "looks.h"
 #include "ray.h"
 #include "screen.h"
 #include "settings.h"
@@ -43,6 +42,22 @@ bool alike(const QJsonObject& now, const QJsonObject& then) {
     return true;
 }
 
+// A program that gets some lines, answers, and ends.
+Line::Ran ran(const QString& program, const QStringList& arguments, const QByteArray& input = {}) {
+    QProcess run;
+    run.start(program, arguments);
+    if (!run.waitForStarted()) return {1, {}, (program + ": " + run.errorString()).toUtf8()};
+    run.write(input);
+    run.closeWriteChannel();
+    if (!run.waitForFinished(20000)) return run.kill(), run.waitForFinished(), Line::Ran{1, {}, (program + " takes too long.").toUtf8()};
+    const bool good = run.exitStatus() == QProcess::NormalExit && !run.exitCode();
+    return {good ? 0 : 1, run.readAllStandardOutput(), run.readAllStandardError()};
+}
+// Beside this program, or in the repository beside this one, as it is built there.
+QString nearby(const QString& name, const QString& built) {
+    const auto here = QCoreApplication::applicationDirPath() + "/" + name;
+    return QFileInfo(here).isFile() ? here : QDir::cleanPath(QStringLiteral(NAVIGATOR_ROOT "/../") + built + "/" + name);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -52,19 +67,21 @@ int main(int argc, char** argv) {
     options.addHelpOption();
     options.addPositionalArgument("system", "The system to begin with: a seed, or a file.", "[system]");
     const auto beside = QCoreApplication::applicationDirPath() + "/";
-    options.addOptions({{"generator", "The program that makes a system (tools/system).", "file", beside + "system"},
+    options.addOptions({{"generator", "The program that makes a system: system of splativerse/bodies.", "file", nearby("system", "bodies/build/bin")},
+                        {"looks", "The program that says how Ray shows a body: looks of splativerse/bodies.", "file", nearby("looks", "bodies/build/bin")},
                         {"navigator", "Open the navigator's window at once."},
                         {"scene", "Open Ray with this scene at once.", "name"},
                         {"shown", "The body that Ray will show first. What changes there is told from the beginning.", "id"},
                         {"plates", "A folder with pictures of the bodies, as ID.png, or with one such folder for each system, named by its number.", "folder"},
                         {"settings", "The folder with what lasts from one time to the next: the file navigator, and mappings.", "folder", Settings::usual()},
-                        {"plate", "The program that draws a picture of a body that has none (tools/plate).", "file"},
+                        {"plate", "The program that draws a picture of a body that has none (plate of splativerse/bodies).", "file"},
                         {"socket", "Where other programs can connect.", "file"},
                         {"json", "Print the lines that go to the socket, and not those for people."},
-                        {"draw", "The program that draws the figure.", "file", QStringLiteral(LINE_ROOT "/tools/navigator/navigator.py")},
+                        {"draw", "The program that draws the figure.", "file", QStringLiteral(NAVIGATOR_ROOT "/figure/navigator.py")},
                         {"letters", "How large the letters in the navigator's history and line are.", "small,large", "1,2"},
                         {"window", "The program of the navigator's window.", "file", beside + "ray_navigator"},
-                        {"ray", "The program of Ray.", "file", QStringLiteral(LINE_ROOT "/build/ray")}});
+                        {"ray", "The program of Ray.", "file", nearby("ray", "ray/build")},
+                        {"scenes", "The folder scenes of Ray. Without it, the one beside the folder of --ray.", "folder"}});
     options.process(app);
 
     Screen screen;
@@ -74,7 +91,7 @@ int main(int argc, char** argv) {
     line.shown = options.value("shown");
     Settings settings(options.value("settings"));
     line.settings = &settings;
-    line.readMappings = [&] { return Mappings(QStringLiteral(LINE_ROOT "/tools/line/mappings"), settings.folder() + "/mappings"); };
+    line.readMappings = [&] { return Mappings(QStringLiteral(NAVIGATOR_ROOT "/line/mappings"), settings.folder() + "/mappings"); };
     // Soon after a change, and at the end.
     QTimer writing;
     writing.setSingleShot(true), writing.setInterval(400);
@@ -89,14 +106,7 @@ int main(int argc, char** argv) {
     writing.callOnTimeout(write);
     line.keep = [&] { writing.start(); };
     line.generate = [&](const QStringList& arguments, const QByteArray& input) {
-        QProcess run;
-        run.start(options.value("generator"), arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate"}));
-        if (!run.waitForStarted()) return Line::Ran{1, {}, run.errorString().toUtf8()};
-        run.write(input);
-        run.closeWriteChannel();
-        if (!run.waitForFinished(20000)) return run.kill(), run.waitForFinished(), Line::Ran{1, {}, "The generator takes too long."};
-        const bool good = run.exitStatus() == QProcess::NormalExit && !run.exitCode();
-        return Line::Ran{good ? 0 : 1, run.readAllStandardOutput(), run.readAllStandardError()};
+        return ran(options.value("generator"), arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate"}), input);
     };
 
     QTemporaryDir own; // figures, and what belongs to them
@@ -155,26 +165,43 @@ int main(int argc, char** argv) {
         }
         return to.path();
     };
-    // tools/looks says what a body looks like, in the words of a scene file.
-    line.places = [](const QJsonArray& bodies, const QString& of) {
-        const auto made = looks::scene(bodies, of, Ray::scenes(), false);
-        return made.refused.isEmpty() ? Ray::places(made.text) : QStringList();
+    // looks says what a body looks like, in the words of a scene file for Ray.
+    const auto scenes = options.isSet("scenes") ? options.value("scenes") : QDir::cleanPath(QFileInfo(options.value("ray")).absolutePath() + "/../scenes");
+    const auto looks = [&, scenes](const QJsonArray& bodies, const QStringList& asked) {
+        QByteArray lines;
+        for (const auto& b : bodies) lines += json(b.toObject());
+        return ran(options.value("looks"), QStringList{"--scenes", scenes} + asked, lines);
     };
-    int scenes = 0;
-    QHash<QString, QString> written; // the file with this text and this snow
-    line.scene = [&](const QJsonArray& bodies, const QString& of) -> Line::Scene {
-        const auto made = looks::scene(bodies, of, Ray::scenes());
-        if (!made.refused.isEmpty()) return {{}, {}, {}, {}, made.refused};
-        auto& file = written[made.text + made.snow];
+    line.places = [&, looks](const QJsonArray& bodies) {
+        QJsonObject all;
+        for (const auto& row : looks(bodies, {"--quick"}).out.split('\n'))
+            if (const auto o = QJsonDocument::fromJson(row).object(); !o["places"].toArray().isEmpty()) all[o["id"].toString()] = o["places"];
+        return all;
+    };
+    int made = 0;
+    QHash<QByteArray, QString> written; // the scene with this text and these files beside it
+    line.scene = [&, looks](const QJsonArray& bodies, const QString& of) -> Line::Scene {
+        const auto refuse = [](const QString& why) { return Line::Scene{{}, {}, {}, {}, why}; };
+        const auto answer = looks(bodies, {of});
+        const auto o = QJsonDocument::fromJson(answer.out).object();
+        if (answer.code || o.isEmpty()) return refuse("looks does not answer: " + QString::fromUtf8(answer.error).trimmed());
+        if (const auto why = o["refused"].toString(); !why.isEmpty()) return refuse(why);
+        const auto list = [&](const char* key) { return o[key].toVariant().toStringList(); };
+        auto files = o["files"].toObject();
+        files[of + ".scene"] = o["scene"];
+        auto& file = written[json(files)];
         if (file.isEmpty()) {
-            const QDir to(own.filePath(QString("scene-%1").arg(++scenes)));
-            QFile next(to.filePath(of + ".scene")), snow(to.filePath(looks::snowFile));
-            const auto write = [](QFile& f, const QString& text) { return f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.flush(); };
-            if (!to.mkpath(".") || !write(next, made.text)) return {{}, {}, {}, {}, next.fileName() + ": " + next.errorString()};
-            if (!made.snow.isEmpty() && !write(snow, made.snow)) return {{}, {}, {}, {}, snow.fileName() + ": " + snow.errorString()};
-            file = next.fileName();
+            const QDir to(own.filePath(QString("scene-%1").arg(++made)));
+            if (!to.mkpath(".")) return refuse(to.path() + " cannot be made.");
+            for (auto it = files.begin(); it != files.end(); ++it) {
+                if (it.key().contains('/')) return refuse("looks names a file in another folder: " + it.key());
+                QFile next(to.filePath(it.key()));
+                const auto text = it.value().toString().toUtf8();
+                if (!next.open(QIODevice::WriteOnly) || next.write(text) != text.size() || !next.flush()) return refuse(next.fileName() + ": " + next.errorString());
+            }
+            file = to.filePath(of + ".scene");
         }
-        return {file, made.ground, Ray::places(made.text), made.said, {}};
+        return {file, o["ground"].toString(), list("places"), list("said"), {}};
     };
     int snapshots = 0;
     line.snapshot = [&](const QJsonObject& now, const QString& of, QString& png) -> QString {
@@ -245,7 +272,7 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<QProcess>> windows;
     Ray ray;
     line.ray = &ray;
-    ray.program = options.value("ray");
+    ray.program = options.value("ray"), ray.scenes = scenes;
     ray.exposure = [&] { return settings.value("exposure"); };
     const auto alone = [&] { // when the last window goes, and nobody can type
         const auto open = [](const auto& p) { return p && p->state() != QProcess::NotRunning; };

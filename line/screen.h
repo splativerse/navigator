@@ -1,5 +1,5 @@
 #pragma once
-#include "../../src/apps/ray/terminal.h" // for the prompt alone
+#include "prompt.h"
 #include <QString>
 #include <termios.h>
 
@@ -12,7 +12,7 @@ class Screen {
     ~Screen();
     bool typing = false;    // somebody sits at a terminal
     bool pictures = false;  // which can show them. It is asked, since its name says nothing
-    stats::Prompt prompt;
+    Prompt prompt;
     QByteArray early;       // what was typed while the terminal answered
 
     void say(QString text);

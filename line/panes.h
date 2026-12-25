@@ -17,7 +17,7 @@ class QScrollArea;
 class Past;
 class QTreeWidget;
 
-// The colors of the figure (tools/navigator/painters.py).
+// The colors of the figure (figure/painters.py).
 struct Look {
     QString mode, page, ink, thin, faint, accent;
     int small = 1, large = 2; // pixels for a pixel of a letter

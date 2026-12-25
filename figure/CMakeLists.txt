@@ -1,0 +1,7 @@
+if(Python3_FOUND)
+    add_test(NAME spectrum COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/spectrum_test.py)
+    if(BODIES)
+        add_test(NAME figure COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/test.py)
+        set_tests_properties(figure PROPERTIES ENVIRONMENT "BODIES=${BODIES}")
+    endif()
+endif()

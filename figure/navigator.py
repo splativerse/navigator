@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shows the bodies of a system that tools/system prints, one body on a line as JSON."""
+"""Shows the bodies of a system that system of splativerse/bodies prints, one body on a line as JSON."""
 import argparse
 import json
 import math

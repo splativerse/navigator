@@ -6,9 +6,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from test import BUILD, KEPT, ROOT, Navigator, Visitor, Whole, all_of, changed, script, until
+from test import ROOT, Navigator, Visitor, Whole, all_of, changed, line, script, until
 
-OURS = ROOT / "tools/line/mappings"
+OURS = ROOT / "line/mappings"
 
 
 def at(folder, text, code=0):
@@ -54,7 +54,7 @@ def where(folder):
     clean = {k: v for k, v in os.environ.items() if k != "SPLATIVERSE_SETTINGS"}
     for more, there in (({"XDG_CONFIG_HOME": str(folder / "xdg")}, folder / "xdg/splativerse"), ({"XDG_CONFIG_HOME": str(folder / "no"), "SPLATIVERSE_SETTINGS": str(folder / "own")}, folder / "own"),
                         ({"HOME": str(folder / "home"), "XDG_CONFIG_HOME": ""}, folder / "home/.config/splativerse")):
-        subprocess.run([BUILD / "ray_line", KEPT], input="set mode dark\n", text=True, capture_output=True, env=clean | more, check=True, timeout=60)
+        subprocess.run(line(), input="set mode dark\n", text=True, capture_output=True, env=clean | more, check=True, timeout=60)
         assert "mode dark" in (there / "navigator").read_text(), there
     assert not (folder / "no").exists()
     # Where nobody can write, it says so and goes on.

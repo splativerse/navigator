@@ -1,6 +1,6 @@
 """Reads the bodies of a system, one on a line as JSON, and writes their values for people.
 
-Only this file knows the form that tools/system writes. A quantity that is left out, or has a reason under "none",
+Only this file knows the form that system of splativerse/bodies writes. A quantity that is left out, or has a reason under "none",
 does not apply to the body. A null alone is not stated. Of some values only a limit is known, as "least" or "most".
 """
 import json
