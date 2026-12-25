@@ -1,0 +1,185 @@
+# A command line over a generated system
+
+[WALK.md](WALK.md) leads through it in seven steps.
+
+`ray_line` is the program. It holds a system that [`system`](../system/README.md) has generated, and everybody talks to it in lines of text: somebody at a terminal, a script, the navigator's window, another program. It is a trial, apart from Ray's build.
+
+![Two pictures of the navigator's window: the system of seed 190 with the menu of p12, and p4 with its moons](../../docs/media/command-line-navigator.png)
+
+```sh
+cmake -S tools/line -B build-line && cmake --build build-line
+./build-line/ray_line 190                                  # alone, in the terminal
+./build-line/ray_line 190 --navigator                      # with the window of the navigator
+./build-line/ray_line tools/system/kept-190.jsonl --navigator --shown p12 # with Ray after go p12 coast
+printf 'at p4\nup\nstate p4.mass 2 jupiter\n' | ./build-line/ray_line 190 --json
+ctest --test-dir build-line
+```
+
+It needs Qt 6 with Network and Widgets. The navigator also needs what [its figures](../navigator/README.md) need. Ray is taken from `build/ray`, or from where `--ray` says.
+
+## Words
+
+| Word | What it does |
+| --- | --- |
+| `at BODY`, `up` | look at a body, or at what it circles |
+| `state BODY.PROPERTY VALUE` | state one value, and what depends on it follows |
+| `why BODY.PROPERTY` | where a value comes from |
+| `snapshot [BODY] [> FILE]` | the figure of a body as things are now, between the lines |
+| `seed NUMBER`, `load FILE`, `keep FILE` | another system, one from a file, or this one into a new file |
+| `sort well`, `sort orbit` | the order of the table |
+| `filter [CONDITION ...]` | let the bodies step back that do not meet all of them. Alone, it takes the filter away |
+| `pan COLUMNS` | move along a figure that does not fit |
+| `undo` | take back the last change |
+| `show [NUMBER]` | all that an answer holds, by the number behind it, or the last one that has more to say |
+| `go BODY PLACE` | send Ray to a place on a body with ground |
+| `set [NAME VALUE]` | how the navigator looks and what it tells Ray, kept for the next time |
+| `navigator` | open a window. There can be several |
+| `ray COMMAND` | a command of Ray |
+| `help [WORD]`, `quit` | |
+
+- **A word that lacks something asks for it.** `state` asks for the body, the property and the value, and the first letters are enough for an answer. A click on a body answers as well. An empty line or Escape ends the question.
+- **An empty line repeats** the last command. Tab completes words, bodies and properties. In the window, the answers to a question can be clicked.
+- **The history is a script.** Clicks and answers stand in it as whole commands.
+- **Ray's own commands** go through one door: `ray turn 90`. A word that is not one of the above also goes there by itself, such as `scene NAME`, which starts Ray. So neither side has to ask before it takes a new word.
+- **A stated value overrules its cause.** The answer names what it no longer follows from, and what else changed for this body and for the one that Ray shows.
+- **A filter** has conditions such as `class=ice`, `mass>1` and `air`, in the usual unit of a value. A name alone means that a body has some of it. A word such as `ice` finds `ice and rock` too, unless a body has just that word. The table leaves out what the filter holds back.
+- **Filter and position belong to the view.** Everybody sees the same, and `undo` leaves them alone.
+- **A snapshot stays as it was.** `snapshot p4`, `state p4.mass 30`, `snapshot p4` leaves before and after below each other. The picture stands between the lines in a terminal that knows [kitty's graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), which the program asks for at its start. Elsewhere come a table and the path of the file. The files last as long as the program, unless `> FILE.png` keeps one.
+- **A script** ends with code 1 if anything in it was refused.
+
+## Who holds what
+
+- `ray_line` holds the seed or file, what was stated, the body one looks at, the order and the history. It runs the generator for each change.
+- The navigator holds nothing. It sends `at p4` for a click on p4, and draws what it then hears. So two windows show the same, and one that opens later stands where the others do. `tools/navigator` draws the figure, and `--plates FOLDER` names pictures for its squares, one `ID.png` for each body. They may arrive later. The folder can hold one folder for each system, named by its number, and more of them for the same system in another state: `190` and `190-mass-0.6`. Each has a `system.jsonl` that says how the bodies were, and a picture shows as long as its body is like that, to 1 %. With `--plate PROGRAM` tools/plate draws the missing ones after each change, the body that Ray shows first.
+- If a window or Ray ends, the rest stays, and the next command for Ray starts it again. If `ray_line` ends, its windows go with it.
+
+## What it remembers
+
+`~/.config/splativerse/navigator` holds what lasts from one time to the next, a name and its value on each line:
+
+```
+mode dark                # dark, light, or desktop
+lines summary            # quiet, summary, or all: how much the line prints
+exposure eye -1          # eye, camera or fixed, and stops
+mapping near-infrared    # a file in the folder mappings
+panes Figure Line        # those that are open
+```
+
+- **`set mode light`** does the same as an edit, and a control in a window sends just this line. `set` alone shows all, and `set mode none` forgets a value. The line writes the file soon after a change.
+- **Two more lines, `arrangement` and `window`,** say where the panes and the window are. Qt writes them, and they are not for people. Without them all stands as at first.
+- **Whoever edits the file loses nothing.** A line that is unknown or wrong is named with its number, does not count, and stays. So do remarks. An edit made while the navigator runs stays too, and counts from the next change on.
+- **Ray remembers nothing.** It hears the exposure again whenever it starts and after each scene. One that does not know the three modes gets it in the older words, and the line says that it has no camera.
+- **Nothing about a system stands there.** What somebody stated goes into a file with `keep`.
+- **Another folder:** `--settings FOLDER`, or `SPLATIVERSE_SETTINGS` in the environment. The tests use it always.
+
+### Mappings
+
+A mapping says which light becomes which color, in nanometers. It is a file `NAME.mapping` in the folder `mappings` beside the settings:
+
+```
+; what follows a semicolon is a remark
+(mapping near-infrared "Near infrared, compressed"
+  (note "The long end stays red.")   ; a sentence for people, if you like
+  (range (from 700 1000) (to 450 640)))
+(mapping vegetation "As satellites see plants"
+  (band (at 850) (width 100) (falloff 20) (to 610)))
+```
+
+Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `titan` and `h-alpha`. Nothing writes over them. A copy in one's own folder with the same name stands before them. A file with a fault is left out, and the line names the file, the line and the word. The windows get all of them as data. **They are to look at:** Ray cannot draw other light yet.
+
+## What Ray shows
+
+[tools/looks](../looks) turns a body with ground into a scene file for Ray, whose own planet stands in for it, and says in words what Ray cannot show. `go p12 coast` starts Ray with that file, or opens it in the Ray that runs. `--shown p12` names the body whose values are told after a change before anybody went to one.
+
+After each change of the system the scene is made again. If it is another one and Ray shows p12, Ray loads it, which takes about ten seconds. If only the light and the air changed, the line asks Ray for the address of its camera first (`copy-address`) and sends the camera back there (`goto`), so somebody stays where they stand, but has to press F7 again to walk. If the ground changed too, the camera goes to the last named place. Several changes while Ray loads are one.
+
+Another system (`seed`, `load`) leaves Ray as it is, until `go` names a body of it.
+
+## The window
+
+A figure that does not fit can be pulled along with the mouse, or moved with the wheel turned sideways or with Shift.
+
+It opens with the figure above and the line below, and the border between them can be dragged. A right click offers what one can do with a body, and under "Panes":
+
+- **Values** shows the values of the body one looks at, the best known and the stated ones first, and the others after "more". A click on one asks why.
+- **Move them about** gives each pane a bar to drag it by: to another side, onto another pane as a tab, or out of the window.
+- **All on the desktop** takes every pane out at once and leaves the line in the window. The same again brings them back, and "As at first" does so from anywhere.
+
+**system**, **light** and **orbits** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../navigator/README.md) draws it, only while somebody sees it. Ray hears of the exposure alone and goes on drawing what the eye sees, and the pane says so when another mapping is chosen.
+
+The orbits pane ([orbits.h](orbits.h)) shows the system in space, with the axes of Ray: x to the right, y up, z toward the viewer.
+
+| With the mouse | What happens |
+| --- | --- |
+| drag | the view spins |
+| wheel | it zooms toward the pointer, and back until the whole system shows |
+| Shift and drag | it moves in the plane of the picture |
+| Ctrl and drag | it moves along the plane of reference, x and z |
+| point at a body | a card says what one asks for first, with the signs of the figure: `*` for drawn, `=` for what follows |
+| click on it | the card stays and offers the places to go to: `near` sends `at p12`, and the moons come up on the way. The others are those that `go` knows. Esc or a click beside it closes the card |
+| Ctrl and click on a body | it zooms to the body with what circles it |
+| Shift and click, anywhere | it zooms out one step: to what circles the body where the view stands, then to what circles its parent, and so on until all shows |
+| right click | what one can do with the body |
+
+The words at the top turn the view to a side, switch between `ortho` and `perspective`, and between two scales. In the true one the outer planets leave no room for the inner ones. In the even one the orbits stand in equal steps, and each keeps its shape and its lean, so two of them may seem to cross that do not. In the true scale the cells of the grid are round in au, or in km around a planet, and a label says how large they are. In the even one dashed rings stand at round distances, bent like the orbits. The view opens on the main group of orbits, so one body very far out does not make the others small. Among the moons of a planet an arrow points to the star. What lies below the plane of reference is drawn fainter. The bands of a giant are circles of latitude, and a ring lies above the equator, so both turn with the view. **The data do not say where a body stands, nor which way its orbit and its axis lean.** The pane makes these up from the name of the body, the same each time.
+
+**While Ray loads,** a strip above the history says so and counts the seconds, since Ray's own window says nothing then. It is empty again once Ray shows the scene, and says for a while if Ray refused it or ended. Without a window the line says it in words. Several changes in a row are one load. The line tells it as `{"changed":"loading","to":{"of":"p12","for":0}}`, and at the end with `"done"` in place of `"for"`: `"shows"`, `"refused"`, or how Ray ended.
+
+Qt's docks do this, and the arrangement is remembered. Each pane is a view that sends lines ([panes.h](panes.h)). Ray's picture stays a window of its own, since Ray is a program of its own.
+
+## How much shows
+
+Each command is an entry in the history. A long answer is a summary there, such as `star G to K, p12 light 0.99 to 0.13, water frozen   190 more`, and in the window a caret opens the rest: a table of what changed, with the bodies that matter first. In a terminal the summary ends with `show 12`, which prints it. What a pane does has an entry too, with the name of the pane in front. While a hand drags something, that entry changes, and settings from one pane in a row are one entry.
+
+`set lines` says how much shows, and a right click on the history does the same:
+
+| `set lines` | What shows |
+| --- | --- |
+| `quiet` | what somebody typed, with its answers, and faults |
+| `summary` | also what the panes did, if nothing else is set |
+| `all` | also how the view moved, and in a terminal every answer whole |
+
+A script, or `--json`, gets every answer whole in any case.
+
+## Over the socket
+
+A line that a pane sends begins with `@` and its name: `@light set exposure camera -1`. The line cuts that off, and the entry says that nobody typed it.
+
+`--socket FILE` says where others can connect. Without it, the file lies in the user's runtime folder, and only that user can open it. In go lines of text, the first of which may be `hello NAME`. Out comes one JSON object on a line for each change:
+
+```json
+{"now":{"settings":{"mode":"dark"},"mappings":[],"seed":"190","at":"star","sort":"well","filter":"","passing":null,"from":0,"stated":{},"about":[],"bodies":[],"history":[],"prompt":"","asks":"","options":[],"worlds":{"p12":["coast","orbit","home"]},"plates":"","running":false,"loading":{},"shown":""}}
+{"line":"at p4","from":"navigator"}
+{"changed":"at","to":"p4"}
+{"prompt":"state which body?","asks":"body","options":["star","p9"]}
+{"said":"p4.mass: 0.03571 earth, drawn -> 2 earth, stated","from":"terminal"}
+{"refused":"There is no body p99.","from":"terminal"}
+{"picture":"/tmp/.../1-p4-dark.png","of":"p4","text":"the same as a table"}
+{"said":"Ray has crashed.","from":"ray"}
+{"ray":"any line of Ray's output, which neither the terminal nor the window shows"}
+```
+
+Around all that a command says stands its entry, once when it begins and once when it is done. `now` has the last 400 of them as `entries`:
+
+```json
+{"entry":{"id":2,"by":"","command":"state star.mass 0.6 sun","done":false},"from":"terminal"}
+{"line":"state star.mass 0.6 sun","from":"terminal"}
+{"said":"star.mass: 3.306e+05 earth, drawn -> 1.998e+05 earth, stated\n...","from":"terminal"}
+{"entry":{"id":2,"by":"","command":"state star.mass 0.6 sun","done":true,"summary":"star G to K, p12 light 0.99 to 0.13, water frozen","more":190,
+ "details":{"columns":["body","value","before","after"],"rows":[["star","class","G","K"]],"first":11,"bodies":16}},"from":"terminal"}
+```
+
+`by` is the pane, or empty if it was typed. The same `id` again changes an entry. Of the `rows`, the `first` ones matter most. Instead of them, or beside them, `details` can have a `text` and `commands` to copy. An entry can also have `notes`, `refused` in place of a summary, `open` if its details are what one asked for, and `view` if it only moved the view.
+
+A line that begins with a tab asks what Tab would make of the rest. Only who asked hears the answer: `{"completed":"at p4","offers":["p4","p4.m1"]}`.
+
+`now` comes once, to whoever connects. `--json` prints the same lines on standard output.
+
+## What ties it to Ray
+
+[ray.cpp](ray.cpp) is the only file that knows Ray: its words, its scenes, and how a command is written for it. It uses Ray's table of commands (`commands.cpp`) and the lookup of scenes (`scene_files.h`) from its sources. [screen.cpp](screen.cpp) borrows the prompt from `terminal.cpp`, and [letters.h](letters.h) shares the letters of the figure with `tools/navigator`. These are the places to cut if this folder moves to a repository of its own. Ray could then print its table itself.
+
+## What it does not do yet
+
+- `go` jumps. Ray shows only its own planet, which stands in for every body with ground.
+- There is no standpoint map of a generated body.
