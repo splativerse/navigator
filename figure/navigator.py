@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Shows the bodies of a system that system of splativerse/bodies prints, one body on a line as JSON."""
+"""Shows the bodies of a system that `system` of splativerse/bodies prints, one body on a line as JSON."""
 import argparse
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,14 +20,15 @@ def browser(figure, path):
     with tempfile.TemporaryDirectory() as folder:
         page = Path(folder, "page.html")
         page.write_text(f'<!DOCTYPE html><meta charset=utf-8><body style="margin:0">{figure.paper()}', encoding="utf-8")
+        program = next(filter(shutil.which, ("chromium", "google-chrome", "chromium-browser")), None)
+        if not program:
+            raise ValueError("the light picture needs chromium or google-chrome. --mode dark works without it")
         try:
-            subprocess.run(["chromium", "--headless", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={folder}/profile",
+            subprocess.run([program, "--headless", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={folder}/profile",
                             f"--window-size={figure.width},{figure.height}", f"--screenshot={path.absolute()}", str(page)],
                            capture_output=True, timeout=60, check=True)
-        except FileNotFoundError:
-            raise ValueError("the light picture needs chromium. --mode dark works without it") from None
         except subprocess.SubprocessError:
-            raise ValueError("chromium could not draw the light picture") from None
+            raise ValueError(f"{program} could not draw the light picture") from None
 
 
 def put(path, write):

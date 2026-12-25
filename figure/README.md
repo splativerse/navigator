@@ -14,7 +14,7 @@ $system 15046 | figure/navigator.py --at p13 --mode dark --draw b # a planet and
 python3 figure/test.py
 ```
 
-It needs Python with Pillow and NumPy, and `fc-match` to find a serif font. The light picture also needs `chromium`, and `--mode dark` works without it.
+It needs Python with Pillow and NumPy, and `fc-match` to find its serif font, Libertinus Serif. In a wider font, such as DejaVu Serif, some words run into each other. The light picture also needs `chromium` or `google-chrome`, and `--mode dark` works without either.
 
 ## One figure for any scope
 

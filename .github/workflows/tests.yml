@@ -38,7 +38,12 @@ jobs:
       - name: Install Qt, a compiler, CMake and Python
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends cmake qt6-base-dev python3 python3-numpy python3-pil fontconfig fonts-dejavu-core ${{ matrix.compiler == 'GCC' && 'g++' || 'clang' }}
+          sudo apt-get install -y -q --no-install-recommends cmake qt6-base-dev python3 python3-numpy python3-pil fontconfig fonts-libertinus ${{ matrix.compiler == 'GCC' && 'g++' || 'clang' }}
+      # Without these two, tests fail in ways that say little about the reason.
+      - name: Check the font and the browser of the figures
+        run: |
+          fc-match "Libertinus Serif" | grep Libertinus
+          command -v chromium || command -v google-chrome || command -v chromium-browser
       - run: cmake -S bodies -B bodies/build -DBODIES_TESTS=OFF
       - run: cmake --build bodies/build --parallel
       - run: cmake -S navigator -B navigator/build
