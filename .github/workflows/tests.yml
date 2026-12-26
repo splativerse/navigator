@@ -48,14 +48,14 @@ jobs:
           unzip -qj "$RUNNER_TEMP/font.zip" '*/static/OTF/LibertinusSerif-*.otf' -d ~/.local/share/fonts
           fc-cache -f
       - run: cmake -S bodies -B bodies/build -DBODIES_TESTS=OFF
-      - run: cmake --build bodies/build --parallel
+      - run: cmake --build bodies/build --parallel 4
       # Without the font or a browser that works, tests fail in ways that say little about the reason.
       - name: Check the font and the browser of the figures
         run: |
           fc-match "Libertinus Serif" | grep Libertinus
           bodies/build/bin/system 5 | navigator/figure/navigator.py --mode light --draw "$RUNNER_TEMP/light"
       - run: cmake -S navigator -B navigator/build
-      - run: cmake --build navigator/build --parallel
+      - run: cmake --build navigator/build --parallel 4
       # CMake leaves tests out when it misses a program, and says little about it.
       - name: Check that no test is missing
         run: |
