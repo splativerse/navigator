@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <algorithm>
 #include <csignal>
 #ifdef Q_OS_LINUX
 #include <sys/prctl.h>
@@ -107,7 +108,7 @@ void Ray::hear(const QString& text) {
         if (--unanswered > 0) return; // another scene comes after this one
         ready = true;
         if (!stays) said("Ray shows " + QFileInfo(scene).completeBaseName() + ".");
-        if (!next.file.isEmpty()) show(next.file, next.place, next.stay);
+        if (!next.file.isEmpty()) show(next.file, next.to, next.stay);
         else finish(stays ? "refused" : "shows");
         return;
     }
@@ -116,9 +117,11 @@ void Ray::hear(const QString& text) {
         const auto found = address.match(text);
         if (found.hasMatch() || text.startsWith(no)) return open(found.captured(1));
     }
+    if (felt(text)) return;
     if (exposed(text)) return printed(text);
     if (text.startsWith(no)) {
         if (!ready && text.contains(scene)) stays = true;
+        if (text.contains("address") || text.contains("planet")) landing.reset(); // the spot itself was refused
         return refused(text.mid(no.size()));
     }
     if (text.contains("error", Qt::CaseInsensitive)) trouble = text;
@@ -130,9 +133,9 @@ void Ray::hear(const QString& text) {
 void Ray::tell(const QJsonArray& command) { process->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n"); }
 void Ray::write(const QStringList& words) { tell(QJsonArray::fromStringList(words)); }
 
-void Ray::show(const QString& file, const QString& place, bool stay) {
+void Ray::show(const QString& file, const Goal& to, bool stay) {
     // Once it is lost where somebody stands, it stays lost.
-    next = {file, place, stay && (next.file.isEmpty() || next.stay)};
+    next = {file, to, stay && !landing && (next.file.isEmpty() || next.stay)};
     if (!running()) return open();
     if (!ready || locating) return;
     if (!next.stay) return open();
@@ -160,16 +163,16 @@ void Ray::finish(const QString& how) {
 
 // Without an address the camera goes to the named place.
 void Ray::open(const QString& address) {
-    const auto [file, place, stay] = std::exchange(next, {});
-    locating = false;
+    const auto [file, to, stay] = std::exchange(next, {});
+    locating = false, landing.reset();
     begin(file);
     if (running()) write({"scene", scene}), probe();
     else start();
-    address.isEmpty() ? write({"viewpoint", place}) : write({"goto", address});
+    address.isEmpty() ? arrive(to) : write({"goto", address});
 }
 
 void Ray::start() {
-    asked.invalidate(), locating = false, trouble.clear(), last.clear(), unanswered = 0;
+    asked.invalidate(), locating = false, landing.reset(), trouble.clear(), last.clear(), unanswered = probing = 0;
     process = child([this](const QString& text) { hear(text); }, [this](const QString& how) {
         if (trouble.isEmpty() && !ready) trouble = last;
         said("Ray " + how + (how.contains("code") && !trouble.isEmpty() ? " It said: " + trouble : QString()));
@@ -178,7 +181,8 @@ void Ray::start() {
         if (!ready && !QFileInfo(scene).isFile()) scene.clear(); // a name that Ray may not know
         runs(false);
     });
-    process->start(program, {"--control-stdin", scene});
+    if (!walking) walking = walks(program);
+    process->start(program, QStringList{"--control-stdin"} << (*walking ? QStringList{"--walk"} : QStringList()) << scene);
     probe();
     said("Ray starts.");
     runs(true);
@@ -188,6 +192,7 @@ QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
+    if (args[0] == "goto" || args[0] == "viewpoint" || args[0] == "scene") landing.reset(); // somebody wants to be elsewhere
     const bool other = args[0] == "scene" && args.size() > 1;
     if (other) { // Ray itself knows its scenes by name, and says so if there is none
         next = {}, locating = false;
@@ -208,9 +213,89 @@ QString Ray::run(const QString& typed) {
 }
 
 // A jump. A flight there would only need another word here.
-QString Ray::go(const QString& place) {
-    if (!next.file.isEmpty()) next.place = place;
-    return run("viewpoint " + place);
+QString Ray::go(const Goal& to) {
+    if (!next.file.isEmpty()) next.to = to;
+    if (!to.spot) return run("viewpoint " + to.name);
+    if (!next.file.isEmpty()) return {};
+    if (!ready) said("Ray does this once it has loaded.");
+    said_ = Nothing, arrive(to);
+    return {};
+}
+
+void Ray::arrive(const Goal& to) {
+    landing.reset();
+    write({"viewpoint", to.name});
+    if (!to.spot) return;
+    landing = Landing{*to.spot};
+    if (to.spot->height) return landing->surface = to.spot->height, land();
+    feel(-1000); // the deepest that an address can be
+}
+
+static const QString ground = "is-this-the-ground";
+constexpr double eye = 2, overSea = 30, sure = .2; // meters
+static QString addressOf(const Ray::Goal::Spot& at, double height) {
+    return at.planet + QString("@%1,%2,%3,%4,%5").arg(at.latitude, 0, 'f', 7).arg(at.longitude, 0, 'f', 7).arg(height, 0, 'f', 2).arg(at.heading, 0, 'f', 2).arg(at.pitch, 0, 'f', 2);
+}
+void Ray::feel(double height) {
+    landing->probe = height, landing->surface.reset(), ++probing;
+    write({"goto", addressOf(landing->at, height)}), write({ground});
+}
+
+bool Ray::felt(const QString& text) {
+    static const QRegularExpression deep("^This address is ([\\d.]+) (m|km) below the (ground|surface of the sea)");
+    if (text.startsWith(no) && text.contains(ground)) {
+        const bool last = --probing == 0;
+        if (landing) last ? land() : landing->surface.reset(); // what was said before was about another spot
+        return true;
+    }
+    const auto m = deep.match(text);
+    if (!m.hasMatch() || !probing) return false;
+    if (!landing) return true; // somebody went elsewhere meanwhile
+    const double unit = m.captured(2) == "km" ? 1000 : 1;
+    landing->surface = landing->probe + m.captured(1).toDouble() * unit, landing->sea = m.captured(3) != "ground";
+    landing->rough = m.captured(1).contains('.') ? unit / 10 : unit;
+    return true;
+}
+
+void Ray::land() {
+    const auto at = landing->at;
+    const auto surface = landing->surface;
+    if (at.height) return landing.reset(), write({"goto", addressOf(at, *at.height)});
+    if (!surface) {
+        landing.reset(), write({"goto", addressOf(at, 9000)});
+        return said("Ray does not say how high the ground is there, so the camera stands above all mountains.");
+    }
+    if (landing->rough > sure) return feel(std::max(-1000., *surface - 500)); // from nearby it says more digits
+    const bool sea = landing->sea;
+    landing.reset(), write({"goto", addressOf(at, *surface + (sea ? overSea : eye))});
+    if (sea) said(QString("There is sea. The camera is %1 m above the water.").arg(overSea));
+}
+
+Ray::Forms Ray::forms(const QString& program) {
+    QProcess ask;
+    ask.start(program, {"--forms"});
+    if (!ask.waitForStarted(2000)) return {};
+    ask.closeWriteChannel();
+    if (!ask.waitForFinished(3000)) return ask.kill(), ask.waitForFinished(), Forms{};
+    bool light = false, far = false, bare = false, toward = false, air = false;
+    for (const auto& line : QString::fromUtf8(ask.readAllStandardOutput()).split('\n')) {
+        const auto words = line.split(' ', Qt::SkipEmptyParts);
+        light |= words.value(0) == "distant" && words.contains("light"), far |= words.value(0) == "far-lights";
+        toward |= words.value(0) == "sun" && words.contains("toward");
+        air |= words.value(0) == "planet" && words.contains("air");
+        bare |= words.value(0) == "planet" && words.contains("bare") && words.contains("ice");
+    }
+    return ask.exitCode() ? Forms{} : Forms{light && far, toward, bare, air};
+}
+
+bool Ray::walks(const QString& program) {
+    QProcess ask;
+    ask.start(program, {"--help"});
+    if (!ask.waitForStarted(2000)) return false;
+    ask.closeWriteChannel();
+    if (!ask.waitForFinished(3000)) return ask.kill(), ask.waitForFinished(), false;
+    static const QRegularExpression option("^\\s*--walk\\b", QRegularExpression::MultilineOption);
+    return !ask.exitCode() && option.match(QString::fromUtf8(ask.readAllStandardOutput())).hasMatch();
 }
 
 bool Ray::knows(const QString& word) { return word == "scene" || told().words.knows(word); }

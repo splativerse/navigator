@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import pty
+import re
 import signal
 import socket
 import struct
@@ -28,6 +29,12 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     print(open("{words}").read(), end="")
     sys.exit()
 here = "{folder}/{name}"
+if "--help" in sys.argv:
+    print("  --walk  Walk or fly from the start" if os.path.exists("{folder}/walks") else "  --view  Open just the scene viewer")
+    sys.exit()
+if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
+    if os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights")
+    sys.exit(0 if os.path.exists("{folder}/sky") else 1)
 with open(here + ".pids", "a") as f: print(os.getpid(), file=f)
 with open(here + ".args", "w") as f: print(*sys.argv[1:], sep="\\n", file=f)
 if sys.argv[-1] == "no-such-scene":
@@ -42,6 +49,11 @@ for line in sys.stdin:
         elif isinstance(words[1], str) and not (os.path.exists("{folder}/new") and isinstance(words[2], (int, float))): print("Rejected scene command: STOPS must be a number from -10 to 10.", flush=True)
         elif len(words) > 2 and not isinstance(words[2], (bool, int, float)): print("Rejected scene command: ADAPTS must be on or off.", flush=True)
         elif isinstance(words[1], str): print("The exposure is " + words[1] + ", " + str(words[2]) + " stops.", flush=True)
+    if line.startswith('["goto","1-plates'):  # west of longitude 0 all is sea, east of it 812.4 m high
+        at = [float(v) for v in json.loads(line)[1].split("@")[1].split(",")]
+        deep = (0 if at[1] < 0 else 812.4) - at[2]
+        if deep > .05 and not os.path.exists("{folder}/says-no-height"): print("This address is %.*f m below the %s, so the view is from there." % (deep < 1000, deep, "surface of the sea" if at[1] < 0 else "ground"), flush=True)
+    if line == '["is-this-the-ground"]\\n': print("Rejected scene command: There is no command is-this-the-ground.", flush=True)
     if line == '["copy-address"]\\n': print("The address is terra@1,2,3,4,5", flush=True)
     if line.startswith('["scene"') and os.path.exists("{folder}/refuses"): print("Rejected scene command: " + line.split('"')[3] + " did not open, and the scene stays as it was.", flush=True)
     if line.startswith('["scene"') and os.path.exists("{folder}/dies"): sys.exit(3)
@@ -122,6 +134,38 @@ def by_text():
     assert changed(back, "bodies")[-1] == changed(before, "bodies")[-1] and changed(back, "stated")[-1] == {}
     assert "p12.mass: 635.6 earth -> 1.089 earth" in all_of(back, "said")[-1] and "body" not in all_of(back, "said")[-1], "undo does not say what it brought back"
     assert "asked mass" in all_of(script("why p12.radius\n"), "said")[-1]
+
+    # A belt is one of the bodies around its star, with its edges where others have one distance.
+    said = "\n".join(all_of(script(f"load {BODIES}/system/kept-278.jsonl\nlist\ntree\ngrep belt\nat b2\nup\nfilter kind=belt\n"), "said"))
+    assert "10 planets, 2 belts, 1 with air" in said and said.count("1.74 to 6.94 au") == 2 and '2 bodies for "belt"' in said and "2 of 30 bodies: b2, b1" in said, said
+
+    # Bodies from many systems. Each row leads to one, and a kind is a name for conditions.
+    lines = script("find 300 sea>.9 water=liquid\nfind 300 ocean\nfind 300 kinds\nfind 3 hot-giant\n")
+    said = all_of(lines, "said")
+    rows = lambda text: [row.split() for row in text.splitlines()[2:]]
+    assert "of 300 systems" in said[0] and "seed" in said[0].splitlines()[1] and rows(said[0]), said[0]
+    assert [r[:2] for r in rows(said[1])] == [r[:2] for r in rows(said[0])] and "of the kind ocean" in said[1], said[1]
+    table = {r[0]: int(r[1].replace(",", "")) for r in rows(said[2])}
+    assert len(table) == 13 and table["ocean"] == len(rows(said[1])) and table["ice"] > 500, table
+    assert said[3].startswith("No body of the kind hot-giant in 3 systems"), said[3]
+    seed, body = rows(said[1])[0][:2]
+    lines = script(f"seed {seed} {body}\n")
+    assert changed(lines, "at")[-1] == body and changed(lines, "seed")[-1] == seed and value(lines, body, "sea")["value"] >= .9 and "liquid" in value(lines, body, "water")["value"], lines
+    refused = all_of(script("find hats>3\nfind 0 ocean\n", code=1), "refused")
+    assert refused == ["There is no property hats.", "find looks through 1 to 20,000 systems."], refused
+
+    # The generator says where the bodies stand, and nobody here makes it up.
+    placed = changed(script("at star\n"), "bodies")[-1]
+    assert all(len(b[name]["value"]) == 3 for b in placed if b["kind"] in ("planet", "moon") for name in ("to-nearest", "ahead", "place", "axis")), "the bodies come without their places"
+
+    # Invented stars around an invented one, the same ones whatever somebody states. Nobody makes up those around the sun.
+    around = changed(script("seed 5\nstate star.mass 1.2\n"), "signs")
+    assert len(around) == 2 and around[0] != around[1], "the stars around change with something else than the system, or not with it"
+    for signs in around:
+        assert [s["kind"] for s in signs].count("galaxy") == 1 and 4 <= len(signs) <= 7 and len({s["name"] for s in signs}) == len(signs), signs
+        assert all(s["origin"] == "made up" and s["distance"] > 0 and abs(sum(x * x for x in s["toward"]) - 1) < 1e-6 for s in signs)
+    sun = subprocess.run([BUILD / "ray_line", BODIES / "system/sun.jsonl", "--json"], input="at star\n", capture_output=True, text=True, timeout=60)
+    assert not any(changed([json.loads(line) for line in sun.stdout.splitlines()], "signs")), "the sun has invented neighbors"
 
     # A word that lacks something asks, takes the first letters, and ends with an empty line.
     lines = script("state\np12\nmas\n3\n")
@@ -383,7 +427,7 @@ def completes(folder):
         assert tab("set ") == ("set ", ["mode", "size", "lines", "atlas", "atlas-with-others", "exposure", "mapping"]) and tab("set ex") == ("set exposure ", [])
         assert tab("set exposure c") == ("set exposure camera", []) and "vegetation" in tab("set mapping ")[1]
         # Kept systems have short names, and any other file goes folder by folder.
-        assert tab("load ") == ("load ", ["1797", "190", "sun"]) and tab("load 17") == ("load 1797", [])
+        assert tab("load ") == ("load ", ["1797", "190", "278", "kinds", "sun"]) and tab("load 17") == ("load 1797", [])
         assert tab(f"load {BODIES}/sys") == (f"load {BODIES}/system/", [])
         assert tab(f"load {BODIES}/system/kept-1") == (f"load {BODIES}/system/kept-1", [f"{BODIES}/system/kept-{n}.jsonl" for n in (1797, 190)])
         # Only where one can go.
@@ -405,7 +449,7 @@ def completes(folder):
         until(lambda: {"changed": "at", "to": "p4"} in one.heard(), "nobody goes to p4")
         assert tab("at ")[1][:4] == ["m1", "m3", "m2", "star"] and tab("at m1") == ("at m1", []) and tab("why m1.wat")[1] == ["m1.water", "m1.water-by-light"]
         assert "class" in tab("why ")[1] and tab("state rad") == ("state radius ", []) and tab("at ../p1")[1] == ["../p13", "../p1", "../p12"]
-        assert "m1" in tab("go ")[1] and tab("go m1 co") == ("go m1 coast", [])
+        assert "m1" in tab("go ")[1] and tab("go m1 su") == ("go m1 surface", [])
         one.send("at p12")
         until(lambda: {"changed": "at", "to": "p12"} in one.heard(), "nobody goes to p12")
         assert tab("go ")[1][:3] == ["coast", "orbit", "home"] and tab("go co") == ("go coast", [])
@@ -791,6 +835,55 @@ def surfaces(folder):
             one.close()
 
 
+def anywhere(folder):
+    """go takes any latitude and longitude, and finds the ground there by what Ray says."""
+    refused = all_of(script("go p12 31.5 N\ngo p12 95 N 14 W\ngo 31.5 N 14 W\ngo p12 3 N 4 E high\ngo p12 3 N 4 S\ngo p12 31,5 14 7\ngo p4 3 N 4 E\n", code=1), "refused")
+    assert [r.split()[0] for r in refused] == ["A", "Latitude", "go", "Behind", "A", "A", "p4"], refused
+    with Whole(folder) as whole:
+        one = Visitor(folder / "s", "one")
+        until(lambda: one.heard(), "silence")
+        inside = lambda: [json.loads(line) for line in whole.read("ray.in").splitlines()]
+        gone = lambda: [a[1] for a in inside() if a[0] == "goto"]
+        lands = lambda count, where: until(lambda: len(gone()) == count and gone()[-1], f"Ray does not come to {where}: {gone()}")
+        said = lambda: "\n".join(a.get("said", "") for a in one.heard())
+        whole.type("go p12 31.5n, 14 E"), whole.type("stats")  # what somebody says meanwhile leaves the camera on its way
+        assert lands(3, "land").startswith("1-plates-sea0.11@31.5000000,14.0000000,814.40,"), gone()
+        # Once deep, once closer for another digit, and then on the ground.
+        assert [float(a.split(",")[2]) for a in gone()] == [-1000, 312, 814.4], gone()
+        assert ["viewpoint", "there"] in inside() and "(viewpoint there " in Path(whole.read("ray.args").splitlines()[-1]).read_text()
+        assert {"line": "go p12 31.5 N 14 E", "from": "terminal"} in one.heard() and "the sun stands 10 degrees high" in said(), said()
+        assert "below the ground" not in said() and "is-this" not in str([a for a in one.heard() if "ray" not in a]), "what the line asks for itself is heard"
+        whole.type("go p12 31.5 S 14 W")
+        assert float(lands(6, "the sea").split(",")[2]) == 30 and gone()[-1].startswith("1-plates-sea0.11@-31.5000000,-14.0000000,"), gone()
+        until(lambda: "There is sea. The camera is 30 m above the water." in said(), "nobody says that this is the sea")
+        whole.type("go p12 31.5 S 14 W orbit")
+        assert lands(7, "the orbit").endswith(",5000000.00,0.00,-90.00"), gone()
+        # A change of the light leaves somebody there. While the camera is on its way, it goes on to the same place.
+        whole.type("state star.mass 0.6 sun")
+        assert lands(8, "where it was") == "terra@1,2,3,4,5"
+        # A Ray that says nothing about heights gets a camera above all mountains.
+        (folder / "says-no-height").touch()
+        whole.type("go p12 10 N 20 E")
+        assert float(lands(10, "above it").split(",")[2]) == 9000 and until(lambda: "does not say how high" in said(), "no word about it")
+        # These places are among the others: in the list, and for Tab.
+        whole.type("at p12"), whole.type("list places")
+        rows = until(lambda: [e["details"]["rows"] for e in ended(one.heard()) if e["command"] == "list places"], "no list")[0]
+        assert [r[0] for r in rows][-4:] == ["10 N 20 E", "31.5 S 14 W orbit", "31.5 S 14 W", "31.5 N 14 E"], rows
+
+        def tab(text):
+            before = sum("completed" in a for a in one.heard())
+            one.send("\t" + text)
+            answer = until(lambda: [a for a in one.heard() if "completed" in a][before:], f"no answer to {text}")[0]
+            return answer["completed"], answer["offers"]
+
+        assert tab("go p12 10") == ("go p12 10 N 20 E", []) and tab("go 10") == ("go 10 N 20 E", []) and tab("go p12 31.5 N ") == ("go p12 31.5 N 14 E", [])
+        assert tab("go p12 10 N 20 E o") == ("go p12 10 N 20 E orbit", []) and tab("go p12 7 S 8 W ") == ("go p12 7 S 8 W orbit", [])
+        assert "31.5 N 14 E" in tab("go p12 ")[1] and tab("why map") == ("why map", []) and tab("why p12.ma") == ("why p12.ma", ["p12.mass", "p12.map"])
+        # The next system has another p12.
+        whole.type("seed 5"), whole.type("undo"), whole.type("why p12.map")
+        until(lambda: "poles get more light" in said() and "How dry a place is" in said(), "nothing says what the map is based on")
+
+
 def draws_what_is_missing(folder):
     """A program draws the bodies without a picture, the shown one first, and again after a change."""
     drawer = folder / "drawer.py"
@@ -823,7 +916,7 @@ for body in sys.argv[3:]: open(sys.argv[2] + "/" + body + ".png", "w").write(str
         refused = lambda: [a["refused"] for a in one.heard() if "refused" in a]
         until(lambda: sorted(refused()) == ["The picture of p9 cannot be drawn. no light", "There is no body p99."], f"a picture that fails: {refused()}")
         one.send("go p4 orbit")
-        until(lambda: refused()[-1:] == ["p4 is a giant. Ray draws only bodies with ground."], f"why Ray has no p4: {refused()}")
+        until(lambda: refused()[-1:] == ["p4 is a giant. This Ray draws only bodies with ground."], f"why Ray has no p4: {refused()}")
         # The end does not wait for one that is being drawn, and calls it no fault.
         one.send("picture p8")
         until(lambda: any("picture of p8" in a.get("said", "") for a in one.heard()), "nothing says that a picture comes")
@@ -876,6 +969,59 @@ def loading(folder):
         until(lambda: len(ends()) == 5, "Ray does not start again")
         whole.type("state star.mass .6 sun")
         until(lambda: any("Ray loads it again." in str(a) for a in other.heard()), "nobody says that Ray loads")
+
+
+def sky(folder):
+    """A Ray that can draw other bodies gets them, and a night of its own."""
+    (folder / "sky").touch()
+    (folder / "walks").touch()
+    plate = folder / "plate.py"
+    plate.write_text(f"""#!/usr/bin/env python3
+import json, sys
+bodies = [json.loads(line) for line in sys.stdin]
+if sys.argv[1] == "--map":
+    with open("{folder}/maps", "a") as f: print(*sys.argv[2:], *(b["id"] for b in bodies), file=f)
+    print(sys.argv[2:], bodies[-1]["radius"]["value"], end="")
+""")
+    plate.chmod(0o755)
+    with Whole(folder, "--plate", plate) as whole:
+        one = Visitor(folder / "s", "one")
+        assert until(lambda: one.heard(), "silence")[0]["now"]["worlds"]["p4.m1"] == ["surface", "orbit", "night", "home"]
+        scene = lambda: Path(whole.read("ray.args").splitlines()[-1]).read_text()
+        whole.type("go p4.m1 surface")
+        until(lambda: whole.read("ray.args"), "Ray does not start")
+        day = scene()
+        assert "--walk" in whole.read("ray.args").splitlines(), "nobody can fly from the start"
+        assert '(distant "p4" ' in day and '(distant "p4.m1" ' not in day
+        maps = lambda: [line.split() for line in whole.read("maps").splitlines()]
+        assert [m[:2] for m in maps()] == [["p4", "2048"], ["p4.m2", "512"]] and maps()[0][2:] == ["star", "p4"], maps()
+        face = Path(re.search(r'"p4" [^\n]*\(picture "(.*?)"\)', day)[1])
+        assert face.read_text().startswith("['p4', '2048']") and re.search(r'"p6" [^\n]*\(color ', day), day[-3000:]
+        stars = Path(whole.read("ray.args").splitlines()[-1]).with_name("sky.lights").read_text().splitlines()
+        assert '(far-lights "sky.lights")' in day and len(stars) > 5000 and len(stars[1].split()) == 7
+        until(lambda: '["viewpoint","surface"]\n' in whole.read("ray.in"), "no surface")
+        assert "(bare 0.3500 0.3500 0.3500)" in day and "(sea " not in day and "(ice " not in day, "a moon of ice has a sea, or plants"
+        whole.type("go p4.m1 orbit")  # the same hour, so the same scene
+        until(lambda: '["viewpoint","orbit"]\n' in whole.read("ray.in"), "no orbit")
+        assert '["scene"' not in whole.read("ray.in"), "the orbit loads another scene"
+        whole.type("go p4.m1 night")
+        other = until(lambda: [json.loads(line)[1] for line in whole.read("ray.in").splitlines() if line.startswith('["scene"')], "the night is no scene of its own")
+        assert '["viewpoint","night"]' in until(lambda: '["viewpoint","night"]' in whole.read("ray.in") and whole.read("ray.in"), "no night")
+        assert re.search(r"\(sun .*?\)\)?", Path(other[0]).read_text())[0] != re.search(r"\(sun .*?\)\)?", day)[0], "the sun stands where it stood"
+        # A change keeps the night, and goes back to where one stood.
+        whole.type("state star.mass 0.6 sun")
+        until(lambda: whole.read("ray.in").count('["scene"') == 2, "the change does not reach Ray")
+        assert len(maps()) == 4, "only a change of its own star or of the body draws a map anew"
+        assert "at night" in " ".join(a.get("said", "") for a in one.heard())
+        # A giant has one place, out in space.
+        assert one.heard()[0]["now"]["worlds"]["p4"] == ["orbit"], one.heard()[0]["now"]["worlds"]
+        whole.type("go p4 orbit")
+        far = until(lambda: whole.read("ray.in").count('["scene"') == 3 and [json.loads(line)[1] for line in whole.read("ray.in").splitlines() if line.startswith('["scene"')][-1], "one cannot go to a giant")
+        assert '(distant "p4" ' in Path(far).read_text() and "(viewpoint coast" not in Path(far).read_text()
+        until(lambda: any("p4 from space, 200,000 km" in a.get("said", "") for a in one.heard()), "nobody says where one is")
+        until(lambda: '["viewpoint","orbit"]' in whole.read("ray.in").split('["scene"')[-1], "the camera does not go there")
+        whole.type("go p4 coast")
+        until(lambda: any("coast" in a.get("refused", "") for a in one.heard()), "a giant has a coast")
 
 
 def killed(folder):
@@ -956,7 +1102,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (by_socket, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, draws_what_is_missing, killed):
+    for part in (by_socket, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

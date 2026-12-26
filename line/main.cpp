@@ -7,8 +7,10 @@
 #include "ray.h"
 #include "screen.h"
 #include "settings.h"
+#include "coordinates.h"
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFileSystemWatcher>
 #include <QJsonDocument>
@@ -23,6 +25,7 @@
 #include <cmath>
 #include <csignal>
 #include <memory>
+#include <optional>
 #include <unistd.h>
 
 namespace {
@@ -70,6 +73,7 @@ int main(int argc, char** argv) {
     options.addOptions({{"generator", "The program that makes a system: system of splativerse/bodies.", "file", nearby("system", "bodies/build/bin")},
                         {"looks", "The program that says how Ray shows a body: looks of splativerse/bodies.", "file", nearby("looks", "bodies/build/bin")},
                         {"regions", "The program that says where the climates of a body meet, for the window: regions of splativerse/bodies.", "file", nearby("regions", "bodies/build/bin")},
+                        {"neighborhood", "The program that makes up the stars around one: neighborhood of splativerse/bodies. Without it there are none.", "file", nearby("neighborhood", "bodies/build/bin")},
                         {"navigator", "Open the navigator's window at once."},
                         {"scene", "Open Ray with this scene at once.", "name"},
                         {"shown", "The body that Ray will show first. What changes there is told from the beginning.", "id"},
@@ -109,12 +113,35 @@ int main(int argc, char** argv) {
     };
     writing.callOnTimeout(write);
     line.keep = [&] { writing.start(); };
+    // The nearest stars, the brightest ones, and the center of the galaxy, from what the program prints.
+    line.beyond = [&](quint64 seed) {
+        QProcess run;
+        run.start(options.value("neighborhood"), {QString::number(seed)});
+        if (!run.waitForFinished(5000) || run.exitStatus() != QProcess::NormalExit || run.exitCode()) return run.kill(), run.waitForFinished(), QJsonArray();
+        std::vector<QJsonObject> stars, chosen;
+        QJsonArray signs;
+        const auto sign = [&](const QString& name, const char* kind, const QJsonObject& of) { signs << QJsonObject{{"name", name}, {"kind", kind}, {"toward", of["toward"]}, {"distance", of["distance"]}, {"unit", "pc"}, {"origin", "made up"}}; };
+        for (const auto& text : run.readAllStandardOutput().split('\n')) {
+            const auto o = QJsonDocument::fromJson(text).object();
+            if (o["kind"] == "galaxy center") sign("center of the galaxy", "galaxy", o);
+            else if (o["kind"] == "star") stars.push_back(o);
+        }
+        const auto first = [&](const char* by) { // the three with the least of it
+            const auto end = stars.begin() + std::min<std::ptrdiff_t>(3, std::ssize(stars));
+            std::partial_sort(stars.begin(), end, stars.end(), [&](const auto& a, const auto& b) { return a[by].toDouble() < b[by].toDouble(); });
+            for (auto s = stars.begin(); s != end; ++s)
+                if (std::none_of(chosen.begin(), chosen.end(), [&](const auto& c) { return c["id"] == (*s)["id"]; })) chosen.push_back(*s);
+        };
+        first("magnitude"), first("distance");
+        for (const auto& s : chosen) sign(s["class"].toString() + (s["giant"].toBool() ? " giant " : " star ") + s["id"].toString(), "star", s);
+        return signs;
+    };
     line.generate = [&](const QStringList& arguments, const QByteArray& input) {
-        return ran(options.value("generator"), arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate"}), input);
+        return ran(options.value("generator"), arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate", "--with", "places"}), input);
     };
 
     QTemporaryDir own; // figures, and what belongs to them
-    QDir(own.path()).mkdir("plates");
+    QDir(own.path()).mkdir("plates"), QDir(own.path()).mkdir("maps");
     const auto pictures = options.isSet("plates") ? QDir(options.value("plates")).absolutePath() : QString();
     // Either one folder, or below it one or more for a system: 190 and 190-dim
     // for one with that number in its name.
@@ -171,10 +198,20 @@ int main(int argc, char** argv) {
     };
     // looks says what a body looks like, in the words of a scene file for Ray.
     const auto scenes = options.isSet("scenes") ? options.value("scenes") : QDir::cleanPath(QFileInfo(options.value("ray")).absolutePath() + "/../scenes");
+    std::optional<QStringList> known; // what this Ray can draw, in the words of looks
+    const auto can = [&] {
+        if (!known) {
+            const auto forms = Ray::forms(options.value("ray"));
+            known = QStringList();
+            for (const auto& [has, word] : {std::pair{forms.sky, "sky"}, {forms.bare, "bare"}, {forms.air, "air"}, {forms.toward, "toward"}})
+                if (has) *known << word;
+        }
+        return *known;
+    };
     const auto looks = [&, scenes](const QJsonArray& bodies, const QStringList& asked) {
         QByteArray lines;
         for (const auto& b : bodies) lines += json(b.toObject());
-        return ran(options.value("looks"), QStringList{"--scenes", scenes} + asked, lines);
+        return ran(options.value("looks"), QStringList{"--scenes", scenes, "--can", can().join(',')} + asked, lines);
     };
     line.places = [&, looks](const QJsonArray& bodies) {
         QJsonObject all;
@@ -184,9 +221,13 @@ int main(int argc, char** argv) {
     };
     int made = 0;
     QHash<QByteArray, QString> written; // the scene with this text and these files beside it
-    line.scene = [&, looks](const QJsonArray& bodies, const QString& of) -> Line::Scene {
+    line.scene = [&, looks](const QJsonArray& bodies, const QString& of, const QString& place) -> Line::Scene {
         const auto refuse = [](const QString& why) { return Line::Scene{{}, {}, {}, {}, why}; };
-        const auto answer = looks(bodies, {of});
+        QStringList asked{of};
+        if (const auto at = Coordinates::read(place)) asked << QString("--at=%1,%2%3").arg(at->latitude, 0, 'g', 10).arg(at->longitude, 0, 'g', 10).arg(at->orbit ? ",orbit" : "");
+        else if (!place.isEmpty()) asked << "--place" << place;
+        if (options.isSet("plate")) asked << "--plate" << options.value("plate") << "--maps" << own.filePath("maps"); // for the bodies in its sky
+        const auto answer = looks(bodies, asked);
         const auto o = QJsonDocument::fromJson(answer.out).object();
         if (answer.code || o.isEmpty()) return refuse("looks does not answer: " + QString::fromUtf8(answer.error).trimmed());
         if (const auto why = o["refused"].toString(); !why.isEmpty()) return refuse(why);
@@ -205,7 +246,22 @@ int main(int argc, char** argv) {
             }
             file = to.filePath(of + ".scene");
         }
-        return {file, o["ground"].toString(), list("places"), list("said"), {}};
+        Line::Scene out{file, o["ground"].toString(), list("places"), list("said"), {}};
+        if (const auto s = o["stand"].toObject(); !s.isEmpty())
+            out.spot = Ray::Goal{"there", Ray::Goal::Spot{s["planet"].toString(), s["latitude"].toDouble(), s["longitude"].toDouble(), s["heading"].toDouble(), s["pitch"].toDouble(), s.contains("height") ? std::optional(s["height"].toDouble()) : std::nullopt}};
+        return out;
+    };
+    // What the words under a map say in short.
+    line.surface = [&](const QJsonArray& bodies, const QString& of, QString& said) -> QString {
+        QByteArray lines;
+        for (const auto& b : bodies) lines += json(b.toObject());
+        const auto answer = ran(options.value("regions"), {of}, lines);
+        const auto o = QJsonDocument::fromJson(answer.out).object();
+        if (o.isEmpty()) return "The map cannot be read: " + QString::fromUtf8(answer.error).trimmed();
+        QStringList rows;
+        for (const auto& r : o[o["reasons"].toArray().isEmpty() ? "says" : "reasons"].toArray()) rows << r.toString();
+        said = rows.join('\n');
+        return {};
     };
     int snapshots = 0;
     line.snapshot = [&](const QJsonObject& now, const QString& of, QString& png) -> QString {

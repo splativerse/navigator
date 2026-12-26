@@ -10,6 +10,7 @@
 #include <QMap>
 #include <QStringList>
 #include <functional>
+#include <optional>
 #include <vector>
 
 // The command line over a generated system. It holds all there is to know: the
@@ -24,6 +25,8 @@ class Line {
     std::function<void()> quit;                         // ends all
     std::function<QString()> openNavigator;             // the same for another window
     std::function<void(const QJsonObject&)> tell;       // one change
+    // What lies beyond the system of an invented star, by its seed: names, directions, distances.
+    std::function<QJsonArray(quint64 seed)> beyond;
     Settings* settings = nullptr;                       // what lasts. Without it, set is refused
     std::function<Mappings()> readMappings;             // the files as they are now
     void keepMappings(const QString& folder) { edits.folder = folder, news << edits.load(); } // where the user's own ones stand
@@ -37,14 +40,17 @@ class Line {
         QString file, ground; // ground: is the same as long as somebody can stay where they stand
         QStringList places, said;
         QString refused; // why there is nothing to see
+        std::optional<Ray::Goal> spot = {}; // if the place is not one of these
     };
-    std::function<Scene(const QJsonArray& bodies, const QString& of)> scene;
+    std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place)> scene; // the hour can depend on the place
     std::function<QJsonObject(const QJsonArray& bodies)> places; // the same for all bodies without files: the places by body, where one can go
     // A folder with pictures of the bodies that have one now, as ID.png, or
     // nothing. same: those that are as they were before anybody stated anything.
     std::function<QString(const QString& seed, const QJsonArray& bodies, const QStringList& same)> pictures;
     // Draws the figure of a body from all that is known now. A reason, or nothing and the file.
     std::function<QString(const QJsonObject& now, const QString& of, QString& png)> snapshot;
+    // What the map of a surface is based on, in sentences. A reason why there is none, or nothing.
+    std::function<QString(const QJsonArray& bodies, const QString& of, QString& said)> surface;
     // Draws a body large, and tells when it is there. A reason, or nothing.
     std::function<QString(const QJsonArray& bodies, const QString& of)> paint;
 
@@ -106,11 +112,15 @@ class Line {
     std::vector<Body> bodies;
     QJsonArray about;                      // lines of the data that speak of the whole system
     QMap<QString, QMap<QString, QJsonObject>> first; // by seed: the bodies before anybody stated anything
+    QJsonArray signs;                      // toward what lies beyond it, or nothing
+    std::optional<quint64> signsOf;        // the seed that they belong to
     QJsonObject worlds;                    // where Ray can go: the places by body
     QString plates;
     QString told;  // the body that Ray shows, as everybody has heard
     Scene world;   // of the body that Ray can show
     QString place; // the last one that somebody went to
+    Ray::Goal goal() const; // that place in the scene
+    QMap<QString, QStringList> been; // by seed and body: the spots that somebody went to, the last one first
     Mappings mappings; // also those that are not saved
     MappingEdits edits;
     void choose(const QString& mapping);
@@ -136,6 +146,7 @@ class Line {
     QString step(const QString& from, const QString& name) const;
     QString reach(const QString& name) const; // the body, or nothing
     bool has(const QString& id, const QString& property) const;
+    bool mapped(const QString& id) const; // it has a map, so why BODY.map has an answer
     QString whole(QStringList& all) const;    // puts the whole names in. A reason, or nothing
     QStringList offers(Takes takes, const QString& start) const;
     QStringList names() const;            // of all commands, those of Ray too
@@ -146,6 +157,8 @@ class Line {
     QStringList offered(const QString& what, const QString& at = {}) const;
     QStringList listsHere() const;        // those first that have something here
     QString list(const QString& of, QString& said);
+    std::vector<std::pair<QString, QString>> kinds() const; // find.cpp: names for conditions
+    QString findBodies(QStringList asked, QString& said);
     QString around(const QString& id, QString& said);
     QString allValues(const QString& id, QString& said);
     QString tree(const QString& id, bool all, QString& said);

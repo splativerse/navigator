@@ -7,27 +7,31 @@
 #include <cmath>
 #include <optional>
 
-// Orbits in space, and an eye that looks at them. Axes as in Ray: x to the
-// right, y up, z toward the viewer. The plane of reference is y = 0.
+// Orbits in space, and an eye that looks at them. Axes as in Ray: x to the right, y up,
+// z toward the viewer. The plane of reference is y = 0.
 namespace orbits {
+constexpr double pi = 3.14159265358979323846;
 using Vec = std::array<double, 3>;
 inline Vec operator+(const Vec& a, const Vec& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
 inline Vec operator-(const Vec& a, const Vec& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
 inline Vec operator*(const Vec& a, double s) { return {a[0] * s, a[1] * s, a[2] * s}; }
 inline double dot(const Vec& a, const Vec& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+inline Vec cross(const Vec& a, const Vec& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+inline double length(const Vec& a) { return std::sqrt(dot(a, a)); }
+inline Vec unit(const Vec& a) { return a * (1 / length(a)); }
 
-// An ellipse with what it goes around in one focus, at the origin. Seen from
-// above a body goes around against the clock. Angles in radians.
+// An ellipse with what it goes around in one focus, at the origin, and half of its long axis as
+// the unit of length. Where it lies, where the body is and how that leans, the bodies say: the
+// generator prints it (system/README.md of splativerse/bodies, "Where the bodies stand"). Here nothing is made up.
 struct Path {
-    double size = 1, eccentricity = 0, lean = 0; // size: half of the long axis
-    double node = 0, nearest = 0, place = 0;     // where it rises through the plane, its nearest point from there, and where the body is
-    double axis = 0;                             // which way the axis of the body leans
-    Vec at(double turn) const;                   // turn: around the middle of the ellipse, 0 at the nearest point
-    Vec body() const { return at(place); }
+    double eccentricity = 0;
+    Vec nearest{1, 0, 0}, ahead{0, 0, -1}; // the ways to its nearest point and onward from there, of length 1
+    Vec body{1, 0, 0};                     // where the body stands
+    Vec axis{0, 1, 0};                     // around which it turns itself, toward its north
+    bool known = true;                     // without it nobody knows where the body stands
+    Vec at(double turn) const { return nearest * (std::cos(turn) - eccentricity) + ahead * (std::sqrt(1 - eccentricity * eccentricity) * std::sin(turn)); }
 };
-// What the data do not say: node, nearest, place and axis, from the name alone.
-void invent(Path& path, const QString& id);
-Vec axisOf(const Path& path, double tilt); // of the body's own turning, one long
+Path pathOf(const QJsonObject& body); // as the data have it
 std::vector<Vec> around(const Vec& axis, double radius, double up, int pieces = 48); // a circle of latitude, or a ring, from the middle of the body
 
 struct View {
@@ -67,11 +71,20 @@ class OrbitsPane : public QWidget {
         double au = 0;
         QJsonObject data;
         orbits::Path path;
-        double tilt = 0;
         bool air = false;
     };
-    enum Step { Alone, Main, All }; // how much of a body shows: itself with its rings, the main group of what circles it, or all of that
+    // Countless bodies around a star. Some dots stand for them, each on a path of its own.
+    struct Belt {
+        struct Dot { orbits::Vec way; double even, truly; }; // where it stands on an orbit of size 1, and the size in both scales
+        QString id, parent, kind;
+        double from = 0, to = 0; // au
+        QJsonObject data;
+        std::vector<Dot> dots;
+        std::vector<QPointF> drawn; // where they were in the last picture
+    };
+    enum Step { Alone, Main, All, Cloud }; // how much of a body shows: itself with its rings, the main group of what circles it, all of that, or up to the end of a belt
     struct State { orbits::View view; orbits::Vec away{}; double mix = 0; };
+    struct Sign { QString name, far, kind; orbits::Vec way; bool made; }; // made: up, as the stars around are
     struct Spot { QString id, word, line; QPointF middle; double size = 0; QRectF box; }; // line: what a click sends
     Link& link;
     const Look& look;
@@ -81,6 +94,8 @@ class OrbitsPane : public QWidget {
     QHash<QString, size_t> index;
     struct Ring { double from, to; QString kind; }; // in radii of the Earth
     QHash<QString, std::vector<Ring>> rings;        // by the body they lie around
+    std::vector<Belt> belts;
+    QString cloud;   // the belt that the view shows
     double most = 1; // au for a length of 1 in the true scale
     QHash<QString, std::vector<std::pair<double, double>>> steps; // au and the even size, for what circles a body
     // The view stands at a body, and `away` from it once somebody has moved it.
@@ -98,12 +113,19 @@ class OrbitsPane : public QWidget {
     QElapsedTimer closing;     // of the reticle
 
     void read();   // the bodies, from what the line says
+    void scatter(Belt& belt) const; // the dots of a belt, the same each time
+    const Belt* beltAt(const QString& id) const;
+    std::vector<std::pair<double, double>> sizesOf(const QString& id, double mix) const; // of the orbits and belts around a body, and the farthest point of each
     void follow(); // the line is somewhere, or knows something new
     double sizeOf(const Body& b, double mix) const;
     orbits::Vec placeOf(const QString& id, double mix) const;
     double lengthOf(const QString& parent, double au, double mix) const; // a distance from a body, as orbits of that size are drawn
     double ownSize(const Body& b, double mix) const; // the radius of the body itself, as orbits close to it are drawn
     double reachOf(const QString& id, double mix, bool all) const;       // of the orbits around it, or of the main group of them
+    double postsAt(const QString& id, double mix) const;                 // how far from a body the signs stand: just outside of the main group
+    std::vector<Sign> signsOf(const QString& id) const;
+    QJsonArray drawSigns(QPainter& g, const std::vector<Sign>& signs) const; // and what it drew, for the test
+    mutable QHash<QString, bool> turned; // the signs whose words run against the arrow
     double extents(const State& s) const;                                // the scale that shows the whole system
     double scaleFor(double reach, double pitch, bool ball = false) const;
     int strip() const { return 14 + int(std::lround(48 * letters::unit(look.small, look.scale))); } // for the words at the top

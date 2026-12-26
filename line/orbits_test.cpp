@@ -1,5 +1,6 @@
 // The orbits, first as geometry, and then with clicks as somebody would make
 // them, without a display. A folder as second argument gets pictures.
+#include "letters.h"
 #include "orbits.h"
 #include <QApplication>
 #include <QDir>
@@ -21,27 +22,52 @@ int main(int argc, char** argv) {
     const double pi = std::acos(-1.);
 
     // An ellipse has the same sum of distances to both of its foci everywhere, and the parent is one of them.
-    Path path{2, .4, .3, 1.1, .7, 0};
+    const Vec toward = unit({.6, .2, -.5}), over = unit(cross(toward, {.1, 1, .2}));
+    Path path{.4, toward, over};
     const auto close = path.at(0), far = path.at(pi);
-    check(near(std::sqrt(dot(close, close)), 2 * .6) && near(std::sqrt(dot(far, far)), 2 * 1.4), "the nearest and the farthest point");
+    check(near(length(close), .6) && near(length(far), 1.4) && near(dot(close, toward), .6), "the nearest and the farthest point");
     const auto other = close + far; // the second focus, since both are on one line with the first
-    double high = 0, ahead = 0;
     for (int k = 0; k < 360; ++k) {
-        const auto p = path.at(k * pi / 180), q = p - other, next = path.at((k + 1) * pi / 180);
-        check(near(std::sqrt(dot(p, p)) + std::sqrt(dot(q, q)), 4), "the parent is not in the focus");
-        high = std::max(high, std::asin(p[1] / std::sqrt(dot(p, p)))), ahead += p[2] * next[0] - p[0] * next[2];
+        const auto p = path.at(k * pi / 180);
+        check(near(length(p) + length(p - other), 2), "the parent is not in the focus");
     }
-    check(near(high, .3, 1e-4), "the lean of the orbit");
-    check(ahead > 0, "seen from above, bodies go around against the clock");
-    Path rises{1, 0, .3, 1.1, 0, 0};
-    check(near(rises.at(0)[0], std::cos(1.1)) && near(rises.at(0)[1], 0) && near(rises.at(0)[2], -std::sin(1.1)) && rises.at(.1)[1] > 0, "the line where it rises");
-    const auto upright = axisOf(path, 0), leans = axisOf(path, .5);
-    check(near(dot(upright, path.at(1)), 0) && near(dot(upright, path.at(2.5)), 0) && upright[1] > 0 && near(dot(upright, leans), std::cos(.5)) && near(dot(leans, leans), 1), "the axis stands upright on the orbit, and leans by the tilt");
-    Path a, b;
-    invent(a, "p4"), invent(b, "p4");
-    check(a.node == b.node && a.place == b.place, "a name gives the same place each time");
-    invent(b, "p5");
-    check(a.node != b.node && a.nearest != b.nearest, "two names give two places");
+    check(dot(path.at(.1), over) > 0, "a body goes backward");
+    const auto leans = unit(Vec{.3, .8, -.2});
+
+    // What the data say is what is drawn, and what they do not say is not made up.
+    QFile file(QString::fromLocal8Bit(argc > 1 ? argv[1] : ""));
+    if (!file.open(QIODevice::ReadOnly)) return printf("no system at %s\n", argc > 1 ? argv[1] : "the first argument"), 2;
+    QJsonArray bodies;
+    QHash<QString, QJsonObject> all;
+    for (const auto& line : file.readAll().split('\n'))
+        if (const auto o = QJsonDocument::fromJson(line).object(); o.contains("id")) bodies << o, all[o["id"].toString()] = o;
+    int stand = 0;
+    for (const auto& o : all) {
+        if (o["kind"] != "planet" && o["kind"] != "moon") continue;
+        const auto p = pathOf(o);
+        double off = 9; // from the nearest point of the drawn orbit
+        for (int k = 0; k < 3600; ++k) off = std::min(off, length(p.at(k * pi / 1800) - p.body));
+        check(p.known && off < 2e-3, o["id"].toString() + " does not stand on its orbit"), ++stand;
+    }
+    check(stand > 12, "the file has no places");
+    auto bare = all["p12"];
+    bare.remove("place");
+    check(!pathOf(bare).known && near(length(pathOf(bare).body - pathOf(bare).at(0)), 0), "a body without a place has one");
+    bare["to-nearest"] = QJsonObject{{"value", QJsonArray{1, 2}}};
+    check(near(length(pathOf(bare).at(0)), 1 - pathOf(bare).eccentricity), "half a place makes a bent orbit");
+
+    // These places are known to people by now, and Ray's sky shows the same ones. They were taken down
+    // once, so that another way to make them up does not go unnoticed. For an orbit of size 2.
+    struct Fixed { const char* id; Vec body, axis; };
+    const Fixed taken[] = {
+        {"p12", {-1.891335502788, -0.072459085929, 0.249567183099}, {0.377298089058, 0.215286754168, -0.900720692264}},
+        {"p4.m1", {1.762292592123, 0.051011896979, -0.935916974625}, {-0.021893110329, 0.999672337895, 0.013263052705}},
+    };
+    for (const auto& f : taken) {
+        const auto p = pathOf(all[f.id]);
+        const double from = length(p.body * 2 - f.body), off = length(p.axis - f.axis);
+        check(from < 2e-4 && off < 2e-4, QString("%1 stands elsewhere than before, by %2, or its axis leans, by %3").arg(f.id).arg(from).arg(off));
+    }
 
     View view;
     view.width = 400, view.height = 300;
@@ -91,11 +117,6 @@ int main(int argc, char** argv) {
     check(near(beside[0] / beside[2], -1 / eyes) && near(wide.from({}).toward()[2], 1), "perspective does not turn the bands");
 
     // The pane.
-    QFile file(QString::fromLocal8Bit(argc > 1 ? argv[1] : ""));
-    if (!file.open(QIODevice::ReadOnly)) return printf("no system at %s\n", argc > 1 ? argv[1] : "the first argument"), 2;
-    QJsonArray bodies;
-    for (const auto& line : file.readAll().split('\n'))
-        if (const auto o = QJsonDocument::fromJson(line).object(); o.contains("id")) bodies << o;
     const Look dark{"dark", "#07090d", "#d6d6cc", "#8b939e", "#3d4653", "#ff6b4a"}, bright{"light", "#ffffff", "#1a1a1a", "#707070", "#cdcdcd", "#b0341e"};
     Look look = dark;
     Link link;
@@ -275,12 +296,83 @@ int main(int argc, char** argv) {
     // The ring at 1 au is the orbit of 1 au, in both scales and between them.
     auto one = bodies[1].toObject(), two = one, star = bodies[0].toObject();
     const auto put = [](QJsonObject& b, const char* name, double v) { b[name] = QJsonObject{{"value", v}, {"unit", "au"}, {"origin", "stated"}}; };
-    for (auto* b : {&one, &two}) put(*b, "eccentricity", 0), put(*b, "inclination", 0);
+    for (auto* b : {&one, &two}) put(*b, "eccentricity", 0), put(*b, "inclination", 0), b->remove("place");
     one["id"] = "one", two["id"] = "two", put(one, "orbit", 1), put(two, "orbit", 7);
     look = dark, say("at", "star"), say("bodies", QJsonArray{star, one, two}), say("passing", {}), click(place("word", "top")), click(place("word", "ortho")), wait(400);
     const auto away = place("body", "one") - place("body", "star");
     check(near(std::hypot(away.x(), away.y()), told["rings"].toObject()["1"].toDouble() * told["scale"].toDouble(), .01), "the ring at 1 au lies elsewhere than an orbit of 1 au");
     keep("rings");
+    // The signs point where they should, stand past the main group and not at the one far out, and never jump.
+    const std::pair<const char*, Vec> ways[] = {{"center", {.568, .286, .772}}, {"one", {-.322, .262, -.910}}, {"two", {.912, .399, -.099}}, {"three", {.9, .3, .1}}, {"four", {.05, .99, .02}}, {"five", {-.4, -.7, .6}}, {"six", {.7, -.1, .3}}};
+    QJsonArray signs;
+    for (const auto& [name, way] : ways) signs << QJsonObject{{"name", name}, {"kind", signs.isEmpty() ? "galaxy" : "star"}, {"toward", QJsonArray{way[0], way[1], way[2]}}, {"distance", signs.isEmpty() ? 8275. : 3.6}, {"unit", "pc"}, {"origin", "made up"}};
+    say("bodies", bodies), say("signs", signs), say("at", "star"), click(place("word", "slanted")), wait(400);
+    const auto pair = [](const QJsonValue& v) { const auto a = v.toArray(); return QPointF(a[0].toDouble(), a[1].toDouble()); };
+    const auto post = [&](const QString& name) {
+        for (const auto& v : told["posts"].toArray())
+            if (v.toObject()["name"] == name) return v.toObject();
+        return QJsonObject();
+    };
+    const auto point = [&](const QString& when) {
+        View eye;
+        eye.yaw = told["yaw"].toDouble(), eye.pitch = told["pitch"].toDouble();
+        for (const auto& [name, way] : ways) {
+            const auto p = post(name);
+            check(!p.isEmpty(), when + ": the sign to " + name + " is gone");
+            const auto w = pair(p["way"]);
+            check(near(w.x(), dot(unit(way), eye.right()), .001) && near(w.y(), -dot(unit(way), eye.up()), .001), when + ": the sign to " + name + " points elsewhere");
+            // Words are not upside down, but for a little behind the upright.
+            check(p["back"].toBool() ? w.x() < .11 : w.x() > -.11, when + ": the words to " + name + " are upside down");
+        }
+    };
+    for (const auto* scale : {"even scale", "true scale"}) {
+        click(place("word", scale)), wait(400);
+        click(place("word", QString(scale) == "true scale" ? "ortho" : "perspective"));
+        for (const auto& side : sides) click(place("word", side.name)), wait(400), point(QString("%1, %2").arg(scale, side.name)), keep(QString("signs %1 %2").arg(scale, side.name));
+        // A whole turn in small steps: whatever belongs to a sign goes on evenly, and nothing comes or goes at once.
+        click(place("word", "slanted")), wait(400);
+        double most = 0;
+        for (int k = 0; k < 180; ++k) {
+            const auto before = told["posts"].toArray();
+            const double yaw = told["yaw"].toDouble();
+            drag({4, k % 60 < 30 ? 1. : -1.});
+            const double turned = std::abs(std::remainder(told["yaw"].toDouble() - yaw, 2 * pi));
+            check(turned > .001 && turned < .1, "the view does not turn in small steps");
+            const auto when = QString("%1, step %2").arg(scale).arg(k);
+            point(when);
+            for (const auto& one_ : before) {
+                const auto v = one_.toObject(), p = post(v["name"].toString());
+                const auto foot = pair(p["foot"]) - pair(v["foot"]);
+                most = std::max(most, std::hypot(foot.x(), foot.y()));
+                check(std::hypot(foot.x(), foot.y()) < 1.6 * turned * 620, when + ": the sign to " + v["name"].toString() + " jumps");
+                check(near(p["size"].toDouble(), v["size"].toDouble(), .06) && near(p["seen"].toDouble(), v["seen"].toDouble(), .3), when + ": the sign to " + v["name"].toString() + " pops");
+            }
+        }
+        if (argc > 2) printf("%s: a foot moves %.1f pixels at most in a step\n", scale, most);
+    }
+    // The words are as large as others in the slanted view, and grow with the drawing.
+    click(place("word", "ortho")), click(place("word", "even scale")), click(place("word", "slanted")), wait(400);
+    const double usual = post("two")["size"].toDouble(), scale_ = told["scale"].toDouble();
+    check(usual > .6 && usual < 1.1, QString("the words of a sign are %1 times as large as others").arg(usual));
+    for (int k = 0; k < 2; ++k) {
+        const auto at = place("body", "star");
+        QWheelEvent closer(at, pane.mapToGlobal(at), {}, {0, 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&pane, &closer), wait(400);
+    }
+    check(told["scale"].toDouble() > 1.1 * scale_, "the wheel does not zoom"), keep("signs closer");
+    check(near(post("two")["size"].toDouble() / usual, std::pow(told["scale"].toDouble() / scale_, .6), .02), "the words of a sign do not grow with the drawing");
+    for (const double size : {1.5, 2.}) letters::size = size, click(place("word", "slanted")), wait(400), keep(QString("signs large %1").arg(size));
+    letters::size = 1, pane.resize(1240, 620);
+    click(place("word", "true scale")), click(place("word", "top")), wait(400);
+    const auto first = told["posts"].toArray()[0].toObject()["foot"].toArray();
+    const auto away_ = [&](QPointF p) { return std::hypot(p.x() - place("body", "star").x(), p.y() - place("body", "star").y()); };
+    const double stands = away_({first[0].toDouble(), first[1].toDouble()});
+    check(stands > 1.05 * away_(place("body", "p4")) && stands < .6 * away_(place("body", "p8")), QString("the signs stand %1 pixels from the star, p4 %2 and p8 %3").arg(stands).arg(away_(place("body", "p4"))).arg(away_(place("body", "p8"))));
+    say("at", "p4"), wait(800);
+    check(told["posts"].toArray().size() == 1 && told["posts"][0]["name"] == "star" && told["posts"][0]["far"].toString().endsWith(" au"), "from the moons of p4 no sign leads to the star");
+    say("signs", QJsonArray()), say("at", "star"), wait(800);
+    check(told["posts"].toArray().isEmpty(), "a star without neighbors has signs");
+    letters::size = 1, click(place("word", "slanted")), click(place("word", "even scale")), wait(400);
     // Larger letters: nothing overlaps, and all words are still there.
     look.small = 2, say("bodies", bodies), say("at", "p4"), wait(800), keep("large");
     for (const auto& side : sides) check(place("word", side.name).x() > 0, "a word has no room");

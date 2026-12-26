@@ -21,10 +21,10 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 | --- | --- |
 | `at BODY`, `up` | look at a body, or at what it circles |
 | `state BODY.PROPERTY VALUE` | state one value, and what depends on it follows |
-| `why BODY.PROPERTY` | where a value comes from |
+| `why BODY.PROPERTY` | where a value comes from. `why p12.map` says what the map of its surface is based on |
 | `snapshot [BODY] [> FILE]` | the figure of a body as things are now, between the lines |
 | `picture [BODY]` | a body large, as it looks from space. `--plate` names the program that draws it, and it comes into the history when it is ready |
-| `seed NUMBER`, `load FILE`, `keep FILE` | another system, one from a file, or this one into a new file. The kept ones have short names: `load 1797`, `load 190`, and `load sun` for our own system |
+| `seed NUMBER`, `load FILE`, `keep FILE` | another system, one from a file, or this one into a new file. The kept ones have short names: `load 1797`, `load 190`, `load kinds` for one made-up planet of each kind, and `load sun` for our own system |
 | `sort well`, `sort orbit` | the order of the table |
 | `filter [CONDITION ...]` | let the bodies step back that do not meet all of them. Alone, it takes the filter away |
 | `pan COLUMNS` | move along a figure that does not fit |
@@ -33,7 +33,7 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 | `list [WHAT]` | what is here: what circles the body, or `places`, `systems`, `settings`, `mappings`, `changes`, `scenes`, `history`, `commands`. With a body, what circles that one |
 | `tree [-a] [BODY]` | all that is below a body, indented by what circles what |
 | `grep TEXT` | the bodies with a text in their name, kind or class, or in what they have |
-| `go BODY PLACE` | send Ray to a place on a body with ground |
+| `go BODY PLACE` | send Ray to a place on a body with ground, also by latitude and longitude: `go p12 31.5 N 14 W`, and with `orbit` behind it 5,000 km above that place |
 | `set [NAME VALUE]` | how the navigator looks and what it tells Ray, kept for the next time |
 | `mapping NAME CHANGE` | change which light becomes which color, or `copy`, `save`, `rename` and `remove` one |
 | `navigator` | open a window. There can be several |
@@ -48,10 +48,11 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 - **The history is a script.** Clicks and answers stand in it as whole commands.
 - **Ray's own commands** go through one door: `ray turn 90`. A word that is not one of the above also goes there by itself, such as `scene NAME`, which starts Ray. So neither side has to ask before it takes a new word.
 - **A stated value overrules its cause.** The answer names what it no longer follows from, and what else changed for this body and for the one that Ray shows.
-- **Names from Unix** stand for words of ours: `ls` for `list`, `cd` for `at` (alone, it goes to the star), `pwd` for `where`, `cat` for `values`, `man` for `help`, `history` for `list history`, `exit` for `quit`. The history shows what was typed, and a script gets the full word. `clear` and `find` are words of Ray. Ctrl+L empties the view of the history, and nothing else changes.
+- **Names from Unix** stand for words of ours: `ls` for `list`, `cd` for `at` (alone, it goes to the star), `pwd` for `where`, `cat` for `values`, `man` for `help`, `history` for `list history`, `exit` for `quit`. The history shows what was typed, and a script gets the full word. `clear` is a word of Ray, and so is `find`, which searches its source there as `ray find`. Ctrl+L empties the view of the history, and nothing else changes.
 - **A list can be clicked.** Each row of `list` stands for a command, such as `at p4` or `load 1797`. Its names are those that Tab offers for the same thing.
 - **A tree** gives a line to each star, planet, moon from 1,000 km in radius, and ring that takes a tenth of the light. Smaller ones are one line with their number, and a click there or `tree -a` spells them out. The large moons of the Sun begin at 1,350 km, and the next smaller one has 790.
 - **A search** such as `grep ice`, `grep ring` or `grep liquid` says where it found the text and hides nothing. It ignores the filter.
+- **Many systems at once:** `find class=rock air sea<.2 warmth>270` looks through the seeds from 1 to 1,000, and `find 5000 lakes` through more. The conditions are those of a filter, and `star.class=G` asks about the star. A row of the answer leads to that body in its system, as `seed 65 p10`. [kinds.txt](../system/kinds.txt) gives names to conditions, such as `lakes`, and `find kinds` counts them all.
 - **A filter** has conditions such as `class=ice`, `mass>1` and `air`, in the usual unit of a value. A name alone means that a body has some of it. A word such as `ice` finds `ice and rock` too, unless a body has just that word. The table leaves out what the filter holds back.
 - **Filter and position belong to the view.** Everybody sees the same, and `undo` leaves them alone.
 - **A snapshot stays as it was.** `snapshot p4`, `state p4.mass 30`, `snapshot p4` leaves before and after below each other. The picture stands between the lines in a terminal that knows [kitty's graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), which the program asks for at its start. Elsewhere come a table and the path of the file. The files last as long as the program, unless `> FILE.png` keeps one.
@@ -113,9 +114,13 @@ An edit of one that comes along makes a copy, such as `vegetation-2`, and that o
 
 ## What Ray shows
 
-[`looks`](https://github.com/splativerse/bodies/blob/main/looks/README.md) turns a body with ground into a scene file for Ray, whose own planet stands in for it, and says in words what Ray cannot show. `go p12 coast` starts Ray with that file, or opens it in the Ray that runs. `--shown p12` names the body whose values are told after a change before anybody went to one.
+[`looks`](https://github.com/splativerse/bodies/blob/main/looks/README.md) turns a body into a scene file for Ray, whose own ground stands in for that of the body, and says in words what Ray cannot show. A body with a sea has the place `coast`, a dry one `surface`. A Ray whose `--forms` name `distant` with a `light` of its own and `far-lights` can draw a sky. It gets the other bodies of the system and [made-up stars](../neighborhood), and there is one more place then, `night`. Giants have the place `orbit` with such a Ray, and none with another. A Ray that lists `bare` and `ice` for `planet` leaves out the plants where no water is liquid. `--plate` unrolls the bodies that look larger than a point. `go p12 coast` starts Ray with that file, or opens it in the Ray that runs. `--shown p12` names the body whose values are told after a change before anybody went to one.
 
-After each change of the system the scene is made again. If it is another one and Ray shows p12, Ray loads it, which takes about ten seconds. If only the light and the air changed, the line asks Ray for the address of its camera first (`copy-address`) and sends the camera back there (`goto`), so somebody stays where they stand, but has to press F7 again to walk. If the ground changed too, the camera goes to the last named place. Several changes while Ray loads are one.
+After each change of the system the scene is made again. If it is another one and Ray shows p12, Ray loads it, which takes about ten seconds. If only the light and the air changed, the line asks Ray for the address of its camera first (`copy-address`) and sends the camera back there (`goto`), so somebody stays where they stand, but has to press F7 again to walk. A Ray whose `--help` names `--walk` is started with it, and one can walk and fly there at once. If the ground changed too, the camera goes to the last named place. Several changes while Ray loads are one.
+
+**Any place on a body** can be written as `31.5 N 14 W` or as `31.5 -14`. `list places` and Tab have the last eight of a body. Its hour follows from the same rule as that of the coast: the morning when the sun stands 10.4 degrees high there, and for the orbit 31.1 degrees, or as near to that as it gets on that day. Where that hour would give Ray a wrong light, it is another one near by ([looks](../looks/README.md#one-star-at-every-hour)). On the ground one looks toward the sun, or on a moon toward its planet if that is up. Where the sun does not rise on that day the picture is dark, and the line says so. From the orbit one looks straight down with north above, as on the map.
+
+Only Ray knows the height of the ground, and it says how far an address of `goto` lies below it. So the line sends the camera 1,000 m below the zero level first, then to 500 m below the ground, where the answer has one more digit, and then to 2 m above the ground. If Ray says that there is sea, the camera stops 30 m above the water, and the line says so. A Ray that says nothing leaves it at 9,000 m. After a change of the light somebody stays where they stand, as anywhere.
 
 Another system (`seed`, `load`) leaves Ray as it is, until `go` names a body of it.
 
@@ -123,11 +128,11 @@ Another system (`seed`, `load`) leaves Ray as it is, until `go` names a body of 
 
 **A body at the left of the figure is a ball that turns.** Pull it and it goes with the hand. In place of the cross hatching it shows the regions of its climate, its coasts, the edge of the snow that lasts, and lines of latitude and longitude. Giants show their bands. Beside it lies its whole surface in the [Equal Earth projection](https://en.wikipedia.org/wiki/Equal_Earth_projection), which keeps areas true, so the share of a region can be seen. A line on that map marks what the ball shows, a place below the pointer shows on both, and a click or a pull on the map turns the ball there. Rings are surfaces of their own.
 
-The map is a drawer with a handle. It is open for a body that nothing circles, and closed for one with others around it, until somebody decides otherwise: `set atlas closed` and `set atlas-with-others open` do the same as the handle. Below it stand the regions with their share of the surface, from cold to warm: blue for cold, orange for warm and gray between, the same for all bodies. So the sea has no color of its own. Two short sentences say what all this is based on. The program [regions](../regions/README.md) works it out from the climate of the body. The heights are still those of Ray's own planet for every body with ground, and how dry a place is, is not known. A body without air has no regions, and none are made up.
+The map is a drawer with a handle. It is open for a body that nothing circles, and closed for one with others around it, until somebody decides otherwise: `set atlas closed` and `set atlas-with-others open` do the same as the handle. Below it stand the regions with their share of the surface, from cold to warm: blue for cold, orange for warm and gray between, the same for all bodies. So the sea has no color of its own. A few short sentences say what all this is based on, and `why p12.map` says it at more length. The program [regions](../regions/README.md) works it out from the climate of the body. The heights are still those of Ray's own planet for every body with ground, and how dry a place is, is not known. A body without air has no regions, and none are made up.
 
 [globe.h](globe.h) holds the ball and the map and knows no window, and [ball.h](ball.h) puts them into the figure.
 
-**A click on a body in the figure keeps a card about it**, the same as in the orbits, with the places to go to. The path in the first line and the sign for the way up lead there at once, and while the line asks for a body, a click is the answer. Esc or a click beside the card closes it.
+**A click on a body in the figure keeps a card about it**, the same as in the orbits, with the places to go to. A click on the ball or on the map also names the place there, and `surface` and `orbit` then lead to it. The path in the first line and the sign for the way up lead there at once, and while the line asks for a body, a click is the answer. Esc or a click beside the card closes it.
 
 A figure that does not fit can be pulled along with the mouse, or moved with the wheel turned sideways or with Shift.
 
@@ -157,7 +162,7 @@ The orbits pane ([orbits.h](orbits.h)) shows the system in space, with the axes 
 | Shift and click, anywhere | it zooms out one step: from a body to what circles it, then to what circles its parent, and so on until all shows. It begins at the body below the pointer, or else at the one in the middle |
 | right click | what one can do with the body |
 
-The words at the top turn the view to a side, switch between `ortho` and `perspective`, and between two scales. In the true one the outer planets leave no room for the inner ones. In the even one the orbits stand in equal steps, and each keeps its shape and its lean, so two of them may seem to cross that do not. In the true scale the cells of the grid are round in au, or in km around a planet, and a label says how large they are. In the even one dashed rings stand at round distances, bent like the orbits. The view opens on the main group of orbits, so one body very far out does not make the others small. Among the moons of a planet an arrow points to the star. What lies below the plane of reference is drawn fainter. A body is a sign of a fixed size until its true size, beside the orbit next to it, is larger. The bands of a giant are circles of latitude, and a ring lies above the equator, so both turn with the view. **The data do not say where a body stands, nor which way its orbit and its axis lean.** The pane makes these up from the name of the body, the same each time.
+The words at the top turn the view to a side, switch between `ortho` and `perspective`, and between two scales. In the true one the outer planets leave no room for the inner ones. In the even one the orbits stand in equal steps, and each keeps its shape and its lean, so two of them may seem to cross that do not. In the true scale the cells of the grid are round in au, or in km around a planet, and a label says how large they are. In the even one dashed rings stand at round distances, bent like the orbits. The view opens on the main group of orbits, so one body very far out does not make the others small. Signs around the main group point to the center of the galaxy, to the three brightest stars and to the three nearest, each with its distance, and among the moons of a planet to its star. An arrow leads up or down too, so it is short where it points toward the viewer or away, and then a circle with a dot or a cross. A sign moves aside for whatever it would cover, and is left out without room. **The stars around are made up** ([neighborhood](../neighborhood/README.md)), and a real star such as the sun has none here. A belt is a cloud of 600 dots, a sample that follows from the seed. A click on a dot keeps the card of the belt, and `at b1` shows it whole. What lies below the plane of reference is drawn fainter. A body is a sign of a fixed size until its true size, beside the orbit next to it, is larger. The bands of a giant are circles of latitude, and a ring lies above the equator, so both turn with the view. **The data do not say where a body stands, nor which way its orbit and its axis lean.** The generator makes these up from the name of the body, the same each time, and prints them ([Where the bodies stand](../system/README.md#where-the-bodies-stand)). The pane draws what it is told and makes nothing up.
 
 **While Ray loads,** a strip above the history says so and counts the seconds, since Ray's own window says nothing then. It is empty again once Ray shows the scene, and says for a while if Ray refused it or ended. Without a window the line says it in words. Several changes in a row are one load. The line tells it as `{"changed":"loading","to":{"of":"p12","for":0}}`, and at the end with `"done"` in place of `"for"`: `"shows"`, `"refused"`, or how Ray ended.
 
@@ -184,7 +189,7 @@ A line that a pane sends begins with `@` and its name: `@light set exposure came
 `--socket FILE` says where others can connect. Without it, the file lies in the user's runtime folder, and only that user can open it. In go lines of text, the first of which may be `hello NAME`. Out comes one JSON object on a line for each change:
 
 ```json
-{"now":{"settings":{"mode":"dark"},"mappings":[],"seed":"190","at":"star","sort":"well","filter":"","passing":null,"from":0,"stated":{},"about":[],"bodies":[],"history":[],"prompt":"","asks":"","options":[],"worlds":{"p12":["coast","orbit","home"]},"paints":false,"plates":"","running":false,"loading":{},"shown":""}}
+{"now":{"settings":{"mode":"dark"},"mappings":[],"seed":"190","at":"star","sort":"well","filter":"","passing":null,"from":0,"stated":{},"about":[],"bodies":[],"history":[],"prompt":"","asks":"","options":[],"worlds":{"p12":["coast","orbit","home"]},"signs":[],"paints":false,"plates":"","running":false,"loading":{},"shown":""}}
 {"line":"at p4","from":"navigator"}
 {"changed":"at","to":"p4"}
 {"prompt":"state which body?","asks":"body","options":["star","p9"]}
@@ -210,6 +215,15 @@ Around all that a command says stands its entry, once when it begins and once wh
 A line that begins with a tab asks what Tab would make of the rest. Only who asked hears the answer: `{"completed":"at p4","of":"at p4","offers":["p4","p4.m1"]}`. `of` is the text that was asked about, since somebody may have typed on. Without `offers`, there is only one way to go on, or none if nothing was added.
 
 `now` comes once, to whoever connects. `--json` prints the same lines on standard output.
+
+## A tour with the real Ray
+
+```sh
+python3 line/tour.py --plate ../bodies/build/bin/plate --out tour     # one planet of each kind
+python3 line/tour.py --only p4,p12 --places all ../bodies/system/kept-190.jsonl
+```
+
+It takes Ray and its `tools/explainer` from the folder `ray` beside this repository, or from the folder that `RAY` names. [tour.py](tour.py) goes to every planet and moon of a system, to its surface or coast and into its orbit. It runs the line and Ray on a display that nobody sees, and leaves one picture with all places, `sheet.png`, and `table.md`: seconds until no tile was missing, frames per second, memory of the card, and all that was refused. It ends with code 0 only if every body answered at every place. Whether a picture is right, somebody has to see. `--jobs 2` runs two of Ray at once, which is faster and spoils the frame rates. It needs `kwin_wayland`, `dbus-run-session` and Pillow.
 
 ## What ties it to Ray
 

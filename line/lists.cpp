@@ -15,6 +15,7 @@ QString number(int n, const QString& one, const QString& many = {}) { return QSt
 QString distance(const QJsonObject& body) {
     const auto orbit = body["orbit"].toObject();
     const double v = orbit["value"].toDouble();
+    if (const double from = body["inner"].toObject()["value"].toDouble(), to = body["outer"].toObject()["value"].toDouble(); body["kind"] == "belt" && from > 0) return QString::number(from / 149597870.7, 'g', 3) + " to " + QString::number(to / 149597870.7, 'g', 3) + " au";
     if (!orbit["value"].isDouble()) return {};
     return orbit["unit"] == "au" && v < .01 ? QLocale(QLocale::English, QLocale::UnitedStates).toString(std::round(v * 149597.8707) * 1000, 'f', 0) + " km" : QString::number(v, 'g', 3) + " " + orbit["unit"].toString();
 }
@@ -28,7 +29,7 @@ const std::vector<std::pair<QString, QString>>& Line::lists() {
 }
 
 QStringList Line::offered(const QString& what, const QString& at) const {
-    if (what == "places") return worlds[at].toVariant().toStringList();
+    if (what == "places") return worlds[at].toVariant().toStringList() + been.value(state.seed + " " + at);
     if (what == "systems") return kept().keys();
     if (what == "mappings") return mappings.names();
     if (what == "changes") return state.stated.keys();
@@ -80,7 +81,7 @@ QString Line::around(const QString& id, QString& said) {
         clicks << "at " + b.id;
     }
     QStringList says;
-    for (const char* kind : {"planet", "moon", "ring"})
+    for (const char* kind : {"planet", "moon", "ring", "belt"})
         if (const int n = count.take(kind)) says << number(n, kind);
     for (auto it = count.begin(); it != count.end(); ++it) says << number(it.value(), it.key());
     auto summary = says.isEmpty() ? back ? "None of the " + number(back, "body", "bodies") + " around " + id + " passes the filter " + filter.text() + "." : "Nothing circles " + id + "." : says.join(", ");
@@ -132,7 +133,7 @@ QString Line::search(const QString& text, QString& said) {
         if (fits(b.kind)) where << "kind";
         // Every body has some mass and a trace of ice, so only what is said in words counts, and a sea.
         for (const auto& name : knownFirst(b.data.keys())) {
-            const auto v = b.data[name].toObject()["value"];
+            const QJsonValue v = b.data[name].toObject()["value"];
             const bool has = name.compare(text, Qt::CaseInsensitive) == 0 && Filter::some(v);
             if (name == "sea" ? has : known.contains(name) && v.isString() && (has || fits(v.toString()))) where << name + ": " + shownValue(b.data, name);
         }
@@ -172,8 +173,8 @@ QString Line::list(const QString& of, QString& said) {
         auto others = ids();
         others.removeIf([&](const QString& id) { return !worlds.contains(id); });
         if (names.isEmpty()) return done("Ray cannot show " + state.at + (others.isEmpty() ? "." : ". It can show " + others.join(", ") + "."), {});
-        for (const auto& n : names) row({n, n == "coast" ? "on a shore" : n == "orbit" ? "above it" : n == "home" ? "where the scene starts" : ""}, "go " + state.at + " " + n);
-        return done(number(int(names.size()), "place") + " on " + state.at, {"place", "where"});
+        for (const auto& n : names) row({n, n == "coast" ? "on a shore" : n == "orbit" ? "above it" : n == "night" ? "on a shore, with other bodies in the sky" : n == "home" ? "where the scene starts" : n.endsWith(" orbit") ? "high above it" : "where you were"}, "go " + state.at + " " + n);
+        return done(number(int(names.size()), "place") + " on " + state.at + ", or any by latitude and longitude, such as 31.5 N 14 W", {"place", "where"});
     }
     if (of == "systems") {
         const auto files = kept();
