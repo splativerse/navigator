@@ -112,11 +112,11 @@ void Ray::hear(const QString& text) {
         else finish(stays ? "refused" : "shows");
         return;
     }
-    if (locating) {
-        static const QRegularExpression address("^(?:Copied|The address is) (.+)$");
-        const auto found = address.match(text);
-        if (found.hasMatch() || text.startsWith(no)) return open(found.captured(1));
-    }
+    // Ray reports clipboard status with the address. Return the address
+    // alone so it can go straight into goto, including on Wayland.
+    static const QRegularExpression address(R"(^(?:Copied|The address is) (\S+@\S+)$)");
+    const auto found = address.match(text);
+    if (locating && (found.hasMatch() || text.startsWith(no))) return open(found.captured(1));
     if (felt(text)) return;
     if (exposed(text)) return printed(text);
     if (text.startsWith(no)) {
@@ -127,7 +127,7 @@ void Ray::hear(const QString& text) {
     if (text.contains("error", Qt::CaseInsensitive)) trouble = text;
     else if (!ready && !text.isEmpty()) last = text;
     printed(text);
-    if (asked.isValid() && asked.elapsed() < 1000 && !text.isEmpty()) said(text);
+    if (asked.isValid() && asked.elapsed() < 1000 && !text.isEmpty()) said(found.hasMatch() ? found.captured(1) : text);
 }
 
 void Ray::tell(const QJsonArray& command) { process->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n"); }
