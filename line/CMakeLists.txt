@@ -53,3 +53,7 @@ if(BODIES AND Python3_FOUND)
     add_test(NAME mapping COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/test_mapping.py ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(line settings amount mapping PROPERTIES ENVIRONMENT "BODIES=${BODIES}")
 endif()
+
+if(Python3_FOUND)
+    add_test(NAME scene-resource COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/test_play.py)
+endif()

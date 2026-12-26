@@ -1,4 +1,4 @@
-// A copy of the prompt in src/apps/ray/terminal.h of https://github.com/aaronsb/ray.
+// A copy of the prompt in src/apps/ray/terminal.h of https://github.com/splativerse/ray.
 #pragma once
 #include <functional>
 #include <string>

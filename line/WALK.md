@@ -10,7 +10,7 @@ Type into the large line at the bottom of the window. A click does the same as a
 ./build/bin/ray_line ../bodies/system/kept-190.jsonl --navigator --shown p12
 ```
 
-[The first page](../README.md) says how to build it. Step 5 also needs [Ray](https://github.com/aaronsb/ray) itself, built in `../ray/build`, since that build makes the plants. `--plates FOLDER` fills the row of squares with pictures of the planets.
+[The first page](../README.md) says how to build it. Step 5 also needs [Ray](https://github.com/splativerse/ray) itself, built in `../ray/build`, since that build makes the plants. `--plates FOLDER` fills the row of squares with pictures of the planets.
 
 At the left stands a star, and beside it the ten planets that circle it, from the inside out. Below them are their moons, and a table. A `*` before a value means drawn: dice decided it. A `=` means that it follows from other values.
 

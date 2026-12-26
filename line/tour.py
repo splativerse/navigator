@@ -12,7 +12,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
 
 ROOT = Path(__file__).resolve().parents[1]
 BODIES = Path(os.environ.get("BODIES", ROOT.parent / "bodies")).absolute()  # splativerse/bodies, built in its folder build
-RAY = Path(os.environ.get("RAY", ROOT.parent / "ray")).absolute()  # aaronsb/ray, which has the display that nobody sees
+RAY = Path(os.environ.get("RAY", ROOT.parent / "ray")).absolute()  # splativerse/ray, which has the display that nobody sees
 sys.path.insert(0, str(RAY / "tools/explainer"))
 import explainer
 

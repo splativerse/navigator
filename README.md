@@ -30,7 +30,7 @@ It includes no file of the others. It starts them, sends text and reads text:
 | `looks` | [bodies](https://github.com/splativerse/bodies) | turns a body into a scene for Ray | `--looks` |
 | `regions` | [bodies](https://github.com/splativerse/bodies) | says where climates, coasts and snow lie on a body, for the ball and its map | `--regions` |
 | `plate` | [bodies](https://github.com/splativerse/bodies) | draws small pictures of bodies, if you name it | `--plate` |
-| `ray` | [aaronsb/ray](https://github.com/aaronsb/ray) | shows the scene in a window of its own | `--ray`, and `--scenes` for its folder of scenes |
+| `ray` | [splativerse/ray](https://github.com/splativerse/ray) | shows the scene in a window of its own | `--ray`, and `--scenes` for its folder of scenes |
 
 Without an option, `system`, `looks` and `regions` are taken from beside `ray_line`, or from `../bodies/build/bin`, and Ray from `../ray/build`: the repositories lie beside each other, each built in its folder `build`. Only `system` is needed. Without the others, the line says what is missing once somebody asks for it.
 
@@ -47,3 +47,19 @@ CMake 3.16, a compiler for C++20, Qt 6 (Core, Gui, Network, Widgets, and Test fo
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Playing an anchored scene
+
+The optional [play.py](line/play.py) command connects a graph instance to an authored Ray scene. It runs separately from the interactive line.
+From the Splativerse application checkout, `./play gallery` selects a node from the example world. For a separate world, use the following from a directory containing the sibling checkouts.
+
+```sh
+python3 navigator/line/play.py studio --inspect < splativerse/worlds/showcase.jsonl
+```
+
+Supply `--sample FILE`, `--ray FILE` or `--resources DIRECTORY` to select the Bodies sampler, local engine or a trusted catalog root.
+The helper asks Bodies to resolve the node, checks the asset ID against `catalog.json` and compares its required forms with `ray --forms`.
+It rejects unknown assets, unsupported forms and files outside the selected directory.
+Trust the catalog and its scene files, including their transitive includes. The helper does not sandbox scene text.
+Omit `--inspect` to open a local view, or pass `--screenshot FILE` for a capture.
+No world-supplied generator is executed. The current helper plays the scene with its own camera and lighting. It does not composite it with its parent.

@@ -1,4 +1,4 @@
-// A copy of the prompt in src/apps/ray/terminal.cpp of https://github.com/aaronsb/ray,
+// A copy of the prompt in src/apps/ray/terminal.cpp of https://github.com/splativerse/ray,
 // so that the two feel the same and neither needs the other.
 #include "prompt.h"
 #include <algorithm>
