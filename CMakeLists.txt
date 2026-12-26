@@ -12,11 +12,11 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Test Widgets)
 find_package(Python3 COMPONENTS Interpreter)
 enable_testing()
 
-# The programs system and looks take part in the tests, and in nothing that is built here.
+# The programs system, looks and regions take part in the tests, and in nothing that is built here.
 set(BODIES ${CMAKE_CURRENT_SOURCE_DIR}/../bodies CACHE PATH "The folder of splativerse/bodies, built in its folder build")
 get_filename_component(BODIES ${BODIES} ABSOLUTE)
-if(NOT EXISTS ${BODIES}/build/bin/looks OR NOT EXISTS ${BODIES}/build/bin/system)
-    message(WARNING "Most tests are left out, since system and looks are not in ${BODIES}/build/bin")
+if(NOT EXISTS ${BODIES}/build/bin/looks OR NOT EXISTS ${BODIES}/build/bin/system OR NOT EXISTS ${BODIES}/build/bin/regions)
+    message(WARNING "Most tests are left out, since system, looks and regions are not all in ${BODIES}/build/bin")
     set(BODIES "")
 endif()
 add_subdirectory(line)

@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
     const auto beside = QCoreApplication::applicationDirPath() + "/";
     options.addOptions({{"generator", "The program that makes a system: system of splativerse/bodies.", "file", nearby("system", "bodies/build/bin")},
                         {"looks", "The program that says how Ray shows a body: looks of splativerse/bodies.", "file", nearby("looks", "bodies/build/bin")},
+                        {"regions", "The program that says where the climates of a body meet, for the window: regions of splativerse/bodies.", "file", nearby("regions", "bodies/build/bin")},
                         {"navigator", "Open the navigator's window at once."},
                         {"scene", "Open Ray with this scene at once.", "name"},
                         {"shown", "The body that Ray will show first. What changes there is told from the beginning.", "id"},
@@ -317,7 +318,7 @@ int main(int argc, char** argv) {
     line.openNavigator = [&]() -> QString {
         if (!server.isListening()) return "There is no socket for it: " + server.errorString();
         windows.push_back(child({}, [&](const QString& how) { hear({{"said", "The navigator " + how}, {"from", "navigator"}}), done(); }));
-        windows.back()->start(options.value("window"), {"--socket", server.fullServerName(), "--draw", options.value("draw"), "--letters", options.value("letters")});
+        windows.back()->start(options.value("window"), {"--socket", server.fullServerName(), "--draw", options.value("draw"), "--letters", options.value("letters"), "--regions", options.value("regions")});
         return {};
     };
     QFileSystemWatcher arrivals; // pictures may come one after another

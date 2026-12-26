@@ -1,6 +1,7 @@
 // The application's window. It holds panes, and each is a view of the command
 // line: it sends lines of text and draws what it hears. Qt does the rest.
 #include "active.h"
+#include "ball.h"
 #include "figure.h"
 #include "light.h"
 #include "loading.h"
@@ -30,7 +31,7 @@ int main(int argc, char** argv) {
     QLoggingCategory::setFilterRules("qt.qpa.wayland.warning=false\nqt.qpa.services.warning=false");
     QApplication app(argc, argv);
     QCommandLineParser options;
-    options.addOptions({{"socket", "The command line.", "file"}, {"draw", "The program that draws the figure.", "file"}, {"light", "The one that draws the light. Without it, spectrum.py beside the other.", "file"}, {"tell", "For tests: print what each pane shows."},
+    options.addOptions({{"socket", "The command line.", "file"}, {"draw", "The program that draws the figure.", "file"}, {"regions", "The one that says where the climates of a body meet: regions of splativerse/bodies.", "file"}, {"light", "The one that draws the light. Without it, spectrum.py beside the other.", "file"}, {"tell", "For tests: print what each pane shows."},
                         {"letters", "Pixels per pixel of a letter, for all text and for headings.", "small,large", "1,2"}, {"values", "Open the pane with the values too."}});
     options.process(app);
     Link link;
@@ -83,6 +84,7 @@ int main(int argc, char** argv) {
     QMainWindow window;
     window.setWindowTitle("Navigator");
     window.setDockNestingEnabled(true), window.setAnimated(false);
+    Ball::program = options.value("regions");
     auto* drawing = new FigurePane(link, look, options.value("draw"));
     const QString beside = QFileInfo(options.value("draw")).path() + "/spectrum.py";
     auto* light = new LightPane(link, look, options.isSet("light") ? options.value("light") : beside);
