@@ -619,6 +619,8 @@ def with_windows(folder):
         until(lambda: '["turn",90]\n' in whole.read("ray.in"), "Ray's own words do not reach it")
         whole.type("ray turn 70")
         until(lambda: '["turn",70]\n' in whole.read("ray.in"), "Ray cannot be asked by name")
+        whole.type("ray copy-address")
+        until(lambda: any(a.get("said") == "terra@1,2,3,4,5" for a in click.heard()), "the address cannot be pasted directly into goto")
         click.send("go p4 coast")
         until(lambda: any(a.get("refused") for a in click.heard()), "one can go to a giant")
         whole.type("screenshot")
