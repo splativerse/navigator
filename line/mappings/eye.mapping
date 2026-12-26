@@ -1,0 +1,3 @@
+(mapping eye "Human eye"
+  (note "What an eye would see there.")
+  (range (from 380 700) (to 380 700)))

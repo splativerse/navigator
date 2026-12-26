@@ -1,0 +1,66 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.compiler }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {compiler: GCC, command: g++}
+          - {compiler: Clang, command: clang++}
+    env:
+      CXX: ${{ matrix.command }}
+      CXXFLAGS: -Werror
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: navigator
+          persist-credentials: false
+      # The programs that take part in the tests, in a version that is known to fit.
+      - uses: actions/checkout@v6
+        with:
+          repository: splativerse/bodies
+          ref: 246b2ce5c46a1de8095e13920439c4ae48cc9485
+          path: bodies
+          persist-credentials: false
+      - name: Install Qt, a compiler, CMake and Python
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends cmake qt6-base-dev python3 python3-numpy python3-pil fontconfig unzip ${{ matrix.compiler == 'GCC' && 'g++' || 'clang' }}
+      # Ubuntu has it only within a large part of TeX. License: SIL OFL 1.1.
+      - name: Install the font that the figures are laid out for
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/font.zip" https://github.com/alerque/libertinus/releases/download/v7.051/Libertinus-7.051.zip
+          echo "4d9be29b5cb380c35af8ba967abcc752ad1e07be1f738a9789c33e0dd7478c92  $RUNNER_TEMP/font.zip" | sha256sum -c
+          mkdir -p ~/.local/share/fonts
+          unzip -qj "$RUNNER_TEMP/font.zip" '*/static/OTF/LibertinusSerif-*.otf' -d ~/.local/share/fonts
+          fc-cache -f
+      - run: cmake -S bodies -B bodies/build -DBODIES_TESTS=OFF
+      - run: cmake --build bodies/build --parallel 4
+      # Without the font or a browser that works, tests fail in ways that say little about the reason.
+      - name: Check the font and the browser of the figures
+        run: |
+          fc-match "Libertinus Serif" | grep Libertinus
+          bodies/build/bin/system 5 | navigator/figure/navigator.py --mode light --draw "$RUNNER_TEMP/light"
+      - run: cmake -S navigator -B navigator/build
+      - run: cmake --build navigator/build --parallel 4
+      # CMake leaves tests out when it misses a program, and says little about it.
+      - name: Check that no test is missing
+        run: |
+          ctest --test-dir navigator/build -N > tests.txt
+          for name in ray-words past active entry orbits places belts globe light figure-pane line settings amount mapping spectrum figure; do
+            grep -q ": $name\$" tests.txt || { echo "::error::CMake left out the test $name"; exit 1; }
+          done
+      - run: ctest --test-dir navigator/build --output-on-failure --no-tests=error
