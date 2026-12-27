@@ -141,6 +141,7 @@ Line::Line() {
                  last.removeAll(to), last.prepend(to), last = last.mid(0, 8);
              }
              if (fly) return {}; // The displayed scene and its lighting stay in place.
+             departure.reset();
              shown = w[1], world = next, place = to;
              explain();
              if (ray->shows(world.file)) return ray->go(goal());
@@ -544,12 +545,25 @@ QString Line::change(const State& wanted, QString& said) {
     if (!(next == state)) before.push_back({state});
     if (next.at != state.at || next.seed != state.seed) from = 0;
     // The same name is another body in another system. Ray goes on showing the old one.
-    if ((next.seed != state.seed || next.file != state.file) && !bodies.empty()) {
+    bool reattached = false;
+    if ((next.seed != state.seed || next.file != state.file || next.nearby != state.nearby) && !bodies.empty()) {
         if (next.file != state.file && next.seed == state.seed) first.remove(next.seed);
         controls.clear();
-        if (ray && ray->shows(world.file)) news << "Ray still shows " + shown + " of the system before.";
+        const bool crossing = next.nearby != state.nearby && (next.home || state.home);
+        if (!crossing && departure) { departure.reset(); observe({}); }
+        if (ray && ray->shows(world.file)) {
+            news << "Ray still shows " + shown + " of the system before.";
+            if (crossing) departure = Departure{state, world, shown, place};
+        }
         shown.clear(), world = {};
-        showing();
+        if (departure && departure->matches(next) && ray && ray->shows(departure->scene.file)) {
+            shown = departure->body;
+            world = departure->scene;
+            place = departure->place;
+            departure.reset();
+            reattached = true;
+        }
+        showing(crossing);
     }
     state = next, bodies = std::move(made), about = speaks;
     if (!body(controls.selection)) controls.clear();
@@ -567,7 +581,7 @@ QString Line::change(const State& wanted, QString& said) {
     findPlates();
     letThrough();
     said = table(state, state.at);
-    follow();
+    if (!reattached) follow(); // Back restores the live scene without regenerating its opening pose.
     // One line for each thing that is not as it was.
     const auto is = json();
     if (switchHost && tell) tell({{"switching",true}});
@@ -607,12 +621,15 @@ void Line::pickBody(const QString& id, bool fromRay, const QString& spot) {
 void Line::observe(const QJsonObject& pose) {
     QJsonObject next;
     if (!pose.isEmpty()) {
-        if (!settings || settings->value("follow") != "on" || !ray || !ray->shows(world.file) ||
-            shown.isEmpty() || pose["scene"] != world.file) return;
-        next["body"] = shown;
+        const auto& source = departure ? departure->scene.file : world.file;
+        const auto& id = departure ? departure->body : shown;
+        if (!settings || settings->value("follow") != "on" || !ray || !ray->shows(source) ||
+            id.isEmpty() || pose["scene"] != source) return;
+        next["body"] = id;
+        if (departure) next["outsideScope"] = true;
         for (const auto* key : {"latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg"})
             if (pose[key].isDouble()) next[key] = pose[key];
-        if (observer.value("body") != shown && state.at != shown && body(shown)) {
+        if (!departure && observer.value("body") != shown && state.at != shown && body(shown)) {
             // Change the diagram once per scene. Never send travel back
             // or rebuild the world when the camera simply moves.
             state.at = shown;
@@ -630,12 +647,20 @@ bool Line::hasStandpoint() const {
     return !shown.isEmpty() && ray && ray->shows(world.file) && QFile::exists(world.file + ".standpoint.json");
 }
 
-void Line::showing() {
+void Line::showing(bool browsing) {
+    if (departure && (!ray || !ray->shows(departure->scene.file))) {
+        departure.reset();
+        observe({});
+    }
     const auto is = ray && ray->shows(world.file) ? shown : QString();
     if (std::exchange(told, is) != is && tell) tell({{"changed", "shown"}, {"to", is}});
     const auto file = is.isEmpty() ? QString() : world.file;
     if (std::exchange(toldFile, file) != file && tell) {
-        observe({});
+        if (browsing && !observer.isEmpty() && (departure || !is.isEmpty())) {
+            if (departure) observer["outsideScope"] = true;
+            else observer.remove("outsideScope");
+            tell({{"changed","observer"},{"to",observer}});
+        } else observe({});
         tell({{"changed","illumination"},{"to",json()["illumination"]}});
         tell({{"changed","canStandpoint"},{"to",hasStandpoint()}});
     }

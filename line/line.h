@@ -45,7 +45,7 @@ class Line {
     void observe(const QJsonObject& pose);
     void pickBody(const QString& id, bool fromRay, const QString& spot = {});
     bool hasStandpoint() const;
-    void showing();                                     // Ray shows something else, or nothing
+    void showing(bool browsing = false);                                     // Ray shows something else, or nothing
     QString systems;                                    // the folder with the kept ones, for load
     QString shown;                                      // the body that Ray shows, or will show first
     // What Ray can show of a body, as a file for it that is new whenever something in it is.
@@ -138,6 +138,17 @@ class Line {
     QString plates;
     QString toldFile; // the scene hour can change without changing the body
     QString told;  // the body that Ray shows, as everybody has heard
+    // The live scene can belong to a different system from the one being browsed.
+    struct Departure {
+        State origin;
+        Scene scene;
+        QString body, place;
+        bool matches(const State& other) const {
+            return origin.seed == other.seed && origin.file == other.file && origin.stated == other.stated &&
+                   origin.nearby == other.nearby && origin.frame == other.frame && origin.catalogue == other.catalogue;
+        }
+    };
+    std::optional<Departure> departure;
     Scene world;   // of the body that Ray can show
     QString place; // the last one that somebody went to
     Ray::Goal goal() const; // that place in the scene

@@ -227,6 +227,14 @@ same catalog identifiers and system-opening action as Nearby stars.
 A direction without an address, such as the galactic center in the local
 sample, has no travel action. Up remains available on the scope bar.
 
+With Follow Ray enabled, the observer remains attached to the live
+scene when browsing another system. The session marks its pose with
+`outsideScope` and keeps `shown` empty for the system being browsed.
+A local namesake must never display the departure marker. Back reconnects
+the marker if the same scene is still running and source, statements,
+catalogue and frame agree. Returning does not replay the opening camera.
+This association lasts for the session. It is separate from saved resume.
+
 ## Planned regional analysis
 
 Keep System focused on the body and show the selected footprint. For wind

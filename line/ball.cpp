@@ -166,7 +166,7 @@ std::vector<std::pair<QString, QString>> Ball::rows(const QString& body) const {
 }
 
 void Ball::follow(const QJsonObject& pose) {
-    if (pose["body"] != of || !pose.contains("latitudeDeg") || !pose.contains("longitudeDeg")) {
+    if (pose["outsideScope"].toBool() || pose["body"] != of || !pose.contains("latitudeDeg") || !pose.contains("longitudeDeg")) {
         observer.reset();
         return;
     }

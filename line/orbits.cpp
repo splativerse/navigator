@@ -581,7 +581,12 @@ QJsonArray OrbitsPane::drawSigns(QPainter& g, const std::vector<Sign>& signs) {
         g.restore();
         const double turn = angle * pi / 180;
         const QPointF tip = *spot + QPointF(std::cos(turn), std::sin(turn)) * end * size;
-        if (link.tell) posts << QJsonObject{{"name", s.name}, {"far", s.far}, {"foot", QJsonArray{spot->x(), spot->y()}}, {"way", QJsonArray{across, down}}, {"tip", QJsonArray{tip.x(), tip.y()}}, {"size", size}, {"seen", there * along}, {"back", back}};
+        if (link.tell) {
+            const auto screen = mapToGlobal((*spot + tip) / 2);
+            posts << QJsonObject{{"target",s.target}, {"screen",QJsonArray{screen.x(),screen.y()}},
+                                {"selected",!s.target.isEmpty() && s.target == (s.made ? nearby.selected : held)},
+                                {"name", s.name}, {"far", s.far}, {"foot", QJsonArray{spot->x(), spot->y()}}, {"way", QJsonArray{across, down}}, {"tip", QJsonArray{tip.x(), tip.y()}}, {"size", size}, {"seen", there * along}, {"back", back}};
+        }
     }
     g.restore();
     return posts;

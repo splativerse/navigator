@@ -248,7 +248,11 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
             const auto drawn = card::draw(g, this->look, QColor(page->resting ? this->look.thin : this->look.accent), b.toObject(), at.center(), std::min(at.width(), at.height()) / 2, room, card::waysOf(this->link, id, page->ball.spot(id)), page->ball.rows(id));
             if (this->link.tell) {
                 QJsonArray ways;
-                for (const auto& w : drawn.ways) ways.append(QJsonObject{{"way", w.name}, {"line", w.line}, {"x", w.box.center().x()}, {"y", w.box.center().y()}});
+                for (const auto& w : drawn.ways) {
+                    const auto screen = page->mapToGlobal(w.box.center());
+                    ways.append(QJsonObject{{"way", w.name}, {"line", w.line}, {"x", w.box.center().x()},
+                                            {"y", w.box.center().y()}, {"screen", QJsonArray{screen.x(),screen.y()}}});
+                }
                 this->link.tell(QJsonDocument(QJsonObject{{"card", id}, {"ways", ways}}).toJson(QJsonDocument::Compact));
             }
             return drawn;
