@@ -308,6 +308,13 @@ int main(int argc, char** argv) {
     // The values take the width they need, and the figure has the rest.
     if (!known && !side->isHidden()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
     comparison->more = overview->more = drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {
+        if (link.now["running"].toBool() && link.now["canHud"].toBool()) {
+            auto* hud = menu.addMenu("Ray HUD");
+            for (const auto* mode : {"Off", "Minimal", "Full", "Maximum", "Solid", "Translucent"}) {
+                if (QString(mode) == "Solid") hud->addSeparator();
+                hud->addAction(mode, [&, mode] { link.send("ray hud " + QString(mode).toLower(), "window"); });
+            }
+        }
         auto* arrange = menu.addMenu("Panes");
         for (auto* dock : panes)
             if (dock != below) arrange->addAction(dock->toggleViewAction());

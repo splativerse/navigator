@@ -204,7 +204,7 @@ QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
-    if (args[0] == "goto" || args[0] == "viewpoint" || args[0] == "scene") landing.reset(); // somebody wants to be elsewhere
+    if (args[0] == "goto" || args[0] == "fly-to" || args[0] == "viewpoint" || args[0] == "scene") landing.reset(); // somebody wants to be elsewhere
     const bool other = args[0] == "scene" && args.size() > 1;
     if (other) { // Ray itself knows its scenes by name, and says so if there is none
         next = {}, locating = false;
@@ -224,7 +224,7 @@ QString Ray::run(const QString& typed) {
     return {};
 }
 
-// A jump. A flight there would only need another word here.
+// A direct jump, also supported by older renderers.
 QString Ray::go(const Goal& to) {
     if (!next.file.isEmpty()) next.to = to;
     if (!to.spot) return run("viewpoint " + to.name);
@@ -248,6 +248,18 @@ constexpr double eye = 2, overSea = 30, sure = .2; // meters
 static QString addressOf(const Ray::Goal::Spot& at, double height) {
     return at.planet + QString("@%1,%2,%3,%4,%5").arg(at.latitude, 0, 'f', 7).arg(at.longitude, 0, 'f', 7).arg(height, 0, 'f', 2).arg(at.heading, 0, 'f', 2).arg(at.pitch, 0, 'f', 2);
 }
+QString Ray::fly(const Goal::Spot& at) {
+    if (!knows("fly-to")) return "This renderer supports a direct jump only. Omit fly.";
+    if (!running() || !ready || !next.file.isEmpty() || locating || landing)
+        return "Wait for the current view to finish loading before flying.";
+    // Keep the existing sky and lens. A viewpoint or ground probe would
+    // teleport the camera before the flight had even begun.
+    QStringList words{"fly-to", addressOf(at, at.height.value_or(0))};
+    if (!at.height) words << "surface";
+    write(words);
+    return {};
+}
+
 void Ray::feel(double height) {
     landing->probe = height, landing->surface.reset(), ++probing;
     write({"goto", addressOf(landing->at, height)}), write({ground});

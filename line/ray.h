@@ -45,6 +45,7 @@ class Ray {
     // Both start it if it does not run, and return a reason or nothing.
     QString run(const QString& typed);
     QString go(const Goal& to);
+    QString fly(const Goal::Spot& destination);
     // A scene file that somebody else wrote, and where in it. With `stay`
     // the camera comes back to where it was, if Ray can say where that is.
     // While Ray loads, only the last of several counts.

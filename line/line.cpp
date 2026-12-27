@@ -107,7 +107,7 @@ Line::Line() {
              }
              return all;
          }},
-        {"go", "go BODY PLACE", "Send Ray to a place on a body: one of those in list places, or any by latitude and longitude, such as go p12 31.5 N 14 W. With orbit behind it, high above that place.",
+        {"go", "go BODY PLACE [fly]", "Jump to a named place or coordinates. Try go p12 31.5 N 14 W. Append orbit for a high view. Append fly to coordinates on the current planet for a flight. Esc in Ray stops it.",
          [this](const QStringList& w) {
              if (w.size() < 2) return Ask{"go to which body?", "body", reachable()}; // Tab offers the places here too
              const auto there = offered("places", w[1]);
@@ -118,19 +118,29 @@ Line::Line() {
              if (!ray || !scene) return "Ray is not here.";
              auto to = pick(w.value(2), offered("places", w[1]));
              const bool spot = Coordinates::begins(w.value(2));
+             const bool fly = w.size() > 3 && w.last() == "fly";
+             if (fly && !spot) return "Fly to coordinates on the current planet. Use a named place for a direct jump.";
              if (spot) {
                  QString why;
-                 const auto at = Coordinates::read(w.mid(2).join(' '), &why);
+                 const auto at = Coordinates::read(w.mid(2, w.size() - 2 - int(fly)).join(' '), &why);
                  if (!at) return why;
                  to = at->text();
              }
              const auto next = scene(data(), w[1], to);
              if (!next.refused.isEmpty()) return next.refused;
              if (to.isEmpty()) return "There is no place " + w.value(2) + " on " + w[1] + ". There are " + next.places.join(", ") + ".";
+             if (fly) {
+                 if (shown != w[1] || !ray->shows(world.file) || !world.refused.isEmpty() ||
+                     world.ground.isEmpty() || world.ground != next.ground || !next.spot || !next.spot->spot)
+                     return "Open this planet in Ray first. Omit fly for a direct jump.";
+                 if (const auto why = ray->fly(*next.spot->spot); !why.isEmpty()) return why;
+                 said = "Flying on " + shown + ". Esc in Ray or ray stop-flight keeps the current view.";
+             }
              if (spot) {
                  auto& last = been[state.seed + " " + w[1]];
                  last.removeAll(to), last.prepend(to), last = last.mid(0, 8);
              }
+             if (fly) return {}; // The displayed scene and its lighting stay in place.
              shown = w[1], world = next, place = to;
              explain();
              if (ray->shows(world.file)) return ray->go(goal());
@@ -144,7 +154,10 @@ Line::Line() {
              const auto so = w.mid(2).join(' ');
              if (so.isEmpty()) return all;
              for (const auto& s : offered("places", w[1])) if (s.startsWith(so + " ")) all << s.mid(so.size() + 1);
-             if (const auto s = Coordinates::read(so); s && !s->orbit && w.size() == 6) all << "orbit";
+             if (const auto s = Coordinates::read(so); s && w.size() >= 6) {
+                 if (!s->orbit) all << "orbit";
+                 if (ray && shown == w[1] && ray->shows(world.file) && Ray::knows("fly-to")) all << "fly";
+             }
              return all;
          }},
         {"frame", "frame", "Show the current Ray view here. The temporary image lasts for four captures.", none,
@@ -661,6 +674,10 @@ QJsonObject Line::everything() const {
     auto o = json();
     if (!graph.isEmpty()) o["graph"] = graph;
     if (!systems.isEmpty()) o["systems"] = QJsonArray::fromStringList(kept().keys());
+    if (ray) {
+        o["canFly"] = Ray::knows("fly-to");
+        o["canHud"] = Ray::knows("hud");
+    }
     o["history"] = QJsonArray::fromStringList(history);
     o["prompt"] = question, o["asks"] = asked.kind, o["options"] = QJsonArray::fromStringList(asked.options);
     o["running"] = ray && ray->running(), o["loading"] = ray ? ray->loading() : QJsonObject(), o["shown"] = told, o["plates"] = plates, o["settings"] = remembered(), o["entries"] = entries.all(), o["mappings"] = mappings.json();
@@ -729,7 +746,11 @@ QString Line::whole(QStringList& all) const {
             if (!Coordinates::begins(all.value(from)) || body(all[from])) continue;
             if (from == 1 && !worlds.contains(state.at)) return "go " + all.mid(1).join(' ') + " needs a body that Ray can show, and " + state.at + " is none.";
             if (from == 1) all.insert(1, state.at);
-            if (const auto spot = Coordinates::read(all.mid(2).join(' '))) all = all.mid(0, 2) + split(spot->text());
+            const bool fly = all.last() == "fly";
+            if (const auto spot = Coordinates::read(all.mid(2, all.size() - 2 - int(fly)).join(' '))) {
+                all = all.mid(0, 2) + split(spot->text());
+                if (fly) all << "fly";
+            }
             break;
         }
     const int k = word && all.size() > 2 && all[1] == "-a" ? 2 : 1; // tree -a BODY

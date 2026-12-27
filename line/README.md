@@ -69,7 +69,7 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 | `list [WHAT]` | what is here: what circles the body, or `places`, `systems`, `settings`, `mappings`, `changes`, `scenes`, `history`, `commands`. With a body, what circles that one |
 | `tree [-a] [BODY]` | all that is below a body, indented by what circles what |
 | `grep TEXT` | the bodies with a text in their name, kind or class, or in what they have |
-| `go BODY PLACE` | send Ray to a place on a body with ground, also by latitude and longitude: `go p12 31.5 N 14 W`, and with `orbit` behind it 5,000 km above that place |
+| `go BODY PLACE [fly]` | Jump to a named place or coordinates. Try `go p12 coast`, then `go p12 31.5 N 14 W fly`. Add `orbit` before `fly` for a high view. Press Esc in Ray or use `ray stop-flight` to stop here. |
 | `set [NAME VALUE]` | how the navigator looks and what it tells Ray, kept for the next time |
 | `mapping NAME CHANGE` | change which light becomes which color, or `copy`, `save`, `rename` and `remove` one |
 | `navigator` | open a window. There can be several |

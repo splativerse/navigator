@@ -74,3 +74,17 @@ A window keeps up to 64 visits. A visit includes the local focus, selection, str
 Select p12 at star, then switch to Spatial. Turn the view and open p12. Switch to System, inspect its map and go Back. Spatial should retain the old angle and selection. In the example atlas, open cluster, jump to world and go Back. The result should be cluster even though its parent is arc.
 
 The interaction draws on [desktop mouse conventions](https://learn.microsoft.com/en-us/windows/win32/uxguide/inter-mouse), [linked views in ArcGIS](https://pro.arcgis.com/en/pro-app/3.4/help/mapping/navigation/introduction-to-linked-views.htm), [Blender's Frame Selected](https://docs.blender.org/manual/en/latest/troubleshooting/3d_view.html), [navigation history](https://learn.microsoft.com/windows/apps/develop/ui/navigation/navigation-history-and-backwards-navigation) and [breadcrumbs](https://learn.microsoft.com/windows/apps/develop/ui/controls/breadcrumbbar).
+
+## From a question to a flight
+
+A click on a projected surface chooses a point. The visitor can inspect its region and turn the globe without moving Ray. When the current Ray supports flight, a point on the loaded planet offers **Fly here** and **Jump here**. A jump can also load a different scene. A flight keeps the current lighting, and Ray resolves ground clearance from its own terrain and water. The map and Ray can have different coastlines.
+
+| Activity | In the windows | At the session prompt |
+|---|---|---|
+| Start at the coast in system 190 | Open p12 and choose its surface | `go p12 coast` |
+| Keep track of the camera | Right-click a pane and choose Ray HUD → Maximum | `ray hud maximum` |
+| Follow the surface to a point | Choose a point and Fly here | `go p12 32 N 89 W fly` |
+| Interrupt the approach | Press Esc in Ray | `ray stop-flight` |
+| Keep a return address | Press F3 in Ray | `ray copy-address` |
+
+The terminal is a first-class client. It can steer the observer while the window examines another subject. The command history lets a visitor inspect a gesture, edit its coordinates and repeat it. For example, append `orbit` before `fly` for a view 5,000 km above the point. The camera controls available to the windows come from the renderer's command list. Older renderers keep their direct jumps.

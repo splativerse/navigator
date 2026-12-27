@@ -27,6 +27,7 @@ STAND_IN = """#!/usr/bin/env python3
 import json, os, sys, time
 if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     print(open("{words}").read(), end="")
+    if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]")
     sys.exit()
 here = "{folder}/{name}"
 if "--help" in sys.argv:
@@ -874,6 +875,25 @@ def surfaces(folder):
             one.close()
 
 
+def flights(folder):
+    """Flying keeps the active scene and lens. No height probes move the camera first."""
+    (folder / "flights").touch()
+    with Whole(folder) as whole:
+        one = Visitor(folder / "s", "one")
+        inside = lambda: [json.loads(line) for line in whole.read("ray.in").splitlines()]
+        whole.type("go p12 coast")
+        until(lambda: any(a.get("to", {}).get("done") == "shows" for a in one.heard() if a.get("changed") == "loading"), "no coast")
+        before = len(inside())
+        whole.type("go p12 31.5 N 14 E fly")
+        until(lambda: any(a[0] == "fly-to" for a in inside()), "no route to the selected surface")
+        flight, = inside()[before:]
+        assert flight[1].startswith("1-plates-sea0.11@31.5000000,14.0000000,") and flight[2] == "surface", flight
+        whole.type("go p12 31.5 S 14 W orbit fly")
+        until(lambda: len(inside()) > before + 1, "no route to orbit")
+        orbit = inside()[-1]
+        assert orbit[0] == "fly-to" and len(orbit) == 2 and orbit[1].endswith(",5000000.00,0.00,-90.00"), orbit
+
+
 def anywhere(folder):
     """go takes any latitude and longitude, and finds the ground there by what Ray says."""
     refused = all_of(script("go p12 31.5 N\ngo p12 95 N 14 W\ngo 31.5 N 14 W\ngo p12 3 N 4 E high\ngo p12 3 N 4 S\ngo p12 31,5 14 7\ngo p4 3 N 4 E\n", code=1), "refused")
@@ -1163,7 +1183,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (by_socket, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, anywhere, draws_what_is_missing, sky, killed):
+    for part in (by_socket, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")
