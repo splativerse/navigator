@@ -18,6 +18,21 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
+## Session programs
+
+`run list` lists the installed command files. `run NAME` shares the same
+dispatcher as interactive input. Use `run status` or `run stop`. A
+program declares `mode async` for concurrent interaction or uses the
+default foreground mode. The application supplies the directory with
+`--programs` and can launch with `--run NAME --exit-after`. See the
+[program syntax and example](https://github.com/splativerse/splativerse/blob/main/programs/README.md).
+
+Automation handles ordering, waits and deferred commands. SessionPrograms
+adapts the input queue and completion notifications from graph queries,
+frame requests and Ray. A viewer command acknowledgement means earlier
+commands returned. A busy response causes `wait idle` to wait for a
+flight. The session host knows nothing about the movie format.
+
 ## System and Spatial
 
 **System** summarises the current focus. Use `at p12` for a globe and surface map or `at star` for the system diagram. A named system keeps its title. Numeric launch shortcuts select the generation input and the heading defaults to System.

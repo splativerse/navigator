@@ -26,6 +26,8 @@ class Line {
     QJsonObject graph;
     std::function<QString(const QStringList&)> query;
     Ray* ray = nullptr;                                 // without it, its words are refused
+    std::function<QString(const QStringList&,QString&)> program;
+    std::function<bool(const QString&,const QString&,const QString&,bool)> suspend;
     std::function<void()> quit;                         // ends all
     std::function<QString()> openNavigator;             // the same for another window
     std::function<QString()> frame;                     // request a picture from a running Ray

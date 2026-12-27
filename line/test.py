@@ -1247,6 +1247,27 @@ def session_output(folder):
     assert script("at p12\n", "--log", other) == [json.loads(row) for row in other.read_text().splitlines()]
 
 
+def programs(folder):
+    def run(commands, text="", code=0, *extra):
+        (folder / "trip.splat").write_text(commands)
+        return script(text, "--programs", folder, "--run", "trip", *extra, code=code)
+
+    commands = "at p4\nwait 20ms\nat p12\n"
+    assert changed(run("mode sync\n"+commands, "at p1\n"), "at") == ["star", "p4", "p12", "p1"]
+    assert changed(run("mode async\n"+commands, "at p1\n"), "at") == ["star", "p1", "p4", "p12"]
+    stopped = run("mode async\nwait 60s\nat p12\n", "run status\nrun stop\n", 1)
+    assert "Stopped." in all_of(stopped, "refused")[-1] and changed(stopped,"at")==["star"]
+    done = run("defer at p1\ndefer at p4\nwait ready\nwait idle\nat p12\n", "", 0, "--exit-after")
+    assert changed(done, "at")==["star", "p12", "p4", "p1"]
+    bad = run("defer at p4\nunknown-command\nat p12\n", "", 1, "--exit-after")
+    assert changed(bad, "at")==["star", "p4"]
+    for bad in ("at p4\nwait -2s", "at p4\nquit yes", "run trip"):
+        assert changed(run(bad, "", 1), "at")==["star"]
+    (folder/"alias.splat").symlink_to(folder/"trip.splat")
+    for name in ("alias", "../trip", "missing"):
+        assert all_of(script("run "+name+"\n", "--programs", folder, code=1), "refused")
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder:
         session_output(Path(folder))
@@ -1257,7 +1278,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

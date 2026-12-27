@@ -109,6 +109,7 @@ void Ray::highlight(const QString& id) {
 }
 
 void Ray::hear(const QString& text) {
+    if (text.startsWith("Ray barrier ") && acknowledged) return acknowledged(text.mid(12));
     if (text.startsWith("Ray pick ")) {
         const auto event = QJsonDocument::fromJson(text.mid(9).toUtf8()).array();
         if (ready && picked && event.size() == 1 && event.at(0).isString()) picked(event.at(0).toString());

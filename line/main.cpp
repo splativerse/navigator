@@ -6,6 +6,7 @@
 #include "surface.h"
 #include "graph_query.h"
 #include "line.h"
+#include "session_programs.h"
 #include "ray.h"
 #include "screen.h"
 #include "settings.h"
@@ -79,6 +80,9 @@ int main(int argc, char** argv) {
                         {"neighborhood", "The program that makes up the stars around one: neighborhood of splativerse/bodies. Without it there are none.", "file", nearby("neighborhood", "bodies/build/bin")},
                         {"graph-host", "Application supplying the graph subcommand.", "file"},
                         {"profile", "Graph profile to inspect in this session.", "name", "local"},
+                        {"programs", "Folder of session command files.", "folder", "programs"},
+                        {"run", "Start a named command file.", "name"},
+                        {"exit-after", "Exit when the startup program and its deferred commands finish."},
                         {"headless", "Serve clients without reading stdin or opening windows at startup. Requires --socket."},
                         {"navigator", "Open the navigator's window at once."},
                         {"scene", "Open Ray with this scene at once.", "name"},
@@ -98,6 +102,8 @@ int main(int argc, char** argv) {
                         {"scenes", "The folder scenes of Ray. Without it, the one beside the folder of --ray.", "folder"}});
     options.process(app);
 
+    if (options.isSet("exit-after") && !options.isSet("run"))
+        return fprintf(stderr,"--exit-after requires --run NAME.\n"),1;
     const bool headless = options.isSet("headless");
     if (headless && (options.value("socket").isEmpty() || options.isSet("navigator") || options.isSet("scene"))) {
         fprintf(stderr, "--headless requires --socket FILE and excludes --navigator and --scene.\n");
@@ -427,23 +433,31 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<QProcess>> windows;
     Ray ray;
     line.ray = &ray;
+    SessionPrograms programs(line,ray,options.value("programs"));
+    auto& automation = programs.runner;
     ray.program = options.value("ray"), ray.scenes = scenes;
     ray.profile = settings.folder();
     ray.picked = [&](const QString& id) { line.pickBody(id,true); };
     ray.exposure = [&] { return settings.value("exposure"); };
     const auto alone = [&] { // when the last window goes, and nobody can type
         const auto open = [](const auto& p) { return p && p->state() != QProcess::NotRunning; };
-        return over && !graph.active() && !ray.running() && std::none_of(windows.begin(), windows.end(), open);
+        return over && !automation.active() && !graph.active() && !ray.running() && std::none_of(windows.begin(), windows.end(), open);
     };
     const auto done = [&] {
         if (alone()) QTimer::singleShot(0, &app, &QCoreApplication::quit);
     };
-    graph.done = done;
+    programs.finished = done;
+    if (line.query) line.query = [&,query=line.query](const QStringList& words) {
+        const auto why = query(words);
+        if (why.isEmpty()) programs.started(SessionPrograms::Work::Graph);
+        return why;
+    };
+    graph.done = [&] { programs.completed(SessionPrograms::Work::Graph,line.graph["error"].toString()); done(); };
     ray.printed = [&](const QString& text) { hear({{"ray", text}}); };
     ray.said = [&](const QString& text) { line.aside(text), hear({{"said", text}, {"from", "ray"}}), done(); };
-    ray.refused = [&](const QString& why) { line.aside(why), hear({{"refused", why}, {"from", "ray"}}); };
+    ray.refused = [&](const QString& why) { programs.rendererFailed(why); line.aside(why), hear({{"refused", why}, {"from", "ray"}}); };
     ray.loads = [&](const QJsonObject& how) { hear({{"changed", "loading"}, {"to", how}}), line.showing(); };
-    ray.runs = [&](bool now) { hear({{"changed", "running"}, {"to", now}}), line.showing(); };
+    ray.runs = [&](bool now) { if (!now) programs.rendererFailed("Ray closed."); hear({{"changed", "running"}, {"to", now}}), line.showing(); };
     line.watched = [&] { return sockets.hasNavigator(); };
     line.quit = [&] { QTimer::singleShot(0, &app, &QCoreApplication::quit); }; // once everybody has heard of it
 
@@ -465,6 +479,7 @@ int main(int argc, char** argv) {
         pending = file;
         recipient = client;
         local = !client;
+        if (local) programs.started(SessionPrograms::Work::Frame);
         capture.start(50);
         return {};
     };
@@ -478,6 +493,7 @@ int main(int argc, char** argv) {
         }
         const QString failure = "Ray did not return a frame.";
         if (local) {
+            programs.completed(SessionPrograms::Work::Frame,saved ? QString() : failure);
             if (saved) hear({{"picture", pending}, {"of", "Ray frame"}, {"text", "Ray frame"}, {"rendered", true}, {"from", "ray"}});
             else hear({{"refused", failure}, {"from", "ray"}});
         } else if (recipient) {
@@ -517,7 +533,7 @@ int main(int argc, char** argv) {
     QByteArray typed;
     std::optional<QSocketNotifier> keyboard;
     screen.prompt.complete = [&](const std::string& text) { return line.complete(text); };
-    screen.prompt.interrupt = [&] { line.cancel("terminal"), screen.say("^C"); };
+    screen.prompt.interrupt = [&] { if (automation.active()) automation.cancel(); else line.cancel("terminal"), screen.say("^C"); };
     const bool script = !isatty(STDIN_FILENO);
     const auto one = [&](const QString& text) {
         if (!text.trimmed().startsWith('#')) line.take(text, "terminal", {}, script);
@@ -561,6 +577,12 @@ int main(int argc, char** argv) {
 
     if (options.isSet("scene") && !line.take("scene " + options.value("scene"), "start")) return 1;
     if (options.isSet("navigator")) line.take("navigator", "start");
+    if (options.isSet("run")) {
+        const auto name = options.value("run");
+        if (name.contains(QRegularExpression("\\s")) || name.isEmpty() ||
+            !line.take("run "+name+(options.isSet("exit-after") ? " --exit" : ""),"start") || !automation.active())
+            return fprintf(stderr,"Cannot start the requested program.\n"),1;
+    }
     if (!screen.early.isEmpty())
         for (const auto& text : screen.prompt.type(screen.early.toStdString())) one(QString::fromStdString(text));
     screen.draw();
@@ -569,5 +591,5 @@ int main(int argc, char** argv) {
     for (auto& p : painters) p->blockSignals(true), p->kill(), p->waitForFinished(); // nobody hears of them any more
     ray.leave();
     write();
-    return refused && !headless && !screen.typing ? 1 : 0;
+    return automation.failedExit || (refused && !headless && !screen.typing) ? 1 : 0;
 }

@@ -431,6 +431,8 @@ Line::Line() {
              answer.open = true;
              return said.isEmpty() ? w.size() > 1 ? "There is no answer " + w[1] + "." : "No answer has more to say." : QString();
          }},
+        {"run", "run NAME [--exit]", "Run a command file. Use run list, status or stop. Only --exit closes the session on completion.", none,
+         [this](const QStringList& w, QString& said) { return program ? program(w,said) : QString("No program directory."); }},
         {"quit", "quit yes", "Confirm with quit yes to end the session and its windows.", none,
          [this](const QStringList&, QString&) { return quit ? quit(), QString() : "Nothing here can end."; }},
         {"help", "help [WORD]", "All words, or one of them. help ray lists those of Ray.", none,
@@ -938,9 +940,10 @@ void Line::cancel(const QString& from) {
 }
 
 bool Line::take(const QString& line, const QString& from, const QString& pane, bool script) {
+    if (suspend && suspend(line,from,pane,script)) return true;
     auto text = line.simplified(); // as somebody typed it, if it is a whole command
     auto all = split(text);
-    if (!waiting.isEmpty()) {
+    if (from!="program" && !waiting.isEmpty()) {
         if (all.isEmpty()) return cancel(from), true;
         // A whole command ends the one that waits. Anything else is the answer.
         if (!asked.options.contains(all[0])) unalias(all);
@@ -963,6 +966,7 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
         return false;
     }
     unalias(all);
+    if (from=="program" && (all[0]=="quit" || all[0]=="run")) return false;
     // A bare yes could come from another window answering a different question.
     // Only a complete command can confirm closing the shared session.
     if (all[0] == "quit" && !(script && all.size() == 1) && all.mid(1) != QStringList{"yes"}) {
@@ -974,12 +978,12 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
     const auto trouble = whole(all);
     if (const auto* word = find(all[0]); word && trouble.isEmpty())
         if (const auto next = word->missing(all); !next.question.isEmpty()) {
+            if (from=="program") return false;
             waiting = all;
             ask(next);
             return true;
         }
-    waiting.clear();
-    ask({});
+    if (from!="program") { waiting.clear(); ask({}); }
     return finish(all, from, pane, text, trouble);
 }
 
@@ -1001,7 +1005,7 @@ bool Line::finish(const QStringList& all, const QString& from, const QString& pa
     }
     if ((all[0] == "state" || all[0] == "why") && all.size() > 2) written[1] += "." + written.takeAt(2);
     const auto command = written.join(' ');
-    if (pane.isEmpty()) last = command; // an empty line repeats what somebody typed
+    if (pane.isEmpty() && from!="program") last = all[0]=="run" ? QString() : command; // an empty line repeats what somebody typed
     // Many small moves are one.
     if (all[0] == "pan" && !history.isEmpty() && history.last().startsWith("pan ") && !command.contains('+') && !command.contains('-')) history.last() = command;
     else if (all[0] == "set" && all.size() > 2 && !history.isEmpty() && history.last().startsWith("set " + all[1] + " ")) history.last() = command;

@@ -41,6 +41,7 @@ class Ray {
 
     QString endpoint, profile;
     std::function<void(const QString&)> picked;
+    std::function<void(const QString&)> acknowledged;
     void highlight(const QString& id);
     ~Ray();
     bool running() const { return process && process->state() != QProcess::NotRunning; }
