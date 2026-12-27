@@ -142,8 +142,6 @@ Line::Line() {
              }
              if (fly) return {}; // The displayed scene and its lighting stay in place.
              shown = w[1], world = next, place = to;
-             if (tell) tell({{"changed","illumination"},{"to",json()["illumination"]}});
-        tell({{"changed","canStandpoint"},{"to",hasStandpoint()}});
              explain();
              if (ray->shows(world.file)) return ray->go(goal());
              if (ray->running() && !(watched && watched())) news << "Ray loads " + shown + ".";
@@ -596,8 +594,9 @@ bool Line::hasStandpoint() const {
 
 void Line::showing() {
     const auto is = ray && ray->shows(world.file) ? shown : QString();
-    if (std::exchange(told, is) != is && tell) {
-        tell({{"changed", "shown"}, {"to", is}});
+    if (std::exchange(told, is) != is && tell) tell({{"changed", "shown"}, {"to", is}});
+    const auto file = is.isEmpty() ? QString() : world.file;
+    if (std::exchange(toldFile, file) != file && tell) {
         tell({{"changed","illumination"},{"to",json()["illumination"]}});
         tell({{"changed","canStandpoint"},{"to",hasStandpoint()}});
     }

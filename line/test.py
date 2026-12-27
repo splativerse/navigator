@@ -1128,6 +1128,11 @@ if sys.argv[1] == "--map":
         other = until(lambda: [json.loads(line)[1] for line in whole.read("ray.in").splitlines() if line.startswith('["scene"')], "the night is no scene of its own")
         assert '["viewpoint","night"]' in until(lambda: '["viewpoint","night"]' in whole.read("ray.in") and whole.read("ray.in"), "no night")
         assert re.search(r"\(sun .*?\)\)?", Path(other[0]).read_text())[0] != re.search(r"\(sun .*?\)\)?", day)[0], "the sun stands where it stood"
+        preview = one.heard()[0]["now"]["illumination"].get("p4.m1")
+        if preview:
+            until(lambda: any(e.get("changed") == "illumination" and e["to"].get("p4.m1") and
+                              e["to"]["p4.m1"] != preview for e in one.heard()),
+                  "night on the same body did not refresh the map")
         # A change keeps the night, and goes back to where one stood.
         whole.type("state star.mass 0.6 sun")
         until(lambda: whole.read("ray.in").count('["scene"') == 2, "the change does not reach Ray")

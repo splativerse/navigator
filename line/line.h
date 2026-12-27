@@ -126,6 +126,7 @@ class Line {
     std::optional<quint64> signsOf;        // the seed that they belong to
     QJsonObject worlds;                    // where Ray can go: the places by body
     QString plates;
+    QString toldFile; // the scene hour can change without changing the body
     QString told;  // the body that Ray shows, as everybody has heard
     Scene world;   // of the body that Ray can show
     QString place; // the last one that somebody went to
