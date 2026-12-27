@@ -21,6 +21,8 @@ class Line {
   public:
     struct Ran { int code = 0; QByteArray out, error; };
     std::function<Ran(const QStringList&, const QByteArray&)> generate; // system of splativerse/bodies, with these arguments and this input
+    QJsonObject graph;
+    std::function<QString(const QStringList&)> query;
     Ray* ray = nullptr;                                 // without it, its words are refused
     std::function<void()> quit;                         // ends all
     std::function<QString()> openNavigator;             // the same for another window
