@@ -1,5 +1,5 @@
 #pragma once
-#include "panes.h"
+#include "graph_trail.h"
 #include "scope.h"
 #include <QMenu>
 #include <QToolBar>
@@ -11,15 +11,17 @@
 class ScopeStrip : public QWidget {
     const Look& look;
     QToolBar* bar;
+    GraphTrail* trail;
     QToolButton* menu;
     std::vector<QAction*> stops;
   public:
     std::function<void(int)> select;
-    ScopeStrip(QWidget* view, const Look& style, QAction* ruler) : look(style), bar(new QToolBar), menu(new QToolButton) {
+    ScopeStrip(Link& link, QWidget* view, const Look& style, QAction* ruler) : look(style), bar(new QToolBar), trail(new GraphTrail(link)), menu(new QToolButton) {
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
         layout->addWidget(bar);
+        layout->addWidget(trail);
         layout->addWidget(view, 1);
         setFocusProxy(view);
         bar->setMovable(false);
@@ -48,11 +50,14 @@ class ScopeStrip : public QWidget {
     }
     void refresh() {
         const int gap = std::max(2, int(letters::unit(look.small, look.scale) * 6));
-        bar->setStyleSheet(QString("QToolBar {background:%1; border:0; border-bottom:1px solid %2; padding: 2px %4px; spacing:%4px;}"
+        const auto style = QString("QToolBar {background:%1; border:0; border-bottom:1px solid %2; padding: 2px %4px; spacing:%4px;}"
                            "QToolButton {color:%3; background:%1; border:0; padding:%4px; border-bottom:1px solid %1;}"
                            "QToolButton:hover {color:%5; background:%2;} QToolButton:checked {color:%5; border-bottom-color:%6;}")
-                           .arg(look.page, look.faint, look.thin, QString::number(gap), look.ink, look.accent));
-        for (auto* button : bar->findChildren<QToolButton*>()) {
+                           .arg(look.page, look.faint, look.thin, QString::number(gap), look.ink, look.accent);
+        bar->setStyleSheet(style);
+        trail->setStyleSheet(style);
+        trail->setFont(letters::font(look.small, look.scale));
+        for (auto* button : bar->findChildren<QToolButton*>() + trail->findChildren<QToolButton*>()) {
             button->setFont(letters::font(look.small, look.scale));
             button->setCursor(Qt::PointingHandCursor);
         }

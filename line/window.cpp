@@ -113,8 +113,8 @@ int main(int argc, char** argv) {
     summary->addWidget(drawing);
     summary->addWidget(overview);
     summary->setFocusProxy(drawing);
-    auto* systemView = new ScopeStrip(summary, look, rulerKey);
-    auto* spatialView = new ScopeStrip(space, look, rulerKey);
+    auto* systemView = new ScopeStrip(link, summary, look, rulerKey);
+    auto* spatialView = new ScopeStrip(link, space, look, rulerKey);
     auto* top = pane("Figure", systemView, Qt::TopDockWidgetArea);
     auto* second = pane("Light", light, Qt::TopDockWidgetArea);
     auto* third = pane("Orbits", spatialView, Qt::TopDockWidgetArea);

@@ -27,6 +27,10 @@ The scope buttons above both panes jump to reference widths. **Nearby stars** pu
 
 Galaxy through Reality are reference scales. System labels their illustrations as sketches. Spatial draws the galaxy centre when available and leaves missing structures empty. Selecting a reference scale leaves graph relationships and travel targets unchanged. Press **Esc** in a distant view or click **System** to return to the selection. Browsing leaves Ray alone. Choose a destination on a body card or enter `go p12 coast` to explore in Ray. The saved pane ID remains `Orbits`.
 
+### Inspect a graph path
+
+Start with `./splat 190 --profile atlas` in the application workspace and enter `graph path studio`. A second row above the diagram and Spatial shows the profile and each node returned by the graph. Click **satellite** to inspect the moon and its orbit reference. Click **studio → Resolve scene** to retrieve its asset, then click **studio** to read it. Click the profile label to hide the row. The example atlas and generated system are separate datasets. Inspecting the atlas preserves the generated selection and the Ray camera.
+
 ## Powers of ten
 
 Choose **Scale → Powers of ten** above System or Spatial or press **Ctrl+Shift+S** in Navigator. The shortcut also opens the pane in a saved layout that predates it. Turn the wheel, press the arrow keys or click a tick to move by powers of ten. Press **0** for one metre, **Home** for a millimetre and **End** for 10^27 metres. In a wide pane, click a named scope to jump there. These controls leave the selection and Ray camera alone.
