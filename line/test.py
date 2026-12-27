@@ -506,7 +506,8 @@ def completes(folder):
 
 def lists(folder):
     """What a list prints is what Tab offers, and what one can do with it."""
-    with Whole(folder) as whole:
+    # A delayed settings write must not change another session's starting values.
+    with Whole(folder, "--settings", folder / "settings") as whole:
         one = Visitor(folder / "s", "one")
         until(lambda: one.heard(), "silence")
 
@@ -585,7 +586,8 @@ def entries(folder):
     assert "may be liquid" in ended(lines)[1]["details"]["text"]
     assert all_of(lines, "said")[-1].count("\n") > 100 and "no answer 99" in all_of(lines, "refused")[-1]
 
-    with Whole(folder) as whole:
+    # A delayed settings write must not change another session's starting values.
+    with Whole(folder, "--settings", folder / "settings") as whole:
         pane, other = Visitor(folder / "s", "navigator"), Visitor(folder / "s", "other")
         until(lambda: pane.heard(), "nothing to begin with")
         # What a hand drags is one entry that changes, from what was there before the hand came.
