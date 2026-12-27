@@ -141,8 +141,10 @@ QString SessionLog::receive(const QJsonObject& event) {
     const auto m = describe(event);
     if (m.text.isEmpty()) return {};
     const auto send = [&](spdlog::logger& logger, const QString& source) {
-        if ((source == "all" || source == m.source) && logger.should_log(m.level))
-            logger.log(m.level,"[{}] {}",m.source.toStdString(),m.text.simplified().toStdString());
+        if ((source != "all" && source != m.source) || !logger.should_log(m.level)) return;
+        // Use the plain message overload. The session text is already formatted.
+        const auto utf8 = ("[" + m.source + "] " + m.text.simplified()).toUtf8();
+        logger.log(m.level,spdlog::string_view_t(utf8.constData(),size_t(utf8.size())));
     };
     if (s.file) send(*s.file,s.fileSource);
     if (!s.failure.isEmpty()) {
