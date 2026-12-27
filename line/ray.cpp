@@ -271,21 +271,31 @@ void Ray::land() {
     if (sea) said(QString("There is sea. The camera is %1 m above the water.").arg(overSea));
 }
 
-Ray::Forms Ray::forms(const QString& program) {
+QString Ray::forms(const QString& program) {
     QProcess ask;
     ask.start(program, {"--forms"});
     if (!ask.waitForStarted(2000)) return {};
     ask.closeWriteChannel();
-    if (!ask.waitForFinished(3000)) return ask.kill(), ask.waitForFinished(), Forms{};
+    if (!ask.waitForFinished(3000)) return ask.kill(), ask.waitForFinished(), QString{};
+    if (ask.exitStatus() != QProcess::NormalExit || ask.exitCode()) return {};
+    return QString::fromUtf8(ask.readAllStandardOutput());
+}
+
+QStringList Ray::legacyForms(const QString& forms) {
     bool light = false, far = false, bare = false, toward = false, air = false;
-    for (const auto& line : QString::fromUtf8(ask.readAllStandardOutput()).split('\n')) {
+    for (const auto& line : forms.split('\n')) {
         const auto words = line.split(' ', Qt::SkipEmptyParts);
         light |= words.value(0) == "distant" && words.contains("light"), far |= words.value(0) == "far-lights";
         toward |= words.value(0) == "sun" && words.contains("toward");
         air |= words.value(0) == "planet" && words.contains("air");
         bare |= words.value(0) == "planet" && words.contains("bare") && words.contains("ice");
     }
-    return ask.exitCode() ? Forms{} : Forms{light && far, toward, bare, air};
+    QStringList out;
+    if (light && far) out << "sky";
+    if (bare) out << "bare";
+    if (air) out << "air";
+    if (toward) out << "toward";
+    return out;
 }
 
 bool Ray::walks(const QString& program) {

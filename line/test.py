@@ -33,7 +33,7 @@ if "--help" in sys.argv:
     print("  --walk  Walk or fly from the start" if os.path.exists("{folder}/walks") else "  --view  Open just the scene viewer")
     sys.exit()
 if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
-    if os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights")
+    if os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights\\nsurface-gravity")
     sys.exit(0 if os.path.exists("{folder}/sky") else 1)
 with open(here + ".pids", "a") as f: print(os.getpid(), file=f)
 with open(here + ".args", "w") as f: print(*sys.argv[1:], sep="\\n", file=f)
@@ -993,6 +993,9 @@ if sys.argv[1] == "--map":
         whole.type("go p4.m1 surface")
         until(lambda: whole.read("ray.args"), "Ray does not start")
         day = scene()
+        # CI also exercises the previous adapter, which only takes --can.
+        help_text = subprocess.check_output([BODIES / "build/bin/looks", "--help"], text=True)
+        assert ("(surface-gravity " in day) == ("--ray-forms" in help_text)
         assert "--walk" in whole.read("ray.args").splitlines(), "nobody can fly from the start"
         assert '(distant "p4" ' in day and '(distant "p4.m1" ' not in day
         maps = lambda: [line.split() for line in whole.read("maps").splitlines()]

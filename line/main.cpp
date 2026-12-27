@@ -198,20 +198,20 @@ int main(int argc, char** argv) {
     };
     // looks says what a body looks like, in the words of a scene file for Ray.
     const auto scenes = options.isSet("scenes") ? options.value("scenes") : QDir::cleanPath(QFileInfo(options.value("ray")).absolutePath() + "/../scenes");
-    std::optional<QStringList> known; // what this Ray can draw, in the words of looks
-    const auto can = [&] {
-        if (!known) {
-            const auto forms = Ray::forms(options.value("ray"));
-            known = QStringList();
-            for (const auto& [has, word] : {std::pair{forms.sky, "sky"}, {forms.bare, "bare"}, {forms.air, "air"}, {forms.toward, "toward"}})
-                if (has) *known << word;
-        }
-        return *known;
-    };
+    std::optional<QStringList> capabilities;
     const auto looks = [&, scenes](const QJsonArray& bodies, const QStringList& asked) {
+        if (!capabilities) {
+            const auto forms = Ray::forms(options.value("ray"));
+            // Current adapters select their own supported forms. Keep older looks usable.
+            const auto help = ran(options.value("looks"), {"--help"});
+            if (!help.code && help.out.contains("--ray-forms"))
+                capabilities = QStringList{"--ray-forms", forms};
+            else
+                capabilities = QStringList{"--can", Ray::legacyForms(forms).join(',')};
+        }
         QByteArray lines;
         for (const auto& b : bodies) lines += json(b.toObject());
-        return ran(options.value("looks"), QStringList{"--scenes", scenes, "--can", can().join(',')} + asked, lines);
+        return ran(options.value("looks"), QStringList{"--scenes", scenes} + *capabilities + asked, lines);
     };
     line.places = [&, looks](const QJsonArray& bodies) {
         QJsonObject all;

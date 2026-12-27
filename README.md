@@ -50,6 +50,8 @@ The interactive line starts separate programs and exchanges text with them.
 
 Without an option, `system`, `looks` and `regions` are taken from beside `ray_line`, or from `../bodies/build/bin`, and Ray from `../ray/build`: the repositories lie beside each other, each built in its folder `build`. Only `system` is required for the interactive star-system session. Without the others, the line says what is missing once somebody asks for it.
 
+For landscape views the line reads `ray --forms` once and passes the declarations to `looks --ray-forms`. Bodies chooses the matching adapters. Older versions of `looks` receive the existing `--can` list instead.
+
 **Which commands Ray has, Ray says itself.** The line asks `ray --commands` once. An older Ray that cannot answer still takes `ray COMMAND`.
 
 Two things are copies from Ray's sources, so that both feel the same: the prompt in a terminal ([prompt.cpp](line/prompt.cpp)) and the letters of the figures ([picture_text.h](figure/picture_text.h)).
