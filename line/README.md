@@ -194,6 +194,12 @@ Each command is an entry in the history. A long answer is a summary there, such 
 
 A script, or `--json`, gets every answer whole in any case.
 
+## Run a session without a terminal
+
+Use `ray_line 190 --headless --socket "$XDG_RUNTIME_DIR/splat-control" --watch-socket "$XDG_RUNTIME_DIR/splat-watch"` with a built Bodies checkout. Use fresh absolute paths in a private directory. The command socket is required. A service ignores standard input and keeps running when its last client leaves. It skips startup windows and automatic drawing of missing thumbnails. An attached controller can still launch windows. Use `quit yes` on the command socket or send SIGTERM to stop it. A failed client command leaves the service running. Add `--json` for events on standard output.
+
+When the application provides `--graph-host FILE`, use `graph schema`, `graph path ID`, `graph resolve ID` or `graph inspect ID.PROPERTY`. The host runs its graph subcommand against the session's `--profile` (default `local`). A read leaves the current system and Ray alone. One query runs at a time with a 20 second deadline. Reconnecting clients receive the latest `now.graph` object including the profile, pending status and any query, result or error. Changes arrive as `changed` events for `graph`. Other generation commands can still block.
+
 ## Observe a session
 
 With `--watch-socket FILE`, a local client receives the same initial `now` snapshot and subsequent events as the command socket below. Read the snapshot first. Its `at` is the browser selection. Ray's actual view can change independently. The stream may include history, typed commands and local paths. Share it only with trusted clients on the same account.

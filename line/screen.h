@@ -8,7 +8,7 @@
 // between the lines (https://sw.kovidgoyal.net/kitty/graphics-protocol/).
 class Screen {
   public:
-    Screen();
+    explicit Screen(bool interactive);
     ~Screen();
     bool typing = false;    // somebody sits at a terminal
     bool pictures = false;  // which can show them. It is asked, since its name says nothing

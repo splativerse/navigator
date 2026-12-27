@@ -17,7 +17,8 @@ winsize measure() {
 }
 } // namespace
 
-Screen::Screen() {
+Screen::Screen(bool interactive) {
+    if (!interactive) return;
     typing = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && !tcgetattr(STDIN_FILENO, &usual);
     if (!typing) return;
     auto now = usual;
