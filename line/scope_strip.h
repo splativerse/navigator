@@ -55,7 +55,7 @@ class ScopeStrip : public QWidget {
                            "QToolButton:hover {color:%5; background:%2;} QToolButton:checked {color:%5; border-bottom-color:%6;}")
                            .arg(look.page, look.faint, look.thin, QString::number(gap), look.ink, look.accent);
         bar->setStyleSheet(style);
-        trail->setStyleSheet(style);
+        trail->setStyleSheet(style + QString("QMenu::item:disabled {color:%1;}").arg(look.ink));
         trail->setFont(letters::font(look.small, look.scale));
         for (auto* button : bar->findChildren<QToolButton*>() + trail->findChildren<QToolButton*>()) {
             button->setFont(letters::font(look.small, look.scale));
