@@ -1,4 +1,5 @@
 #include "scale.h"
+#include "scope.h"
 #include "card.h"
 #include <QContextMenuEvent>
 #include <QKeyEvent>
@@ -14,7 +15,7 @@
 
 namespace {
 constexpr int first = -3, last = 27;
-constexpr double earthDiameter = 12742000., au = card::kilometers * 1000, lightYear = 9460730472580800.;
+constexpr double earthDiameter = 12742000., au = card::kilometers * 1000;
 constexpr double tau = std::numbers::pi * 2;
 // Reference widths, never a size inferred from a graph kind.
 struct Stop {
@@ -22,32 +23,10 @@ struct Stop {
     const char *name;
 };
 constexpr Stop scopes[] = {{-3, "grain"}, {0, "metre"},    {1, "room"},          {3, "settlement"},    {5, "region"},
-                           {7, "planet"}, {9, "star"},     {12, "system"},       {17, "nearby stars"}, {21, "galaxy"},
+                           {7, "planet"}, {9, "star"},     {12, "system"},       {scope::region, "nearby stars"}, {21, "galaxy"},
                            {22, "group"}, {23, "cluster"}, {24, "supercluster"}, {27, "reality"}};
 
-QString distance(double m) {
-    const auto unit = [m](double by, const char *suffix) {
-        const double n = m / by;
-        const int decimals = std::clamp(3 - int(std::floor(std::log10(n))), 0, 5);
-        QString number = QLocale(QLocale::English).toString(n, 'f', decimals);
-        if (decimals) {
-            while (number.endsWith('0'))
-                number.chop(1);
-            if (number.endsWith('.')) number.chop(1);
-        }
-        return number + " " + suffix;
-    };
-    if (m >= 1e25) return unit(1e9 * lightYear, "Gly");
-    if (m >= 1e22) return unit(1e6 * lightYear, "Mly");
-    if (m >= 1e19) return unit(1e3 * lightYear, "kly");
-    if (m >= 1e16) return unit(lightYear, "ly");
-    if (m >= 1e11) return unit(au, "au");
-    if (m >= 1e9) return unit(1e9, "million km");
-    if (m >= 1e3) return unit(1e3, "km");
-    if (m >= 1) return unit(1, "m");
-    return m >= .01 ? unit(.01, "cm") : unit(.001, "mm");
-}
-
+using scope::distance;
 QJsonObject selected(const Link &link) {
     for (const auto &item : link.now["bodies"].toArray())
         if (item.toObject()["id"] == link.now["at"]) return item.toObject();
@@ -176,7 +155,7 @@ ScalePane::ScalePane(Link &source, const Look &style) : link(source), look(style
     setAccessibleName("Powers of ten");
     source.listeners.push_back([this](const QJsonObject &change) {
         const auto key = change["changed"].toString();
-        if (change.contains("now") || key == "bodies" || key == "at" || key == "settings") update();
+        if (change.contains("now") || key == "neighborhood" || key == "bodies" || key == "at" || key == "settings") update();
     });
 }
 
@@ -189,17 +168,30 @@ std::optional<double> ScalePane::subjectDiameter() const {
 }
 
 void ScalePane::choose(int exponent) {
+    if (selectedPower) return selectedPower(exponent);
+    showScope(exponent);
+}
+void ScalePane::showScope(int exponent) {
     power = std::clamp(exponent, first, last);
     update();
 }
+void ScalePane::step(int delta) {
+    if (!delta) return;
+    if (!selectedPower) return choose(power + delta);
+    constexpr int count = std::size(scope::levels);
+    int i = 0;
+    while (i < count - 1 && scope::levels[i].power < power) ++i;
+    choose(scope::levels[std::clamp(i + delta, 0, count - 1)].power);
+}
 void ScalePane::keyPressEvent(QKeyEvent *e) {
+    if (e->key() == Qt::Key_Escape && back) return back();
     switch (e->key()) {
     case Qt::Key_Left:
     case Qt::Key_Down:
-        return choose(power - 1);
+        return step(-1);
     case Qt::Key_Right:
     case Qt::Key_Up:
-        return choose(power + 1);
+        return step(1);
     case Qt::Key_Home:
         return choose(first);
     case Qt::Key_End:
@@ -212,7 +204,7 @@ void ScalePane::keyPressEvent(QKeyEvent *e) {
 }
 void ScalePane::wheelEvent(QWheelEvent *e) {
     wheel += e->angleDelta().y();
-    choose(power + wheel / 120);
+    step(wheel / 120);
     wheel %= 120;
     e->accept();
 }
@@ -286,7 +278,31 @@ void ScalePane::paintEvent(QPaintEvent *) {
     word(left, 26, heading, ink, Qt::AlignLeft, w >= 410);
     word(bound, 26, equivalent + " across", accent, Qt::AlignRight, w >= 565);
     stroke({left, 38}, {bound, 38}, faint);
-    if (list) {
+    const auto volume = link.now["neighborhood"].toObject();
+    const auto stars = volume["unit"] == "pc" ? volume["points"].toArray() : QJsonArray{};
+    const bool regional = selectedPower && power == scope::region;
+    if (list && selectedPower) {
+        const double x = bound + 27;
+        for (const auto &stop : scope::levels)
+            if (power == stop.power) word(x, 26, stop.name, ink);
+        stroke({x, 38}, {right, 38}, faint);
+        word(x, 67, regional && !stars.empty() ? "Generated positions" : "Scale illustration", accent);
+        word(x, 98, "Loaded system", thin);
+        word(x, 116, QString("%1 bodies").arg(link.now["bodies"].toArray().size()), ink);
+        word(x, 150, "Nearby stars", thin);
+        if (stars.empty()) word(x, 168, "No sample loaded", ink);
+        else {
+            word(x, 168, QString("%1 sampled").arg(stars.size()), ink);
+            word(x, 186, QString("%1 in catalogue").arg(volume["count"].toInt()), ink);
+        }
+        for (const auto &v : link.now["signs"].toArray()) {
+            const auto sign = v.toObject();
+            if (sign["kind"] == "galaxy" && sign["distance"].toDouble() > 0) {
+                word(x, 220, "To galaxy centre", thin);
+                word(x, 238, distance(sign["distance"].toDouble() * scope::parsec), ink);
+            }
+        }
+    } else if (list) {
         const double x = bound + 27;
         word(x, 26, "Approximate scopes", ink);
         stroke({x, 38}, {right, 38}, faint);
@@ -314,7 +330,21 @@ void ScalePane::paintEvent(QPaintEvent *) {
         stroke({-r, at}, {r, at}, faint);
     }
     QString caption;
-    if (power == 0 || power == 1) {
+    if (regional && !stars.empty()) {
+        const double px = scope::parsec * frame / span;
+        QPolygonF points;
+        for (const auto &item : stars) {
+            const auto star = item.toArray();
+            if (star.size() == 4) points << QPointF(px * star[1].toDouble(), -px * star[3].toDouble());
+        }
+        g.setPen(QPen(blue, 1.5, Qt::SolidLine, Qt::RoundCap));
+        g.drawPoints(points);
+        g.setPen(QPen(accent, 1.5));
+        g.drawEllipse(QPointF(), 6, 6);
+        g.drawPoint(QPointF());
+        if (frame > 255) word(11, -9, "Current system", accent);
+        caption = "Nearby stars  /  X–Z projection";
+    } else if (power == 0 || power == 1) {
         g.save();
         if (power == 0) g.translate(0, frame * .55);
         person(g, frame / span, blue, QColor(look.page), gold);
@@ -366,7 +396,9 @@ void ScalePane::paintEvent(QPaintEvent *) {
     } else {
         symbol(g, power, frame, blue, thin);
         caption = power >= 26   ? "Periodic space  /  diagram"
-                  : power >= 22 ? "Galaxy groups  /  sketch"
+                  : power >= 24 ? "Supercluster  /  sketch"
+                  : power == 23 ? "Galaxy cluster  /  sketch"
+                  : power == 22 ? "Galaxy group  /  sketch"
                   : power >= 19 ? "Spiral galaxy  /  sketch"
                   : power >= 15 ? "Stellar field  /  sketch"
                   : power >= 6  ? "Body size outside view or unknown"
@@ -397,11 +429,11 @@ void ScalePane::paintEvent(QPaintEvent *) {
     if (field.left() - left > 128 && frame >= 180) {
         word(left, field.top() + 10, "Grid interval", thin);
         word(left, field.top() + 27, distance(span / 10), ink);
-        if (diameter) {
+        if (!selectedPower && diameter) {
             word(left, cy, id + " diameter", thin);
             word(left, cy + 17, distance(*diameter), ink);
         }
-        if (const auto orbit = measure(subject, "orbit", "au"); orbit > 0) {
+        if (const auto orbit = measure(subject, "orbit", "au"); !selectedPower && orbit > 0) {
             word(left, cy + 48, "Semi-major axis", thin);
             word(left, cy + 65, distance(orbit * au), ink);
         }
@@ -418,5 +450,5 @@ void ScalePane::paintEvent(QPaintEvent *) {
         button({x - gap / 2, h - 59, gap, 34}, n);
     }
     word(left, h - 10, "10^n m", thin);
-    word(right, h - 10, w >= 440 ? "Wheel or arrows  /  0 one metre  /  End reality" : "Arrows  /  0 one metre", thin, Qt::AlignRight);
+    word(right, h - 10, selectedPower ? "Arrows  /  Esc system" : w >= 440 ? "Wheel or arrows  /  0 one metre  /  End reality" : "Arrows  /  0 one metre", thin, Qt::AlignRight);
 }

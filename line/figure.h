@@ -18,8 +18,8 @@ constexpr int least = 960; // pixels, the narrowest one
 // A system with a title of its own keeps it.
 inline QString title(const QJsonObject& now) {
     const auto name = QFileInfo(now["seed"].toString()).fileName();
-    static const QRegularExpression numbered("^(?:kept-)?(\\d+)(?:\\.jsonl)?$");
-    auto title = numbered.match(name).hasMatch() ? "Seed " + numbered.match(name).captured(1) : name;
+    static const QRegularExpression numbered("^(?:(?:kept|seed)-)?\\d+(?:\\.jsonl)?$");
+    auto title = name.isEmpty() || numbered.match(name).hasMatch() ? QString("System") : QFileInfo(name).completeBaseName();
     for (const auto& o : now["about"].toArray()) // the last one counts
         if (const auto own = o.toObject().value("title").toString(); !own.isEmpty()) title = own;
     return title;

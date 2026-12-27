@@ -35,6 +35,9 @@ if "--help" in sys.argv:
 if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
     if os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights\\nsurface-gravity")
     sys.exit(0 if os.path.exists("{folder}/sky") else 1)
+if "--control-stdin" in sys.argv:
+    assert os.environ.get("QT_FORCE_STDERR_LOGGING") == "1"
+    assert os.environ.get("QT_MESSAGE_PATTERN") == "%{{message}}"
 with open(here + ".pids", "a") as f: print(os.getpid(), file=f)
 with open(here + ".args", "w") as f: print(*sys.argv[1:], sep="\\n", file=f)
 if sys.argv[-1] == "no-such-scene":
@@ -159,7 +162,13 @@ def by_text():
     assert all(len(b[name]["value"]) == 3 for b in placed if b["kind"] in ("planet", "moon") for name in ("to-nearest", "ahead", "place", "axis")), "the bodies come without their places"
 
     # Invented stars around an invented one, the same ones whatever somebody states. Nobody makes up those around the sun.
-    around = changed(script("seed 5\nstate star.mass 1.2\n"), "signs")
+    events = script("seed 5\nstate star.mass 1.2\n")
+    around = changed(events, "signs")
+    fields = changed(events, "neighborhood")
+    assert len(fields) == 2 and fields[0] != fields[1]
+    for field in fields:
+        assert field["unit"] == "pc" and 0 < len(field["points"]) <= min(field["count"], 2048)
+        assert len({point[0] for point in field["points"]}) == len(field["points"])
     assert len(around) == 2 and around[0] != around[1], "the stars around change with something else than the system, or not with it"
     for signs in around:
         assert [s["kind"] for s in signs].count("galaxy") == 1 and 4 <= len(signs) <= 7 and len({s["name"] for s in signs}) == len(signs), signs
@@ -752,7 +761,11 @@ def two_navigators(folder):
             whole.type("undo")
             one.follows("p4.m1", plates=1), two.follows("p4.m1", plates=1)
             # The heading is that of the system which shows.
-            for text, title in ((f"load {OTHER}", "Seed 1797"), ("seed 5", "Seed 5"), (f"load {KEPT}", "Seed 190, as it was shown on 25 December 2026"), (f"load {OTHER}", "Seed 1797")):
+            named = Path(folder, "named.jsonl")
+            contents = KEPT.read_text().splitlines()
+            contents[0] = json.dumps({**json.loads(contents[0]), "title": "Meridian"})
+            named.write_text("\n".join(contents) + "\n")
+            for text, title in ((f"load {OTHER}", "System"), ("seed 5", "System"), (f"load {named}", "Meridian"), (f"load {OTHER}", "System")):
                 whole.type(text)
                 one.follows("star", title=title), two.follows("star", title=title)
         finally:

@@ -12,15 +12,15 @@ AU, EARTH_MASS, EARTH_RADIUS = 1.495978707e11, 5.97217e24, 6.371e6
 
 # Where a value comes from, as a sign before it, so that it does not hang on color.
 SIGNS = {"stated": "", "drawn": "*", "follows": "="}
-FROM_LEAST = "^"                      # follows from a least mass that is given, and the angle of view
-LIMITS = {"least": ">", "most": "<"}  # only this limit is given, and no value
+FROM_LEAST = "^"                      # follows derived from minimum mass, and the angle of view
+LIMITS = {"least": ">", "most": "<"}  # bound only, and no value
 
 # What one unit is in SI. Some units mean another thing for each quantity.
 UNITS = {("mass", "earth"): EARTH_MASS, ("radius", "earth"): EARTH_RADIUS, ("light", "earth"): 1, "au": AU, "km": 1e3, "m": 1, "kg": 1,
          "day": 86400, "hour": 3600, "s": 1, "km/s": 1e3, "m/s": 1, "m/s2": 1, "K": 1, "degree": 1}
 
 ALSO = {"distance": "orbit", "balance": "temperature"}  # the name in the data, where it differs
-SHORT = {"ice and rock": "ice+rock", "may be liquid": "maybe wet", "boils away": "boils"}  # so that a word fits its column
+SHORT = {"ice and rock": "ice+rock", "may be liquid": "may be wet", "can stay": "can stay", "boils away": "boils"}  # so that a word fits its column
 
 
 def printable(text):
@@ -53,19 +53,19 @@ def degrees(v):
 
 # Each quantity with the name of its row and the way to write it.
 QUANTITIES = {
-    "radius": ("radius, km", thousands),
-    "mass": ("mass, kg", digits),
-    "gravity": ("gravity, m/s²", digits),
-    "escape": ("to escape, km/s", thousands),
-    "period": ("orbit takes", time),
-    "distance": ("distance, km", None),
-    "light": ("light, Earth 1", digits),
-    "warmth": ("warmth, K", digits),
-    "balance": ("no air, K", digits),
-    "day": ("turns in", time),
-    "tilt": ("tilt, degrees", degrees),
+    "radius": ("Radius (km)", thousands),
+    "mass": ("Mass (kg)", digits),
+    "gravity": ("Gravity (m/s²)", digits),
+    "escape": ("Escape speed (km/s)", thousands),
+    "period": ("Orbital period", time),
+    "distance": ("Orbit (km or au)", None),
+    "light": ("Flux (Earth = 1)", digits),
+    "warmth": ("Temperature (K)", digits),
+    "balance": ("Equilibrium (K)", digits),
+    "day": ("Rotation period", time),
+    "tilt": ("Axial tilt (deg)", degrees),
 }
-WORDS = ("class", "air", "water")
+WORDS = {"class": "Class", "air": "Atmosphere", "water": "Water"}
 EDGES = ("inner", "outer")  # of a ring, from the middle of the body that it lies around
 
 
@@ -174,7 +174,7 @@ def across(rings, body):
 
 
 def label(what):
-    return what if what in WORDS else QUANTITIES[what][0]
+    return WORDS[what] if what in WORDS else QUANTITIES[what][0]
 
 
 def used(bodies):
@@ -186,14 +186,14 @@ def explained(bodies, shown=(*WORDS, *QUANTITIES)):
     """The signs that stand at the shown values of these bodies, each with its meaning."""
     values = [b.values[what] for b in bodies for what in shown if b.values.get(what)]
     signs = {value.sign for value in values}
-    out = ["no sign: given", "* drawn from the seed", "= follows from the others"]
+    out = ["Unmarked  given", "* generated", "= derived"]
     if FROM_LEAST in signs:
-        out.append(f"{FROM_LEAST} from a least mass that is given")
+        out.append(f"{FROM_LEAST} derived from minimum mass")
     if signs & set(LIMITS.values()):
-        out.append("> or < only this limit is given")
-    out.append("- does not apply")
+        out.append("> or < bound only")
+    out.append("- not applicable")
     if any(value.note for value in values):
-        out.append("? its relation is used beyond its range")
+        out.append("? extrapolated")
     return out
 
 
@@ -235,8 +235,8 @@ class System:
         for around in self.inside.values():
             around.sort(key=lambda b: (b.get("distance") or 0, b.id))
         self.seed = self.about.get("seed")
-        title = f"Seed {self.seed}" if self.seed is not None and name in ("", f"seed-{self.seed}") else name
-        self.title = printable(self.about.get("title", title + (f", kept {self.about['kept']}" if "kept" in self.about else "")))
+        generic = name.removeprefix("seed-").removeprefix("kept-").isdigit()
+        self.title = printable(self.about.get("title") or ("System" if generic or not name else name))
 
     @classmethod
     def read(cls, path):
