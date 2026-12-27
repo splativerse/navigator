@@ -33,7 +33,8 @@ void ScopeAxis::follow(bool reset) {
         }
         return route;
     };
-    if (reset || branch.isEmpty()) branch = path(current);
+    if (!picked.isEmpty() && picked != current && path(picked).contains(current)) branch = path(picked);
+    else if (reset || branch.isEmpty()) branch = path(current);
     else {
         branch = path(branch.first());
         if (!branch.contains(current)) branch = path(current);
@@ -59,7 +60,8 @@ void ScopeAxis::follow(bool reset) {
     refresh();
 }
 
-void ScopeAxis::frame(const QJsonObject& snapshot) {
+void ScopeAxis::frame(const QJsonObject& snapshot, const QString& selection) {
+    picked = selection;
     browsing = !snapshot.isEmpty();
     if (!browsing) {
         route = spans = {};
@@ -80,10 +82,19 @@ void ScopeAxis::frame(const QJsonObject& snapshot) {
             if (stop.power == n) name = stop.name;
         marks.push_back({n, name, {}, {}, {}});
     }
-    for (int i = 0; i < route.size(); ++i) {
-        const auto node = route.at(i).toObject();
+    auto shown = route, widths = spans;
+    for (const auto& child : snapshot["children"].toArray()) {
+        if (picked.isEmpty() || child.toObject()["id"] != picked) continue;
+        shown = path;
+        widths = snapshot["spans"].toArray();
+        shown.append(child);
+        widths.append(child.toObject()["span"]);
+        break;
+    }
+    for (int i = 0; i < shown.size(); ++i) {
+        const auto node = shown.at(i).toObject();
         const auto id = node["id"].toString();
-        const auto span = spans.at(i).toDouble();
+        const auto span = widths.at(i).toDouble();
         if (span <= 0) continue;
         const int n = std::clamp(int(std::round(std::log10(span))), scope::first, scope::reality);
         const auto m = std::find_if(marks.begin(), marks.end(), [n](const Mark& a) { return a.power == n; });
@@ -92,7 +103,7 @@ void ScopeAxis::frame(const QJsonObject& snapshot) {
         else marks.insert(m+1, Mark{n, name, id, {}, {}});
     }
     refresh();
-    mark(scope::local, false);
+    mark(scope::local);
 }
 
 void ScopeAxis::refresh() {
@@ -121,14 +132,13 @@ void ScopeAxis::arrange() {
 
 bool ScopeAxis::active(const Mark& m) const {
     if (browsing) return m.object == current;
-    if (!measured && power == scope::local)
+    if (power == scope::local)
         return current.isEmpty() ? m.power == scope::local : m.object == current;
     return m.power == power;
 }
 
-void ScopeAxis::mark(int exponent, bool comparison) {
+void ScopeAxis::mark(int exponent) {
     power = exponent;
-    measured = comparison;
     for (const auto& m : marks)
         if (active(m) && reveal) { reveal(int(m.tick.center().x())); break; }
     update();
@@ -139,20 +149,21 @@ void ScopeAxis::paintEvent(QPaintEvent*) {
     const double u = letters::unit(look.small, look.scale);
     const QColor accent(look.accent), faint(look.faint), thin(look.thin), ink(look.ink);
     g.fillRect(rect(), QColor(look.page));
-    const bool atlas = link.now.value("graph").toObject()["profile"] == "atlas";
-    g.setPen(atlas || browsing ? accent : thin);
-    g.drawText(QRectF(3*u, 0, 54*u, height()), Qt::AlignCenter, browsing ? "Local" : atlas ? "Atlas" : "10^n m");
+    g.setPen(thin);
+    g.drawText(QRectF(3*u, 0, 54*u, height()), Qt::AlignCenter, "10^n m");
     g.setPen(faint);
     g.drawLine(QPointF(60*u, 24*u), QPointF(width()-12*u, 24*u));
     for (int i = 0; i < int(marks.size()); ++i) {
         const auto& m = marks[i];
         const bool on = active(m);
         const double x = std::round(m.tick.center().x());
-        g.setPen(on ? accent : browsing && m.object.isEmpty() ? faint : hovered == i || !m.object.isEmpty() ? ink : thin);
+        const bool selected = !picked.isEmpty() && picked == m.object;
+        g.setPen(on || selected ? accent : !enabled(m) ? faint : hovered == i || !m.object.isEmpty() ? ink : thin);
         g.drawText(m.label, Qt::AlignCenter, m.name);
         if (!m.name.isEmpty() || on || hovered == i || (m.power % 3 == 0 && m.tick.width() > 21*u))
             g.drawText(m.tick.translated(0, 3*u), Qt::AlignCenter, QString::number(m.power));
         if (on) g.fillRect(QRectF(x-3*u, 21*u, 6*u, 6*u), accent);
+        else if (selected) g.drawEllipse(QPointF(x, 24*u), 3*u, 3*u);
         else g.drawLine(QPointF(x, (m.name.isEmpty() ? 22 : 20)*u), QPointF(x, 27*u));
     }
 }
@@ -162,55 +173,46 @@ int ScopeAxis::hit(QPointF at) const {
         if (marks[i].tick.contains(at) || marks[i].label.contains(at)) return i;
     return -1;
 }
+bool ScopeAxis::enabled(const Mark& m) const {
+    return !m.object.isEmpty() || (!browsing && (m.power == scope::region || m.power == scope::reality));
+}
+
+void ScopeAxis::open(const Mark& m) {
+    if (!enabled(m)) return;
+    if (browsing) {
+        if (browse && current != m.object) browse(m.object);
+    } else if (!m.object.isEmpty()) {
+        if (activate) activate(m.object);
+    } else if (select) select(m.power);
+}
+
 void ScopeAxis::mouseMoveEvent(QMouseEvent* e) {
     const int i = hit(e->position());
     if (hovered != i) hovered = i, update();
-    if (i < 0) return setToolTip(browsing ? "Return to local system" :
-        link.now.value("graph").toObject()["profile"] == "atlas" ? "Nearest atlas frame at the origin" : "Powers of ten in metres");
-    if (browsing && marks[i].object.isEmpty()) return setToolTip("Outside the selected path");
+    setCursor(i >= 0 && enabled(marks[i]) ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    if (i < 0) return setToolTip("Powers of ten in metres");
     const auto& m = marks[i];
-    const QString tip = !m.object.isEmpty() && m.label.contains(e->position()) ? "Focus " + m.object :
-        QString("10^%1 m  /  %2 across").arg(m.power).arg(scope::distance(std::pow(10., m.power)));
-    if (tip != toolTip()) setToolTip(tip);
+    const auto width = QString("10^%1 m   ·   ").arg(m.power) + scope::distance(std::pow(10., m.power));
+    if (!enabled(m)) return setToolTip(width + "\nNo measured object here on this path");
+    const auto name = m.object.isEmpty() ? m.name : m.object;
+    setToolTip((active(m) ? "Viewing " : "Open ") + name + "\n" + width);
 }
 void ScopeAxis::leaveEvent(QEvent*) { hovered = -1; update(); }
 void ScopeAxis::mousePressEvent(QMouseEvent* e) {
     const int i = hit(e->position());
-    if (e->button() != Qt::LeftButton) return e->ignore();
-    if (i < 0) {
-        if (e->position().x() >= 60*letters::unit(look.small, look.scale)) return;
-        if (browsing && local) return local();
-        if (link.now.value("graph").toObject()["profile"] == "atlas") link.send("graph near any 0 0 0", "system");
-        return;
-    }
-    if (browsing) {
-        if (browse && !marks[i].object.isEmpty()) browse(marks[i].object);
-        return;
-    }
-    const auto& m = marks[i];
-    if (m.label.contains(e->position()) && !m.object.isEmpty()) {
-        if (m.object != current) link.send("at " + m.object, "system");
-        if (select) select(scope::local);
-    } else if (m.power >= scope::region && select) select(m.power);
-    else if (reference) reference(m.power);
+    if (e->button() != Qt::LeftButton || i < 0) return e->ignore();
+    open(marks[i]);
 }
 void ScopeAxis::wheelEvent(QWheelEvent* e) {
     wheel += e->angleDelta().y();
-    if (browsing) {
-        for (int i = 0; i < route.size() && wheel / 120; ++i) {
-            if (route.at(i).toObject()["id"] != current) continue;
-            const auto id = route.at(i - wheel / 120).toObject()["id"].toString();
-            if (!id.isEmpty() && browse) browse(id);
-        }
-        wheel %= 120;
-        return;
-    }
-    int n = power;
-    for (const auto& m : marks)
-        if (active(m)) { n = m.power; break; }
-    if (reference && wheel / 120) reference(std::clamp(n + wheel / 120, scope::first, scope::reality));
+    const int steps = wheel / 120;
     wheel %= 120;
-    e->accept();
+    if (!steps) return;
+    auto here = std::find_if(marks.begin(), marks.end(), [this](const Mark& m) { return active(m); });
+    if (here == marks.end()) return;
+    const int delta = steps > 0 ? 1 : -1;
+    for (int i = int(here - marks.begin()) + delta; i >= 0 && i < int(marks.size()); i += delta)
+        if (enabled(marks[i])) return open(marks[i]);
 }
 
 ScopeStrip::ScopeStrip(Link& link, QWidget* view, const Look& style)
@@ -223,6 +225,10 @@ ScopeStrip::ScopeStrip(Link& link, QWidget* view, const Look& style)
     rail->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     rail->setWidget(axis);
     axis->reveal = [this](int x) { rail->ensureVisible(x, 0, 36, 0); };
+    controls = new QToolBar;
+    controls->setMovable(false);
+    controls->setAccessibleName("Navigation");
+    layout->addWidget(controls);
     layout->addWidget(rail);
     layout->addWidget(trail);
     layout->addWidget(view, 1);
@@ -237,6 +243,8 @@ void ScopeStrip::refresh() {
                                   "QToolButton {color:%3; background:%1; border:0; padding:%4px;}"
                                   "QToolButton:hover {color:%5; background:%2;} QMenu::item:disabled {color:%5;}")
                          .arg(look.page, look.faint, look.thin, QString::number(gap), look.ink));
+    controls->setStyleSheet(trail->styleSheet() + QString("QToolButton:disabled {color:%1;} QLabel {color:%2;}").arg(look.faint, look.accent));
+    controls->setFont(axis->font());
     trail->setFont(axis->font());
     for (auto* button : trail->findChildren<QToolButton*>()) button->setFont(axis->font());
 }

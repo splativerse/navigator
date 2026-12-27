@@ -168,6 +168,19 @@ int main(int argc, char** argv) {
         QApplication::sendEvent(&pane, &e), pane.repaint();
     };
     check(place("body", "p12").x() > 0 && place("body", "p4.m1").x() < 0, "planets show, and moons not yet");
+    const auto initial = pane.camera();
+    check(initial.has_value(), "can save a fitted view");
+    pane.highlight("p12");
+    pane.focusScope(12);
+    pane.repaint();
+    check(told["held"] == "p12", "fitting Spatial keeps the shared selection");
+    if (initial) {
+        pane.focusScope(18);
+        pane.restore(*initial);
+        pane.repaint();
+        check(near(told["scale"].toDouble(), initial->state.view.scale) && told["stands"] == initial->stand, "restore camera after changing scope");
+    }
+    escape();
     // Under all six views a click on a body means that body, or one that covers it.
     int hits = 0;
     for (const auto& side : sides) {
@@ -193,8 +206,8 @@ int main(int argc, char** argv) {
     mouse(QEvent::MouseMove, start + QPointF(6, 5)), wait(200), keep("hover");
     check(told["under"] == "p4" && told["held"] == "", "the pointer does not find p4");
     sent.clear(), click(start), wait(20), keep("card");
-    check(place("word", "near").x() > 0 && place("word", "orbit").x() < 0 && place("word", "surface").x() < 0, "a giant that Ray cannot show has only one place");
-    click(place("word", "near")), say("at", "p4");
+    check(place("word", "Open").x() > 0 && place("word", "orbit").x() < 0 && place("word", "surface").x() < 0, "a giant that Ray cannot show has only one place");
+    click(place("word", "Open")), say("at", "p4");
     // It comes straight to the middle, and does not run out of the picture first.
     const auto whole = start - QPointF(620, 328.5);
     auto half = whole;
@@ -212,8 +225,8 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 20; ++k) pane.repaint();
     check(drawing.elapsed() < 20 * 50, QString("a picture takes %1 ms").arg(drawing.elapsed() / 20.));
     if (argc > 2) printf("%.1f ms for a picture at p4\n", double(drawing.elapsed()) / 20);
-    sent.clear(), click(place("path", "star"));
-    check(sent == QStringList{"at star"}, "the way up");
+    sent.clear();
+    check(place("path", "star").x() < 0, "the window owns the only breadcrumb");
     say("at", "star"), wait(800);
     for (const auto& [name, line] : {std::pair{"orbit", "go p12 orbit"}, {"surface", "go p12 coast"}}) {
         sent.clear(), click(place("body", "p12")), wait(20), keep("card of p12"), click(place("word", name));
@@ -247,7 +260,7 @@ int main(int argc, char** argv) {
     check(told["stands"] == "p4" && sizeOf("p4") < 40, "after the wheel, Shift leaves out the moons of p4");
     click({900, 60}, Qt::ShiftModifier), wait(1200);
     check(told["stands"] == "star", "and then the star");
-    click(place("body", "p12"), Qt::ControlModifier), wait(800), click(place("path", "star")), wait(800);
+    click(place("body", "p12"), Qt::ControlModifier), wait(800), pane.focusScope(12), wait(800);
     check(told["stands"] == "star" && sent.isEmpty() && told["held"] == "", "the way back does not lead back, or it is a word of the line: " + sent.join(", "));
     sent = {"at star"};
 
@@ -376,7 +389,7 @@ int main(int argc, char** argv) {
     // Larger letters: nothing overlaps, and all words are still there.
     look.small = 2, say("bodies", bodies), say("at", "p4"), wait(800), keep("large");
     for (const auto& side : sides) check(place("word", side.name).x() > 0, "a word has no room");
-    check(place("word", "slanted").x() < 1240 && place("path", "p4").x() < place("word", "ortho").x() && near(place("body", "p4").y(), (620 + 110 - 42) / 2., 1), "large letters push the drawing out of its place");
+    check(place("word", "slanted").x() < 1240 && place("word", "ortho").x() > 0 && near(place("body", "p4").y(), (620 + 110 - 42) / 2., 1), "large letters push the drawing out of its place");
     sent.clear();
     QJsonArray points;
     for (int i = 0; i < 3000; ++i) points << QJsonArray{QString::number(i), i * .001, 0., 0.};

@@ -21,6 +21,7 @@
 #include <QStyle>
 #include <QToolTip>
 #include <QTreeWidget>
+#include <QTextEdit>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -67,10 +68,11 @@ void Link::menu(QMenu& menu, const QString& id) {
     const auto no = [&](const QString& text) { menu.addAction(text)->setEnabled(false); };
     menu.addSection(id);
     const auto places = now["worlds"].toObject()[id].toArray();
-    if (places.isEmpty()) no("Go there: Ray cannot show it");
+    if (id != now["at"]) word(&menu, "Open " + id, "at " + id);
+    if (places.isEmpty()) no("No saved places on " + id);
     else {
-        auto* there = menu.addMenu("Go there");
-        for (const auto& p : places) word(there, p.toString() == "home" ? "where the scene starts" : p.toString(), "go " + id + " " + p.toString());
+        auto* there = menu.addMenu("Saved places on " + id);
+        for (const auto& p : places) word(there, p.toString() == "home" ? "Start" : p.toString(), "go " + id + " " + p.toString());
     }
     word(&menu, "Snapshot", "snapshot " + id);
     menu.addAction("State a value", [this, id] { send("state " + id, "system"); if (typing) typing(); });
@@ -179,18 +181,29 @@ struct FigurePane::Page : QWidget {
         if (ball.move(e->position())) return;
         setCursor(body(e->position()).isEmpty() ? onStrip(e->position()) ? Qt::OpenHandCursor : Qt::ArrowCursor : Qt::PointingHandCursor);
     }
+    bool opened = false;
+    void mouseDoubleClickEvent(QMouseEvent* e) override {
+        if (e->button() != Qt::LeftButton) return;
+        const auto id = body(e->position());
+        if (!id.isEmpty() && id == open) {
+            opened = true;
+            chosen(id);
+        }
+    }
     void mouseReleaseEvent(QMouseEvent* e) override {
+        if (std::exchange(opened, false)) return;
         const auto from = std::exchange(held, {});
         if (std::exchange(pulling, false)) return setCursor(Qt::OpenHandCursor), pulled((from->x() - e->globalPosition().x()) * picture.devicePixelRatio() / column(), true);
         if (e->button() != Qt::LeftButton || ball.release(e->position())) return;
         if (const auto* to = way(e->position())) {
             const auto line = to->line; // the card goes with it
-            return close(), goes(line);
+            if (!line.startsWith("at ")) kept({});
+            return goes(line);
         }
         if (card.box.contains(e->position())) return;
         const auto at = place(e->position());
         const auto id = at["body"].toString(), what = at["what"].toString();
-        if (id.isEmpty()) return close();
+        if (id.isEmpty()) return kept({});
         // The path at the top and the sign for the way up lead there at once.
         what == "breadcrumb" || what == "up" ? chosen(id) : kept(id);
     }
@@ -217,8 +230,9 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     setFocusProxy(scroll); // the arrows move it, if it is larger than the pane
     page->chosen = [this](const QString& id) { this->link.now["asks"].toString() == "body" ? this->link.send(id) : this->link.send("at " + id, "system"); };
     page->kept = [this](const QString& id) {
-        if (this->link.now["asks"].toString() == "body") return page->chosen(id);
-        page->open = id, page->update();
+        if (!id.isEmpty() && this->link.now["asks"].toString() == "body") return page->chosen(id);
+        highlight(id);
+        if (selected) selected(id);
     };
     page->ball.send = [this](const QString& line) { this->link.send(line, "system"); };
     page->ball.chosen = page->kept;
@@ -242,6 +256,9 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
         move(begun + columns, over);
     };
     // The wheel moves the strip along, if it is turned sideways or with Shift.
+    // Flush the departure column ahead of a focus change on this socket.
+    // A delayed reply must never let the timer pan the destination.
+    link.finishPan = [this] { if (settle.isActive()) move(from, true); };
     settle.setSingleShot(true), settle.setInterval(400);
     settle.callOnTimeout(this, [this] { move(from, true); });
     page->asked = [this](const QString& id, QPoint at, const QString& spot) { ask(at, id, spot); };
@@ -261,6 +278,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
         if (key == "at" || key == "seed") {
+            if (key == "seed") endPan();
             page->close();
             page->ball.clearSelection();
             for (auto* menu : findChildren<QMenu*>()) menu->close();
@@ -270,13 +288,23 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     });
 }
 
-FigurePane::~FigurePane() { figure::end(drawing); }
+FigurePane::~FigurePane() { link.finishPan = {}; figure::end(drawing); }
+
+double FigurePane::column() const {
+    return moving ? from : link.now["from"].toDouble();
+}
+
+void FigurePane::highlight(const QString& id) {
+    if (id == page->open) return;
+    page->close();
+    page->open = id;
+}
 
 void FigurePane::active(bool is) { page->resting = !is, page->update(); }
 
 void FigurePane::keyPressEvent(QKeyEvent* e) {
     if (e->key() != Qt::Key_Escape || page->open.isEmpty()) return e->ignore();
-    page->close();
+    page->kept({});
 }
 
 void FigurePane::move(double to, bool over) {
@@ -510,35 +538,72 @@ void LinePane::paste(const QString& file, const QString& of) {
 
 // ---- The values
 
-ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), title(new QLabel), rows(new QTreeWidget) {
+ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), title(new QLabel), rows(new QTreeWidget), explanation(new QTextEdit) {
+    explanation->setReadOnly(true);
+    explanation->setAccessibleName("Property explanation");
+    explanation->setFrameShape(QFrame::NoFrame);
+    explanation->hide();
+    title->setTextFormat(Qt::PlainText);
     setFocusProxy(rows);
     resized();
     rows->setColumnCount(3), rows->setHeaderHidden(true), rows->setRootIsDecorated(false), rows->setIndentation(0);
     rows->setFrameShape(QFrame::NoFrame), rows->setFocusPolicy(Qt::NoFocus), rows->setSelectionMode(QAbstractItemView::NoSelection), rows->setContextMenuPolicy(Qt::CustomContextMenu);
     rows->header()->setStretchLastSection(false), rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents), rows->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* all = new QVBoxLayout(this);
-    all->setContentsMargins(0, 0, 0, 0), all->setSpacing(0), all->addWidget(title), all->addWidget(rows, 1);
+    all->setContentsMargins(0, 0, 0, 0), all->setSpacing(0), all->addWidget(title), all->addWidget(rows, 3);
+    all->addWidget(explanation, 2);
+    rows->setCursor(Qt::PointingHandCursor);
+    rows->setHeaderHidden(false);
+    rows->setHeaderLabels({"Explain", "Value", "Unit"});
     connect(rows, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* row) {
         if (row->data(0, Qt::UserRole).toBool()) return whole = !whole, QTimer::singleShot(0, this, [this] { show(); });
-        this->link.send("why " + this->link.now["at"].toString() + "." + row->text(0), "values");
+        explain(row->text(0));
     });
     connect(rows, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& at) {
         const auto* row = rows->itemAt(at);
         if (!row || row->data(0, Qt::UserRole).toBool()) return;
-        const auto name = this->link.now["at"].toString() + "." + row->text(0);
+        const auto name = subject() + "." + row->text(0);
         QMenu menu(this);
         menu.addSection(name);
         menu.addAction("State it", [this, name] { this->link.send("state " + name, "values"); if (this->link.typing) this->link.typing(); });
-        menu.addAction("Why", [this, name] { this->link.send("why " + name, "values"); });
         menu.exec(rows->viewport()->mapToGlobal(at));
     });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
-        if (o.contains("now") || key == "at" || key == "bodies") show();
+        if (o.contains("now") || key == "at" || key == "bodies") {
+            requested.clear();
+            explanation->hide();
+            show();
+        }
+        const auto e = o["entry"].toObject();
+        if (requested.isEmpty() || !e["done"].toBool() || e["by"] != "values" || e["command"] != requested) return;
+        const auto text = e["details"].toObject()["text"].toString();
+        auto answer = e["summary"].toString();
+        if (!text.isEmpty()) answer += "\n" + text;
+        if (e.contains("refused")) answer = e["refused"].toString();
+        explanation->setPlainText(answer.trimmed());
     });
 }
 
+void ValuesPane::explain(const QString& property) {
+    const auto query = "why " + subject() + "." + property;
+    if (requested == query) {
+        requested.clear();
+        return explanation->hide();
+    }
+    requested = query;
+    explanation->setPlainText("Reading " + property + "…");
+    explanation->show();
+    link.send(query, "values");
+}
+
 void ValuesPane::resized() {
+    explanation->setFont(letters::font(look.small, look.scale));
+    explanation->setStyleSheet(QString("QTextEdit {background:%1; color:%2; border-top:1px solid %3; padding:4px;}")
+                                  .arg(look.page, look.ink, look.faint));
+    rows->header()->setFont(explanation->font());
+    rows->header()->setStyleSheet(QString("QHeaderView::section {background:%1; color:%2; border:0; padding:3px;}")
+                                      .arg(look.page, look.thin));
     title->setFont(letters::font(look.large, look.scale)), title->setContentsMargins(8, 8, 8, 4);
     rows->setFont(letters::font(look.small, look.scale)), rows->setMinimumWidth(0);
     show();
@@ -547,8 +612,12 @@ void ValuesPane::resized() {
 void ValuesPane::active(bool is) { resting = !is, rest(title, resting), show(); }
 
 void ValuesPane::show() {
-    const auto at = link.now["at"].toString();
-    title->setText(at);
+    const auto at = subject();
+    if (requested.section('.', 0, -2) != "why " + at) {
+        requested.clear();
+        explanation->hide();
+    }
+    title->setText((selected.isEmpty() ? "Focus   " : "Selected   ") + at);
     rows->clear();
     for (const auto& b : link.now["bodies"].toArray()) {
         const auto body = b.toObject();
@@ -563,7 +632,8 @@ void ValuesPane::show() {
             const auto value = none ? "-" : v["value"].isString() ? v["value"].toString() : QString::number(v["value"].toDouble(), 'g', 5);
             // The signs of the figure.
             auto* row = new QTreeWidgetItem(rows, {name, (none ? "" : origin == "drawn" ? "*" : origin == "follows" ? "=" : "") + value, v["unit"].toString()});
-            row->setToolTip(1, none ? v["none"].toString() : origin);
+            for (int column = 0; column < 3; ++column)
+                row->setToolTip(column, "Why " + name + "?  " + (none ? v["none"].toString() : origin));
         }
         auto* more = new QTreeWidgetItem(rows, {whole ? "fewer" : "more", whole ? QString() : QString::number(left)});
         more->setData(0, Qt::UserRole, true), more->setForeground(0, QColor(resting ? look.thin : look.accent)), more->setForeground(1, more->foreground(0));

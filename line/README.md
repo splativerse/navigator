@@ -23,17 +23,23 @@ The terminal and Navigator share a command history and selection. Leave the term
 
 **Spatial** uses the same selection and positions in a rotatable 3D view. Choose **true scale** and roll the wheel outward to leave the orbits. **Ctrl+wheel** changes the width by a factor of ten per notch. The **even scale** layout spaces the orbits for comparison and ends at the system boundary.
 
-The shared strip above System and Spatial combines scope names with powers of ten. Click an object name to focus it or a tick to compare widths. Returning to a parent keeps its visited child on the strip. **Nearby stars** puts the current system at the centre. System projects the neighbourhood onto the X–Z plane. Spatial uses all three coordinates. Bodies supplies the stellar positions in parsecs. Navigator keeps up to 256 nearest neighbours and fills the rest of its 2,048 slots with the brightest remaining stars. The catalogue count covers the full generator result. The display sample favours nearby and bright stars and cannot estimate population density.
+**Select** a body with one click. Values identifies the selection while the breadcrumb keeps showing the enclosing frame. **Open** or a double-click enters that body. Choose the preceding breadcrumb to open the parent. Click a property in Values to see why it has that value. The CLI provides the same calculation through `why p12.water`. **Back** and **Forward** retrace the frames you actually visited, including their selections and Spatial cameras. [Navigation design and examples](navigation.md) explain these distinctions.
 
-Galaxy through Reality are reference scales. System labels their illustrations as sketches. Spatial draws the galaxy centre when available and leaves missing structures empty. Selecting a reference scale leaves graph relationships and travel targets unchanged. Press **Esc** in a distant view or click **System** to return to the selection. Browsing leaves Ray alone. Choose a destination on a body card or enter `go p12 coast` to explore in Ray. The saved pane ID remains `Orbits`.
+The shared strip above System and Spatial combines scope names with powers of ten. Click either an available object name or its exponent to open it. Hover a tick for the width it represents. Returning to a parent keeps its visited child on the strip. **Nearby stars** puts the current system at the centre. System projects the neighbourhood onto the X–Z plane. Spatial uses all three coordinates. Bodies supplies the stellar positions in parsecs. Navigator keeps up to 256 nearest neighbours and fills the rest of its 2,048 slots with the brightest remaining stars. The catalogue count covers the full generator result. The display sample favours nearby and bright stars and cannot estimate population density.
+
+Galaxy through Reality are reference scales. System shows reference distances while zooming through unpopulated scales. Spatial draws the galaxy centre when available and leaves missing structures empty. Selecting a reference scale leaves graph relationships and travel targets unchanged. Use **Return to** in a distant view to return to the local focus. Browsing leaves Ray alone. Choose a destination on a body card or enter `go p12 coast` to explore in Ray. The saved pane ID remains `Orbits`.
+
+### Explore different planets
+
+Choose **Explore → Planet types** to load the Bodies demonstration system, or start it directly with `./splat kinds`. This replaces the current local system. The CLI also supports `load kinds` and `undo`. Select a thumbnail to inspect the data, then click a value such as water to see its derivation. Double-click the body to open its diagram. The thumbnail is an estimate. Ray support varies by body and the mapped coastlines can differ.
 
 ### Browse a graph frame
 
-Launch `./splat 190 --profile atlas` from the application workspace. Click **Atlas** at the left edge of the strip. This sends `graph near any 0 0 0` to find the closest placed frame at the example origin. Use `graph near galaxy 0 0 0` to restrict the query by kind. The origin is independent of Ray's camera. A failed lookup leaves the current diagram intact.
+Launch `./splat 190 --profile atlas` from the application workspace. Choose **Explore → Example atlas**. This sends `graph near any 0 0 0` to find the closest placed frame at the example origin. Use `graph near galaxy 0 0 0` to restrict the query by kind. The origin is independent of Ray's camera. A failed lookup leaves the current diagram intact.
 
 Try `graph browse spiral`. System shows morphology, age, components and a route to the parent group. Spatial uses the same graph snapshot for the grid and parent inset. Marker centres follow module offsets, while small markers remain visible at a minimum size. Entries with missing positions stay in the list. The atlas example uses invented positions and viewing widths. A viewing width can encompass children and differs from a physical diameter.
 
-Click an item to highlight it in both views. Double-click or press Enter to enter it. Right-click for navigation options. In Spatial, drag to turn, roll up on a marker to enter it, or roll down from the full extent to go up. The strip shows your branch at measured widths and dims unavailable choices. Click a name or wheel on the strip to retrace the path. Backspace opens the parent. Esc or **Local** returns to the generated system. A separate inspection query cannot replace a pinned browse path.
+Click an item to highlight it in both views. Double-click or press Enter to enter it. Right-click for navigation options. In Spatial, drag to turn, roll up on a marker to enter it, or roll down from the full extent to go up. The strip shows your branch at measured widths and dims unavailable choices. Click a name or wheel on the strip to retrace the path. Backspace opens the parent. Esc clears the selection. **Explore → Return to local system** returns to the generated system. A separate inspection query cannot replace a pinned browse path.
 
 ### Inspect a graph path
 
@@ -41,13 +47,9 @@ Start with `./splat 190 --profile atlas` in the application workspace and enter 
 
 ## Powers of ten
 
-The strip stays in place from the millimetre to Reality, including when viewing the star and individual bodies. Wheel over the strip to step by a factor of ten. In a comparison, the arrow keys, **0**, **Home** and **End** select a neighbouring power, one metre, a millimetre or Reality. **Esc** returns to the selected object. Body labels use the nearest power of ten to their diameter. Scope labels are approximate. The tick spacing leaves room for names.
+The strip stays in place from the millimetre to Reality, including when viewing the star and individual bodies. Wheel over the strip to move between available frames. Body labels use the nearest power of ten to their diameter. Scope labels are approximate. The tick spacing leaves room for names.
 
 At **Reality**, System pairs a two-direction torus with a cube whose opposite faces meet in all three directions. Drag to choose a path. The demonstration snaps to whole wraps in X and Y with one wrap in Z so the path closes. The trace fades automatically. In Spatial, drag to turn the torus or hold Shift and drag to trace. The universe seed preview controls only the illustrative dots inside the torus. The system seed displayed alongside it remains unchanged.
-
-The width is the side of the square. Each cell spans a tenth of that width. At one metre the view shows the top half of a two-metre explorer. Step out once to see the full figure beside a one-metre square. Scope names suggest orders of magnitude. They impose no sizes on graph entities.
-
-The ruler reads the selected body's diameter and orbital semi-major axis from the current system when available. At body scales the caption names the object drawn, which may be a better fit than the selection. Planet orbit circles show semi-major axes, without orbital phase or eccentricity. Contours, stellar fields, galaxy sketches and the periodic space diagram are illustrative. They do not assert a generated population.
 
 ## Words
 
@@ -97,7 +99,7 @@ The ruler reads the selected body's diameter and orbital semi-major axis from th
 ## Who holds what
 
 - `ray_line` holds the seed or file, what was stated, the body one looks at, the order and the history. It runs the generator for each change.
-- The navigator holds nothing. It sends `at p4` for a click on "near" at p4, and draws what it then hears. So two windows show the same, and one that opens later stands where the others do. The folder [figure](../figure) draws the figure, and `--plates FOLDER` names pictures for its squares, one `ID.png` for each body. They may arrive later. The folder can hold one folder for each system, named by its number, and more of them for the same system in another state: `190` and `190-mass-0.6`. Each has a `system.jsonl` that says how the bodies were, and a picture shows as long as its body is like that, to 1 %. With `--plate PROGRAM`, `plate` of bodies draws the missing ones after each change, the body that Ray shows first.
+- Navigator keeps selection, camera and browse history in each window. **Open p4** sends `at p4` to the session. All connected windows follow the new local focus. The folder [figure](../figure) draws the figure, and `--plates FOLDER` names pictures for its squares, one `ID.png` for each body. They may arrive later. The folder can hold one folder for each system, named by its number, and more of them for the same system in another state: `190` and `190-mass-0.6`. Each has a `system.jsonl` that says how the bodies were, and a picture shows as long as its body is like that, to 1 %. With `--plate PROGRAM`, `plate` of bodies draws the missing ones after each change, the body that Ray shows first.
 - If a window or Ray ends, the rest stays, and the next command for Ray starts it again. If `ray_line` ends, its windows go with it.
 
 ## What it remembers
@@ -193,7 +195,7 @@ The Spatial pane ([orbits.h](orbits.h)) shows the system in space, with the axes
 | Shift and drag | it moves in the plane of the picture |
 | Ctrl and drag | it moves along the plane of reference, x and z |
 | point at a body | a card says what one asks for first, with the signs of the figure: `*` for drawn, `=` for what follows |
-| click on it | the card stays and offers the places to go to: `near` sends `at p12`, and the moons come up on the way. `picture` draws the body large. The others are those that `go` knows. Esc or a click beside it closes the card |
+| click on it | the card stays and offers the places to go to: **Open** sends `at p12`, and the moons come up on the way. `picture` draws the body large. The others are those that `go` knows. Esc or a click beside it closes the card |
 | Ctrl and click on a body | it zooms to the body with what circles it. If that shows already, or nothing circles it, the body itself fills the view |
 | Shift and click, anywhere | it zooms out one step: from a body to what circles it, then to what circles its parent, and so on until all shows. It begins at the body below the pointer, or else at the one in the middle |
 | right click | what one can do with the body |

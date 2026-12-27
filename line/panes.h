@@ -18,6 +18,7 @@ class QMenu;
 class QScrollArea;
 class Past;
 class QTreeWidget;
+class QTextEdit;
 struct Entry;
 
 // The colors of the figure (figure/painters.py).
@@ -41,7 +42,11 @@ class Link {
 
     bool open(const QString& path);
     // pane: the name of the one that sends it, since nobody typed it.
-    void send(const QString& text, const QString& pane = {}) { socket.write(((pane.isEmpty() ? pane : "@" + pane + " ") + text).toUtf8() + "\n"); }
+    std::function<void()> finishPan;
+    void send(const QString& text, const QString& pane = {}) {
+        if (finishPan && (text.startsWith("at ") || text.startsWith("cd ") || text == "up")) finishPan();
+        socket.write(((pane.isEmpty() ? pane : "@" + pane + " ") + text).toUtf8() + "\n");
+    }
     void hear();
     // What one can do with a body, each as a word of the line.
     void menu(QMenu& menu, const QString& id);
@@ -63,6 +68,10 @@ QPixmap rested(const QPixmap& picture, const QJsonArray& where, const Look& look
 class FigurePane : public QWidget {
   public:
     FigurePane(Link& link, const Look& look, const QString& program);
+    void highlight(const QString& id);
+    std::function<void(const QString&)> selected;
+    double column() const;
+    void endPan() { settle.stop(); moving = false; }
     ~FigurePane() override;
     std::function<void(QMenu&)> more;              // for a menu beside a body
     std::function<void(const QSize&)> drawn;       // the size of a new figure
@@ -132,6 +141,7 @@ class LinePane : public QWidget {
 // All values of the body that one looks at. A click asks why.
 class ValuesPane : public QWidget {
   public:
+    void highlight(const QString& id) { selected = id; show(); }
     ValuesPane(Link& link, const Look& look);
     void resized();
     void active(bool is);
@@ -141,6 +151,10 @@ class ValuesPane : public QWidget {
     const Look& look;
     QLabel* title;
     QTreeWidget* rows;
+    QTextEdit* explanation;
+    QString selected, requested;
+    void explain(const QString& property);
+    QString subject() const { return selected.isEmpty() ? link.now["at"].toString() : selected; }
     bool resting = false;
     bool whole = false; // all of them, or only those that one asks for first
     void show();

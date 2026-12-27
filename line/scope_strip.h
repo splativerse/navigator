@@ -5,7 +5,7 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
-// Names select objects. Marks on the same rail select measured widths.
+// A name and its exponent are a single target.
 class ScopeAxis : public QWidget {
     struct Mark {
         int power;
@@ -16,13 +16,14 @@ class ScopeAxis : public QWidget {
     const Look& look;
     std::vector<Mark> marks;
     QStringList branch;
-    QString current;
+    QString current, picked;
     QJsonArray route, spans;
     bool browsing = false;
     int power = scope::local, hovered = -1, wheel = 0;
-    bool measured = false;
     void follow(bool reset);
     void arrange();
+    bool enabled(const Mark& mark) const;
+    void open(const Mark& mark);
     bool active(const Mark& mark) const;
     int hit(QPointF at) const;
     void resizeEvent(QResizeEvent*) override { arrange(); }
@@ -34,12 +35,12 @@ class ScopeAxis : public QWidget {
 
   public:
     ScopeAxis(Link& source, const Look& look);
-    std::function<void(int)> select, reference;
+    std::function<void(int)> select;
     std::function<void(int)> reveal;
-    void mark(int exponent, bool comparison);
+    void mark(int exponent);
     std::function<void(const QString&)> browse;
-    std::function<void()> local;
-    void frame(const QJsonObject& snapshot);
+    std::function<void(const QString&)> activate;
+    void frame(const QJsonObject& snapshot, const QString& selection = {});
     void refresh();
 };
 
@@ -50,9 +51,10 @@ class ScopeStrip : public QWidget {
 
   public:
     ScopeAxis* axis;
-    void frame(const QJsonObject& result) {
+    QToolBar* controls;
+    void frame(const QJsonObject& result, const QString& selection) {
         trail->pin(!result.isEmpty());
-        axis->frame(result);
+        axis->frame(result, selection);
         refresh();
     }
     ScopeStrip(Link& link, QWidget* view, const Look& style);

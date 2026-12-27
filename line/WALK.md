@@ -18,7 +18,7 @@ At the left stands a star, and beside it the ten planets that circle it, from th
 
 ## 2. Look around
 
-Click on **p4**, the giant. A card shows its key figures. Click on **near** there. The giant moves to the left, and its three moons take the line. To go back, click on **star** in the first line behind the title, or type `up`.
+Click on **p4**, the giant. A card shows its key figures. Choose **Open**. The giant moves to the left, and its three moons take the line. To go back, click on **star** in the breadcrumb, or type `up`.
 
 Type `filter water`. The planets on which water plays no part turn pale, and four stay. `filter` alone brings all back.
 
@@ -26,7 +26,7 @@ Type `filter water`. The planets on which water plays no part turn pale, and fou
 
 ## 3. Ask why
 
-Type `why p12.light`. The answer names the rule and what it asked: the brightness of the star, and how far away the planet is. Then type `why star.mass`. Here it ends, with the odds of the dice.
+Select p12 and choose **light** in Values, or type `why p12.light`. The answer names the rule and what it asked: the brightness of the star, and how far away the planet is. Then type `why star.mass`. Here it ends, with the odds of the dice.
 
 *Why:* each value knows where it comes from, so you can follow it down to the dice.
 

@@ -166,7 +166,8 @@ OrbitsPane::OrbitsPane(Link& link, const Look& look) : link(link), look(look) {
     moving.callOnTimeout(this, [this] { step(); });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
-        if (key == "seed") fresh = true;
+        if (key == "seed") fresh = true, requestedLevel.reset(), moving.stop();
+        if (key == "at" || key == "seed") highlight({});
         if (o.contains("now") || key == "at" || key == "bodies" || key == "seed" || key == "neighborhood") soon.start();
         if (key == "passing" || key == "settings") update();
     });
@@ -175,7 +176,25 @@ OrbitsPane::OrbitsPane(Link& link, const Look& look) : link(link), look(look) {
 void OrbitsPane::front(bool is) {
     seen = is;
     if (is) soon.start();
-    else moving.stop();
+    else if (moving.isActive()) moving.stop(), now = to;
+}
+
+std::optional<OrbitsPane::Camera> OrbitsPane::camera() const {
+    if (fresh || requestedLevel || at.isEmpty()) return {};
+    return Camera{moving.isActive() ? to : now, at, stand, cloud, shows, fitted, lastLevel};
+}
+
+void OrbitsPane::restore(const Camera& saved) {
+    moving.stop();
+    requestedLevel.reset();
+    now = saved.state;
+    at = saved.at;
+    stand = saved.stand;
+    cloud = saved.cloud;
+    shows = saved.shows;
+    fitted = saved.fitted;
+    lastLevel = saved.level;
+    update();
 }
 
 void OrbitsPane::read() {
@@ -564,7 +583,8 @@ void OrbitsPane::focusScope(int level) {
     }
     requestedLevel.reset();
     moving.stop();
-    held.clear(), under.clear();
+    // A deferred fit can run after System has already selected a body.
+    under.clear();
     now.away = {};
     if (level == scope::local) {
         stand = beltAt(at) ? beltAt(at)->parent : at;
@@ -677,15 +697,13 @@ void OrbitsPane::controls(QPainter& g) {
         spots.push_back({id, word, {}, {}, 0, box.adjusted(-6, -5, 6, 7)});
         return box.right();
     };
-    QStringList path;
-    if (beltAt(at)) path << at;
-    for (QString id = beltAt(at) ? beltAt(at)->parent : at; index.contains(id) && path.size() < 8; id = bodies[index[id]].parent) path.prepend(id);
     double x = 24;
-    for (const auto& id : path) {
-        if (x > 24) g.setPen(faint), g.drawText(QPointF(x, 7 + std::round(17 * big)), ">"), x += std::round(16 * big);
-        x = write(x, 7 + std::round(17 * big), id, id, {}, id == at) + std::round(10 * big);
+    // The window owns the path. This line identifies the camera anchor
+    // after a free zoom has moved it away from the browser's focus.
+    if (!stand.isEmpty() && stand != at) {
+        g.setPen(thin);
+        g.drawText(QPointF(x, 7 + std::round(17 * big)), "Centred on " + stand);
     }
-    x = 24;
     const auto& goal = moving.isActive() ? to : now;
     for (const auto& side : sides) {
         const bool on = std::abs(std::remainder(goal.view.yaw - side.yaw, 2 * pi)) < 1e-6 && std::abs(goal.view.pitch - side.pitch) < 1e-6;
@@ -942,7 +960,7 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
         const auto spot = std::find_if(spots.begin(), spots.end(), [&](const Spot& s) { return s.id == b.id && s.box.isNull(); });
         const bool stays = b.id == held;
         if (spot == spots.end() || (b.id != under && !stays) || (!stays && !held.isEmpty())) continue;
-        const auto drawn = card::draw(g, look, accent, b.data, spot->middle, 9, QRectF(8, strip() + 2, width() - 16, height() - strip() - 30), stays ? std::vector<card::Way>{{"near", "at " + b.id, {}}} : std::vector<card::Way>());
+        const auto drawn = card::draw(g, look, accent, b.data, spot->middle, 9, QRectF(8, strip() + 2, width() - 16, height() - strip() - 30), stays ? std::vector<card::Way>{{"Open", "at " + b.id, {}}} : std::vector<card::Way>());
         if (!stays) continue;
         spots.push_back({{}, {}, {}, {}, 0, drawn.box});
         for (const auto& way : drawn.ways) spots.push_back({{}, way.name, way.line, {}, 0, way.box});
@@ -980,7 +998,7 @@ void OrbitsPane::keyPressEvent(QKeyEvent* e) {
         return;
     }
     if (e->key() != Qt::Key_Escape || held.isEmpty()) return e->ignore();
-    held.clear(), under.clear(), update(); // also where the pointer still is, until it moves
+    pick({}); // also where the pointer still is, until it moves
 }
 
 void OrbitsPane::mousePressEvent(QMouseEvent* e) {
@@ -1007,6 +1025,14 @@ void OrbitsPane::mouseMoveEvent(QMouseEvent* e) {
     now.away = now.away + (now.view.target - stood);
     update();
 }
+void OrbitsPane::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton || e->modifiers() || link.now["asks"] == "body") return;
+    const auto* spot = hit(e->position());
+    if (!spot || !spot->box.isNull() || spot->id != held || held.isEmpty()) return;
+    if (held == at) visit(at);
+    else send("at " + held);
+}
+
 void OrbitsPane::mouseReleaseEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton || !std::exchange(pressed, {})) return;
     setCursor(Qt::ArrowCursor);
@@ -1019,15 +1045,15 @@ void OrbitsPane::mouseReleaseEvent(QMouseEvent* e) {
         }
         return;
     }
-    if (e->modifiers() & Qt::ShiftModifier) return held.clear(), stepOut(QString(inView(spot)));
+    if (e->modifiers() & Qt::ShiftModifier) return pick({}), stepOut(QString(inView(spot)));
     if (e->modifiers() & Qt::ControlModifier) {
         if (!spot || !spot->box.isNull()) return;
         // With what circles it, and then itself.
         const auto id = spot->id;
         const bool near = fitted && stand == id && shows != All;
-        return held.clear(), visit(id, near || !steps.contains(id) ? Alone : Main);
+        return pick({}), visit(id, near || !steps.contains(id) ? Alone : Main);
     }
-    if (!spot) return held.clear(), update();
+    if (!spot) return pick({});
     const auto one = *spot; // sending may draw anew
     if (one.box.isNull()) {
         if (link.now["asks"].toString() == "body") {
@@ -1035,12 +1061,15 @@ void OrbitsPane::mouseReleaseEvent(QMouseEvent* e) {
             if (link.typing) link.typing(); // the next answer may be a word to type
             return;
         }
-        held = under = one.id;
-        return update();
+        return pick(one.id);
     }
     // The line says nothing if it is there already, but the view may be somewhere else.
-    if (one.line == "at " + at || (one.word.isEmpty() && one.id == at)) held.clear(), visit(at);
-    else if (!one.line.isEmpty()) held.clear(), update(), send(one.line);
+    if (one.line == "at " + at || (one.word.isEmpty() && one.id == at)) pick({}), visit(at);
+    else if (!one.line.isEmpty()) {
+        if (one.line.startsWith("at ")) highlight({});
+        else pick({});
+        send(one.line);
+    }
     else if (!one.word.isEmpty()) act(one.word);
     else if (!one.id.isEmpty()) send("at " + one.id);
 }

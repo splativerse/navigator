@@ -68,8 +68,7 @@ class GraphTrail : public QToolBar {
   public:
     void pin(bool enabled) {
         pinned = enabled;
-        if (enabled) display(link.now.value("graph").toObject());
-        else hide();
+        if (enabled) hide();
     }
     explicit GraphTrail(Link& session) : link(session) {
         setMovable(false);

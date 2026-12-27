@@ -1,0 +1,76 @@
+# Navigator interaction design
+
+A visitor should be able to find a planet, compare its position with nearby bodies, inspect its surface and return to the same angle without moving the observer in Ray.
+
+## Map of the window
+
+```text
+┌ System   Spatial   Light ────────────────────────────┬ Values ──────────────┐
+│ ‹ Back  Forward ›    Explore    Local / star / p12    │ Focus   p12          │
+│ 10^n m       1 m     …   p12   …  System   …        │ mass    …    earth   │
+│                          ■                          │ radius  …    earth   │
+│                                                     │                      │
+│    Rotatable globe        Projected surface         │                      │
+│           ◉           ←     selected point           │                      │
+│                                                     │                      │
+│     Regional key and source of the surface          │                      │
+├─────────────────────────────────────────────────────┴──────────────────────┤
+│ Session output                                                             │
+│ p12 >                                                                      │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+This example shows an open body in the generated system with the optional atlas profile. The conceptual map identifies the responsibilities of the regions. A floating dock can change their arrangement.
+
+| Element | Question it answers | Why it earns space |
+| --- | --- | --- |
+| System, Spatial, Light | What am I trying to learn? | System describes composition. Spatial shows relative position and scale. Light explores the spectrum. Preserve the subject across views where data exists. |
+| Back and Forward | What did I just visit? | A jump across several levels or to another branch cannot be reversed with a parent link. Only completed visits change history. |
+| Explore | What else can I examine? | Offer the session’s system files and the example atlas together. Loading a system replaces the local data. Browsing the atlas preserves it. |
+| Breadcrumb | What contains the focus? | Identifiers let a visitor choose an ancestor even when parent and child are the same size. The last name is a label. |
+| Scale | How big is this, and what else is within reach? | Place measured children and visited descendants along a common metre axis. A square marks focus and a hollow circle marks selection. Hover reveals the width. An unavailable scope cannot invent an object. |
+| Diagram or spatial canvas | Which object interests me? | Click to select. Open or double-click to enter. Rotation changes the camera and leaves the selection intact. A prompt asking for a body accepts one click as its answer. |
+| Globe and surface map | Where is this point relative to the whole body? | The globe preserves local shape. The projection exposes the far side. A point on the map turns the globe. The context menu scopes travel to the point and separates saved places on the body. |
+| Values | Which properties explain what I see? | The heading names the selection or focus. The values stay visible across camera motion. In the generated system a row can explain its derivation. |
+| Session | What actually happened? | Commands and failures remain inspectable after leaving a view. The terminal can drive the same session while this window is closed. |
+
+## Let the visitor follow a question
+
+**Could there be liquid water here?** Choose Planet types from Explore. Select the ocean thumbnail, then water under Explain. Read why the climate calculation permits liquid water. Open the planet, compare sea coverage with the projected surface and select a patch. The globe turns to put the patch in context. When travel is supported, the point offers travel directly. Neither the property names nor a command sequence have to be known before starting.
+
+The session runs the same `why` query for both clients. Values shows the answer beside the selection and the log retains the expandable result. An advanced user can run or repeat the command directly. Changing selection clears the previous answer.
+
+## Decide what to remove
+
+A control needs a distinct action. A graphic needs a comparison, measurement or relationship the user can inspect. Remove a second parent button when the breadcrumb already exposes the parent. Keep keyboard equivalents for motor access. The size of a person was useful when choosing a base unit. Once the scale reads in metres a portrait contributes no new measurement.
+
+## Gaps the map exposes
+
+- The scale uses a system reference at 10^12 m. A body diameter and an atlas viewing width mean different things. Label the source of each measurement and avoid implying that an evenly spaced orbit diagram is a true projection.
+- The example atlas starts at its own origin. It cannot identify the current Ray camera or place a live observer in the generated star system.
+- A selected map point has coordinates. The regional map may use a different surface from Ray. Travel must distinguish the same coordinates from the same terrain.
+- A visitor can select a distant destination while the renderer still shows the departure. A travel control needs a visible destination, motion state and cancellation. A loading indicator cannot establish arrival.
+- A body without a renderable scene can still be compared. Its missing travel option should explain the missing capability where the user tries to travel.
+
+## Ownership
+
+```mermaid
+flowchart LR
+    Provider[Bodies or scene provider] --> Graph[Graph query]
+    Graph --> Session[Session]
+    Session --> Focus[Navigator focus and selection]
+    Focus --> Diagram[System]
+    Focus --> Space[Spatial camera]
+    Focus --> Inspector[Values]
+    Focus -->|Explicit travel| Session
+    Session -->|Resolved destination| Ray[Ray observer]
+    Ray -->|Frame and camera state| HUD[Optional HUD]
+```
+
+A window keeps up to 64 visits. A visit includes the local focus, selection, strip position, graph snapshot and available cameras. Replacing the system or its body data clears history. Continuous zoom and selection do not add visits. The observer and the browsing focus can legitimately differ.
+
+## Try to break the model
+
+Select p12 at star, then switch to Spatial. Turn the view and open p12. Switch to System, inspect its map and go Back. Spatial should retain the old angle and selection. In the example atlas, open cluster, jump to world and go Back. The result should be cluster even though its parent is arc.
+
+The interaction draws on [desktop mouse conventions](https://learn.microsoft.com/en-us/windows/win32/uxguide/inter-mouse), [linked views in ArcGIS](https://pro.arcgis.com/en/pro-app/3.4/help/mapping/navigation/introduction-to-linked-views.htm), [Blender's Frame Selected](https://docs.blender.org/manual/en/latest/troubleshooting/3d_view.html), [navigation history](https://learn.microsoft.com/windows/apps/develop/ui/navigation/navigation-history-and-backwards-navigation) and [breadcrumbs](https://learn.microsoft.com/windows/apps/develop/ui/controls/breadcrumbbar).

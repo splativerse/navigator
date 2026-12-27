@@ -14,9 +14,18 @@ class ReferencePane : public QWidget {
         QString id;
     };
     std::vector<Target> targets;
-    double yaw = .32, tilt = .98, zoom = 1.;
+  public:
+    struct Camera {
+        double yaw = .32, tilt = .98, zoom = 1.;
+        QPointF pan;
+        int scroll = 0;
+    };
+    Camera camera() const { return view; }
+    void restore(const Camera& saved) { view = saved; update(); }
+  private:
+    Camera view;
+    QPointF centre;
     QPointF last;
-    int scroll = 0;
     double listStart = 0;
     bool turning = false, canScroll = false;
     QString hit(QPointF at) const;
