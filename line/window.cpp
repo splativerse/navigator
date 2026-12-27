@@ -6,6 +6,7 @@
 #include "light.h"
 #include "loading.h"
 #include "orbits.h"
+#include "scale.h"
 #include "panes.h"
 #include <QAction>
 #include <QApplication>
@@ -89,6 +90,7 @@ int main(int argc, char** argv) {
     const QString beside = QFileInfo(options.value("draw")).path() + "/spectrum.py";
     auto* light = new LightPane(link, look, options.isSet("light") ? options.value("light") : beside);
     auto* space = new OrbitsPane(link, look);
+    auto* ruler = new ScalePane(link, look);
     auto* line = new LinePane(link, look, options.value("draw"));
     auto* values = new ValuesPane(link, look);
     std::vector<QDockWidget*> panes;
@@ -103,6 +105,7 @@ int main(int argc, char** argv) {
     auto* top = pane("Figure", drawing, Qt::TopDockWidgetArea);
     auto* second = pane("Light", light, Qt::TopDockWidgetArea);
     auto* third = pane("Orbits", space, Qt::TopDockWidgetArea);
+    auto* scale = pane("Scale", ruler, Qt::TopDockWidgetArea);
     auto* lower = new QWidget;
     auto* order = new QVBoxLayout(lower);
     order->setContentsMargins(0, 0, 0, 0), order->setSpacing(0);
@@ -122,6 +125,7 @@ int main(int argc, char** argv) {
     active.add(top, [drawing](bool is) { drawing->active(is); });
     active.add(second, [light](bool is) { light->active(is); });
     active.add(third, [space](bool is) { space->active(is); });
+    active.add(scale, [](bool) {});
     active.add(side, [values](bool is) { values->active(is); });
     if (link.tell) active.told = [&](const QString& name) { link.tell("{\"active\":\"" + name + "\"}"); };
     link.typing = [&] { active.to(below); };
@@ -133,6 +137,8 @@ int main(int argc, char** argv) {
     window.setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
     window.tabifyDockWidget(top, second), window.tabifyDockWidget(second, third);
     top->setWindowTitle("system"), second->setWindowTitle("light"), third->setWindowTitle("orbits");
+    window.tabifyDockWidget(third, scale);
+    scale->setWindowTitle("scale");
     top->raise();
     QObject::connect(second, &QDockWidget::visibilityChanged, light, [light](bool is) { light->front(is); });
     QObject::connect(third, &QDockWidget::visibilityChanged, space, [space](bool is) { space->front(is); });
@@ -164,6 +170,18 @@ int main(int argc, char** argv) {
     if (const auto open = remembered["panes"].toString().split(' ', Qt::SkipEmptyParts); !open.isEmpty())
         for (auto* dock : panes)
             if (dock->isHidden() == open.contains(dock->objectName())) dock->setVisible(dock->isHidden());
+    // An older saved layout has no scale dock. Keep its pane choices and
+    // offer a shortcut that puts the new ruler beside the orbit view.
+    auto* rulerKey = new QAction("Powers of ten", &window);
+    rulerKey->setShortcut(QKeySequence("Ctrl+Shift+S"));
+    window.addAction(rulerKey);
+    QObject::connect(rulerKey, &QAction::triggered, &window, [&] {
+        if (scale->isHidden() && !scale->isFloating() && !third->isHidden() && !third->isFloating())
+            window.tabifyDockWidget(third, scale);
+        scale->show();
+        scale->raise();
+        active.to(scale);
+    });
     // As narrow as its values allow, until somebody drags the border.
     QObject::connect(side->toggleViewAction(), &QAction::triggered, &window, [&](bool on) {
         if (on && !side->isFloating()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
@@ -262,11 +280,12 @@ int main(int argc, char** argv) {
     for (auto* dock : {top, second}) QObject::connect(dock, &QDockWidget::visibilityChanged, &window, [&window, fit](bool is) { if (is) QTimer::singleShot(0, &window, fit); });
     // The values take the width they need, and the figure has the rest.
     if (!known && !side->isHidden()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
-    drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {
+    drawing->more = light->more = space->more = ruler->more = line->more = [&](QMenu& menu) {
         auto* arrange = menu.addMenu("Panes");
         for (auto* dock : panes)
             if (dock != below) arrange->addAction(dock->toggleViewAction());
         arrange->addSeparator();
+        arrange->addAction(rulerKey);
         arrange->addAction(over);
         auto* move = arrange->addAction("Move them about", [&](bool on) { show(on); });
         move->setCheckable(true), move->setChecked(bars);

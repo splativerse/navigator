@@ -60,7 +60,7 @@ jobs:
       - name: Check that no test is missing
         run: |
           ctest --test-dir navigator/build -N > tests.txt
-          for name in ray-words past active entry orbits places belts globe light figure-pane line settings amount mapping spectrum figure; do
+          for name in ray-words past active entry scale orbits places belts globe light figure-pane line settings amount mapping spectrum figure; do
             grep -q ": $name\$" tests.txt || { echo "::error::CMake left out the test $name"; exit 1; }
           done
       - run: ctest --test-dir navigator/build --output-on-failure --no-tests=error
