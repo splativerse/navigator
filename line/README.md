@@ -17,6 +17,14 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
+## Powers of ten
+
+Open the **scale** tab or press **Ctrl+Shift+S** in Navigator. The shortcut also opens the pane in a saved layout that predates it. Turn the wheel, press the arrow keys or click a tick to move by powers of ten. Press **0** for one metre, **Home** for a millimetre and **End** for 10^27 metres. In a wide pane, click a named scope to jump there. These controls leave the selection and Ray camera alone.
+
+The width is the side of the square. Each cell spans a tenth of that width. At one metre the view shows the top half of a two-metre explorer. Step out once to see the full figure beside a one-metre square. Scope names suggest orders of magnitude. They impose no sizes on graph entities.
+
+The ruler reads the selected body's diameter and orbital semi-major axis from the current system when available. At body scales the caption names the object drawn, which may be a better fit than the selection. Planet orbit circles show semi-major axes, without orbital phase or eccentricity. Contours, stellar fields, galaxy sketches and the periodic space diagram are illustrative. They do not assert a generated population.
+
 ## Words
 
 | Word | What it does |
