@@ -578,7 +578,7 @@ void OrbitsPane::focusScope(int level) {
         now.view.scale = std::max(1, width()) * most * card::kilometers * 1000 / std::pow(10., level);
         fitted = false;
     }
-    lastLevel = level;
+    lastLevel = scope::level(std::pow(10., level));
     update();
 }
 
@@ -907,7 +907,7 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
     const QString made = !known ? "Some orbits lack positions or orientations" :
         QString("Generated positions and orientations") + (stars ? "  /  sampled neighbours" : "");
     g.setPen(thin), g.drawText(QPointF(24, height() - 16), made);
-    const auto measure = now.mix > .99 ? "cell " + card::rounded(real) + (planet ? " km" : " au") : QString();
+    const auto measure = now.mix > .99 ? scope::distance(metresAcross()) + " across  /  cell " + card::rounded(real) + (planet ? " km" : " au") : QString();
     const double from_ = width() - 20 - 90. * big - letter.horizontalAdvance(measure);
     const QPointF cell_(from_, height() - 16 - (from_ < 44 + letter.horizontalAdvance(made) ? std::round(17 * big) : 0));
     g.drawText(cell_, measure);

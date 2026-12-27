@@ -92,7 +92,7 @@ class FigurePane : public QWidget {
     void wheelEvent(QWheelEvent*) override;
     void keyPressEvent(QKeyEvent*) override; // Esc closes the card
     void take(const QString& error);
-    void ask(const QPoint& at, const QString& id);
+    void ask(const QPoint& at, const QString& id, const QString& spot = {});
     void resizeEvent(QResizeEvent*) override { soon.start(); }
 };
 

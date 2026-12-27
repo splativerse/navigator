@@ -1,66 +1,61 @@
 #pragma once
 #include "graph_trail.h"
 #include "scope.h"
-#include <QMenu>
-#include <QToolBar>
-#include <QToolButton>
+#include <QHash>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
-// The same scope controls appear on the diagram and spatial views.
-// The shortcut for the independent ruler also works in old dock layouts.
+// Names select objects. Marks on the same rail select measured widths.
+class ScopeAxis : public QWidget {
+    struct Mark {
+        int power;
+        QString name, object;
+        QRectF label, tick;
+    };
+    Link& link;
+    const Look& look;
+    std::vector<Mark> marks;
+    QStringList branch;
+    QString current;
+    QJsonArray route, spans;
+    bool browsing = false;
+    int power = scope::local, hovered = -1, wheel = 0;
+    bool measured = false;
+    void follow(bool reset);
+    void arrange();
+    bool active(const Mark& mark) const;
+    int hit(QPointF at) const;
+    void resizeEvent(QResizeEvent*) override { arrange(); }
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void leaveEvent(QEvent*) override;
+    void wheelEvent(QWheelEvent*) override;
+
+  public:
+    ScopeAxis(Link& source, const Look& look);
+    std::function<void(int)> select, reference;
+    std::function<void(int)> reveal;
+    void mark(int exponent, bool comparison);
+    std::function<void(const QString&)> browse;
+    std::function<void()> local;
+    void frame(const QJsonObject& snapshot);
+    void refresh();
+};
+
 class ScopeStrip : public QWidget {
     const Look& look;
-    QToolBar* bar;
     GraphTrail* trail;
-    QToolButton* menu;
-    std::vector<QAction*> stops;
+    QScrollArea* rail;
+
   public:
-    std::function<void(int)> select;
-    ScopeStrip(Link& link, QWidget* view, const Look& style, QAction* ruler) : look(style), bar(new QToolBar), trail(new GraphTrail(link)), menu(new QToolButton) {
-        auto* layout = new QVBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(0);
-        layout->addWidget(bar);
-        layout->addWidget(trail);
-        layout->addWidget(view, 1);
-        setFocusProxy(view);
-        bar->setMovable(false);
-        menu->setText("Scale");
-        menu->setPopupMode(QToolButton::InstantPopup);
-        auto* choices = new QMenu(menu);
-        menu->setMenu(choices);
-        bar->addWidget(menu);
-        choices->addAction(ruler);
-        choices->addSeparator();
-        for (const auto& stop : scope::levels) {
-            const auto choose = [this, power = stop.power] { if (select) select(power); };
-            auto* item = bar->addAction(stop.name, this, choose);
-            item->setCheckable(true);
-            const QString description = stop.power == scope::local ? "Return to the current system" :
-                QString("%1  /  %2 across").arg(stop.name, scope::distance(std::pow(10., stop.power)));
-            item->setToolTip(description);
-            choices->addAction(description, this, choose);
-            stops.push_back(item);
-        }
-        mark(scope::local);
+    ScopeAxis* axis;
+    void frame(const QJsonObject& result) {
+        trail->pin(!result.isEmpty());
+        axis->frame(result);
         refresh();
     }
-    void mark(int level) {
-        for (size_t i = 0; i < stops.size(); ++i) stops[i]->setChecked(scope::levels[i].power == level);
-    }
-    void refresh() {
-        const int gap = std::max(2, int(letters::unit(look.small, look.scale) * 6));
-        const auto style = QString("QToolBar {background:%1; border:0; border-bottom:1px solid %2; padding: 2px %4px; spacing:%4px;}"
-                           "QToolButton {color:%3; background:%1; border:0; padding:%4px; border-bottom:1px solid %1;}"
-                           "QToolButton:hover {color:%5; background:%2;} QToolButton:checked {color:%5; border-bottom-color:%6;}")
-                           .arg(look.page, look.faint, look.thin, QString::number(gap), look.ink, look.accent);
-        bar->setStyleSheet(style);
-        trail->setStyleSheet(style + QString("QMenu::item:disabled {color:%1;}").arg(look.ink));
-        trail->setFont(letters::font(look.small, look.scale));
-        for (auto* button : bar->findChildren<QToolButton*>() + trail->findChildren<QToolButton*>()) {
-            button->setFont(letters::font(look.small, look.scale));
-            button->setCursor(Qt::PointingHandCursor);
-        }
-        menu->setStyleSheet(QString("QToolButton {padding-right:%1px; color:%2}").arg(gap + 14).arg(look.ink));
-    }
+    ScopeStrip(Link& link, QWidget* view, const Look& style);
+    void resizeEvent(QResizeEvent*) override { refresh(); }
+    void refresh();
 };

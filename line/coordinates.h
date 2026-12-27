@@ -12,7 +12,7 @@ struct Coordinates {
 
     QString text() const {
         const auto one = [](double v, char plus, char minus) {
-            auto digits = QString::number(std::abs(v), 'f', 4);
+            auto digits = QString::number(std::abs(v), 'f', 7);
             while (digits.endsWith('0')) digits.chop(1);
             if (digits.endsWith('.')) digits.chop(1);
             return digits + " " + (v < 0 && digits != "0" ? minus : plus);

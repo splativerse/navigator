@@ -28,11 +28,16 @@ static QString said(const QJsonObject& of, const char* name, const std::function
 
 std::vector<Way> waysOf(const Link& link, const QString& id, const QString& spot) {
     std::vector<Way> ways{{"near", "at " + id, {}}};
-    for (const auto& p : link.now["worlds"].toObject()[id].toArray())
-        if (const auto name = p.toString(); name != "home") {
-            const auto to = spot.isEmpty() || (name != "coast" && name != "orbit") ? name : name == "orbit" ? spot + " orbit" : spot;
-            ways.push_back({name == "coast" ? "surface" : name, "go " + id + " " + to, {}});
-        }
+    const auto places = link.now["worlds"].toObject()[id].toArray();
+    const bool here = !spot.isEmpty() && (places.contains("coast") || places.contains("surface"));
+    for (const auto& p : places) {
+        const auto name = p.toString();
+        if (name == "home") continue;
+        const bool ground = name == "coast" || name == "surface";
+        const auto label = ground ? (here ? "Travel here" : "surface") : here && name == "orbit" ? "Orbit here" : name;
+        const auto to = here && ground ? spot : here && name == "orbit" ? spot + " orbit" : name;
+        ways.push_back({label, "go " + id + " " + to, {}});
+    }
     if (link.now["paints"].toBool()) ways.push_back({"picture", "picture " + id, {}});
     return ways;
 }

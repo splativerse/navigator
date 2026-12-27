@@ -8,7 +8,10 @@
 #include "orbits.h"
 #include "scale.h"
 #include "scope_strip.h"
+#include "reference.h"
+#include <QLabel>
 #include <QStackedWidget>
+#include <QWheelEvent>
 #include "panes.h"
 #include <QAction>
 #include <QApplication>
@@ -92,7 +95,6 @@ int main(int argc, char** argv) {
     const QString beside = QFileInfo(options.value("draw")).path() + "/spectrum.py";
     auto* light = new LightPane(link, look, options.isSet("light") ? options.value("light") : beside);
     auto* space = new OrbitsPane(link, look);
-    auto* ruler = new ScalePane(link, look);
     auto* line = new LinePane(link, look, options.value("draw"));
     auto* values = new ValuesPane(link, look);
     std::vector<QDockWidget*> panes;
@@ -104,21 +106,25 @@ int main(int argc, char** argv) {
         panes.push_back(dock);
         return dock;
     };
-    auto* rulerKey = new QAction("Powers of ten", &window);
-    rulerKey->setShortcut(QKeySequence("Ctrl+Shift+S"));
-    rulerKey->setShortcutContext(Qt::ApplicationShortcut);
-    window.addAction(rulerKey);
     auto* summary = new QStackedWidget;
     auto* overview = new ScalePane(link, look);
     summary->addWidget(drawing);
     summary->addWidget(overview);
     summary->setFocusProxy(drawing);
-    auto* systemView = new ScopeStrip(link, summary, look, rulerKey);
-    auto* spatialView = new ScopeStrip(link, space, look, rulerKey);
+    auto* projection = new QStackedWidget;
+    auto* comparison = new ScalePane(link, look, true);
+    projection->addWidget(space);
+    projection->addWidget(comparison);
+    projection->setFocusProxy(space);
+    auto* diagram = new ReferencePane(look, false);
+    auto* map = new ReferencePane(look, true);
+    summary->addWidget(diagram);
+    projection->addWidget(map);
+    auto* systemView = new ScopeStrip(link, summary, look);
+    auto* spatialView = new ScopeStrip(link, projection, look);
     auto* top = pane("Figure", systemView, Qt::TopDockWidgetArea);
-    auto* second = pane("Light", light, Qt::TopDockWidgetArea);
-    auto* third = pane("Orbits", spatialView, Qt::TopDockWidgetArea);
-    auto* scale = pane("Scale", ruler, Qt::TopDockWidgetArea);
+    auto* spatial = pane("Orbits", spatialView, Qt::TopDockWidgetArea);
+    auto* lighting = pane("Light", light, Qt::TopDockWidgetArea);
     auto* lower = new QWidget;
     auto* order = new QVBoxLayout(lower);
     order->setContentsMargins(0, 0, 0, 0), order->setSpacing(0);
@@ -127,18 +133,26 @@ int main(int argc, char** argv) {
     order->addWidget(loading), order->addWidget(line, 1);
     lower->setFocusProxy(line);
     auto* below = pane("Line", lower, Qt::BottomDockWidgetArea);
-    auto* side = pane("Values", values, Qt::TopDockWidgetArea);
+    auto* details = new QStackedWidget;
+    auto* facts = new QLabel;
+    facts->setMargin(12);
+    facts->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    facts->setTextFormat(Qt::PlainText);
+    facts->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    details->addWidget(values);
+    details->addWidget(facts);
+    details->setFocusProxy(values);
+    auto* side = pane("Values", details, Qt::TopDockWidgetArea);
     below->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
     window.splitDockWidget(top, side, Qt::Horizontal);
     side->hide();
-    // System and light lie behind each other, with their names above them.
+    // System, Spatial and Light lie behind each other, with their names above them.
     // The line gets the keys until somebody clicks into another pane.
     Active active(window, look);
     active.add(below, [line](bool is) { line->active(is); });
     active.add(top, [drawing](bool is) { drawing->active(is); });
-    active.add(second, [light](bool is) { light->active(is); });
-    active.add(third, [space](bool is) { space->active(is); });
-    active.add(scale, [](bool) {});
+    active.add(spatial, [space](bool is) { space->active(is); });
+    active.add(lighting, [light](bool is) { light->active(is); });
     active.add(side, [values](bool is) { values->active(is); });
     if (link.tell) active.told = [&](const QString& name) { link.tell("{\"active\":\"" + name + "\"}"); };
     link.typing = [&] { active.to(below); };
@@ -148,13 +162,11 @@ int main(int argc, char** argv) {
     window.addAction(over);
     QObject::connect(over, &QAction::triggered, &active, [&] { active.over(); });
     window.setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
-    window.tabifyDockWidget(top, second), window.tabifyDockWidget(second, third);
-    top->setWindowTitle("system"), second->setWindowTitle("light"), third->setWindowTitle("spatial");
-    window.tabifyDockWidget(third, scale);
-    scale->setWindowTitle("scale");
+    window.tabifyDockWidget(top, spatial), window.tabifyDockWidget(spatial, lighting);
+    top->setWindowTitle("system"), spatial->setWindowTitle("spatial"), lighting->setWindowTitle("light");
     top->raise();
-    QObject::connect(second, &QDockWidget::visibilityChanged, light, [light](bool is) { light->front(is); });
-    QObject::connect(third, &QDockWidget::visibilityChanged, space, [space](bool is) { space->front(is); });
+    QObject::connect(lighting, &QDockWidget::visibilityChanged, light, [light](bool is) { light->front(is); });
+    QObject::connect(spatial, &QDockWidget::visibilityChanged, space, [space](bool is) { space->front(is); });
     QObject::connect(side, &QDockWidget::visibilityChanged, drawing, [drawing](bool is) { if (std::exchange(drawing->valued, is) != is) drawing->draw(); });
     const auto names = [&] {
         for (auto* bar : window.findChildren<QTabBar*>()) bar->setFont(letters::font(look.small, look.scale)), bar->setExpanding(false), bar->setFocusPolicy(Qt::NoFocus);
@@ -180,43 +192,122 @@ int main(int argc, char** argv) {
     // so that somebody can change it by hand.
     const auto bytes = [&](const char* name) { return QByteArray::fromBase64(remembered[name].toString().toLatin1()); };
     const bool known = window.restoreGeometry(bytes("window")) && window.restoreState(bytes("arrangement"));
-    if (const auto open = remembered["panes"].toString().split(' ', Qt::SkipEmptyParts); !open.isEmpty())
+    auto open = remembered["panes"].toString().split(' ', Qt::SkipEmptyParts);
+    if (open.removeAll("Scale") && !open.contains("Figure")) open << "Figure";
+    if (!open.isEmpty())
         for (auto* dock : panes)
             if (dock->isHidden() == open.contains(dock->objectName())) dock->setVisible(dock->isHidden());
-    // An older saved layout has no scale dock. Keep its pane choices and
-    // offer a shortcut that puts the new ruler beside the orbit view.
-    QObject::connect(rulerKey, &QAction::triggered, &window, [&] {
-        if (scale->isHidden() && !scale->isFloating() && !third->isHidden() && !third->isFloating())
-            window.tabifyDockWidget(third, scale);
-        scale->show();
-        scale->raise();
-        active.to(scale);
+    // Qt restores the previous tab order as part of the dock arrangement.
+    // Reorder the old default group only, leaving separate windows alone.
+    if (known) QTimer::singleShot(0, &window, [&window] {
+        for (auto* tabs : window.findChildren<QTabBar*>())
+            for (int i = 1; i + 1 < tabs->count(); ++i)
+                if (tabs->tabText(i - 1) == "system" && tabs->tabText(i) == "light" && tabs->tabText(i + 1) == "spatial")
+                    tabs->moveTab(i + 1, i);
     });
     // A focus change is local to Navigator. Ray moves only on an explicit command.
-    const auto display = [&](int level) {
-        systemView->mark(level);
-        spatialView->mark(level);
-        QWidget* target = level == scope::local ? static_cast<QWidget*>(drawing) : overview;
-        if (summary->currentWidget() != target) {
-            summary->setFocusProxy(target);
-            summary->setCurrentWidget(target);
-            if (target == drawing) drawing->draw();
+    const auto present = [](QStackedWidget* stack, QWidget* target) {
+        if (stack->currentWidget() == target) return;
+        const bool focused = stack->isAncestorOf(QApplication::focusWidget());
+        stack->setFocusProxy(target);
+        stack->setCurrentWidget(target);
+        if (focused) target->setFocus();
+    };
+    bool acceptFrame = true;
+    const auto display = [&](int level, bool measured = false) {
+        if (summary->currentWidget() == diagram) {
+            acceptFrame = false;
+            for (auto* strip : {systemView, spatialView}) strip->frame({});
+            present(details, values);
         }
-        if (target == overview && overview->metres() != std::pow(10., level)) overview->showScope(level);
+        systemView->axis->mark(level, measured);
+        spatialView->axis->mark(level, measured);
+        if (level == scope::local && !measured) {
+            const bool changed = summary->currentWidget() != drawing;
+            present(summary, drawing);
+            if (changed) drawing->draw();
+        } else {
+            overview->showScope(level);
+            present(summary, overview);
+        }
+        if (level == scope::reality || (measured && level < scope::local)) {
+            comparison->showScope(level);
+            present(projection, comparison);
+        } else present(projection, space);
     };
     const auto focus = [&](int level) {
         display(level);
         space->focusScope(level);
     };
-    systemView->select = spatialView->select = focus;
-    overview->selectedPower = [&](int n) {
-        if (n < scope::local) {
-            ruler->choose(n);
-            rulerKey->trigger();
-        } else focus(scope::level(std::pow(10., n)));
+    systemView->axis->select = spatialView->axis->select = focus;
+    systemView->axis->reference = spatialView->axis->reference =
+        overview->selectedPower = comparison->selectedPower = [&](int n) {
+            display(n, true);
+            space->focusScope(n >= 16 ? n : scope::local);
+        };
+    overview->back = comparison->back = [&] { focus(scope::local); };
+    space->scopeChanged = [&](int level) { if (summary->currentWidget() != diagram) display(level); };
+    const auto browse = [&](const QString& id) {
+        static const QRegularExpression token("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\\z");
+        if (token.match(id).hasMatch() && !link.now.value("graph").toObject()["pending"].toBool())
+            link.send("graph browse " + id, "system");
     };
-    overview->back = [&] { focus(scope::local); };
-    space->scopeChanged = display;
+    for (auto* strip : {systemView, spatialView}) {
+        strip->axis->browse = browse;
+        strip->axis->local = overview->back;
+    }
+    QJsonObject snapshot;
+    const auto highlight = [&](const QString& id) {
+        diagram->highlight(id);
+        map->highlight(id);
+        auto item = snapshot["focus"].toObject();
+        for (const auto key : {"children", "siblings"})
+            for (const auto& row : snapshot[key].toArray())
+                if (row.toObject()["id"] == id) item = row.toObject();
+        const auto path = snapshot["path"].toArray();
+        if (path.size() > 1 && path.at(path.size()-2).toObject()["id"] == id) {
+            item = path.at(path.size()-2).toObject();
+            item["span"] = snapshot["spans"].toArray().at(path.size()-2);
+        }
+        QStringList rows{item["id"].toString(), item["kind"].toString(), ""};
+        if (item["span"].toDouble() > 0) rows << "View width" << scope::distance(item["span"].toDouble()) << "";
+        for (const auto key : {"morphology", "component", "phase", "ageGyr", "orbits", "asset"})
+            if (item.contains(key)) rows << key << item[key].toVariant().toString() << "";
+        if (item.contains("offset")) {
+            rows << "Parent offset (m)";
+            int i = 0;
+            for (const auto& coord : item["offset"].toArray())
+                rows << QString("xyz").mid(i++,1) + "   " + QString::number(coord.toDouble(),'g',5);
+        }
+        facts->setText(rows.join('\n'));
+    };
+    for (auto* pane : {diagram, map}) {
+        pane->browse = browse;
+        pane->back = overview->back;
+        pane->select = highlight;
+    }
+    const auto showFrame = [&] {
+        const auto graph = link.now.value("graph").toObject();
+        if (graph["pending"].toBool()) {
+            acceptFrame = true;
+            return;
+        }
+        if (!acceptFrame) return;
+        const auto result = graph["result"].toObject();
+        if (!result["children"].isArray() || result["path"].toArray().isEmpty() || !result["focus"].isObject()) return;
+        snapshot = result;
+        diagram->display(result);
+        map->display(result);
+        highlight({});
+        for (auto* strip : {systemView, spatialView}) strip->frame(result);
+        present(summary, diagram);
+        present(projection, map);
+        present(details, facts);
+    };
+    showFrame();
+    comparison->reality->zoom = [space](QWheelEvent* event) { QApplication::sendEvent(space, event); };
+    overview->reality->previewChanged = [comparison](const QString& value) { comparison->reality->preview(value); };
+    comparison->reality->previewChanged = [overview](const QString& value) { overview->reality->preview(value); };
     // As narrow as its values allow, until somebody drags the border.
     QObject::connect(side->toggleViewAction(), &QAction::triggered, &window, [&](bool on) {
         if (on && !side->isFloating()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
@@ -279,7 +370,7 @@ int main(int argc, char** argv) {
     int tries = 0;
     std::function<void()> once;
     const std::function<void()> fit = [&] {
-        for (auto* dock : {top, second}) {
+        for (auto* dock : {top, lighting}) {
             const QSize size = wants.value(dock);
             if ((dock == top && !drawing->isVisible()) || size.isEmpty() || hand.dragged || dock->isFloating() || dock->visibleRegion().isEmpty()) continue;
             const auto screen = window.screen()->availableSize() * .95;
@@ -311,12 +402,11 @@ int main(int argc, char** argv) {
     };
     once = fit;
     drawing->drawn = [&, fit](const QSize& size) { wants[top] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
-    light->drawn = [&, fit](const QSize& size) { wants[second] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
-    for (auto* dock : {top, second}) QObject::connect(dock, &QDockWidget::visibilityChanged, &window, [&window, fit](bool is) { if (is) QTimer::singleShot(0, &window, fit); });
+    light->drawn = [&, fit](const QSize& size) { wants[lighting] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
+    for (auto* dock : {top, lighting}) QObject::connect(dock, &QDockWidget::visibilityChanged, &window, [&window, fit](bool is) { if (is) QTimer::singleShot(0, &window, fit); });
     // The values take the width they need, and the figure has the rest.
     if (!known && !side->isHidden()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
-    overview->more = drawing->more = light->more = space->more = ruler->more = line->more = [&](QMenu& menu) {
-        menu.addAction(rulerKey);
+    comparison->more = overview->more = drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {
         auto* arrange = menu.addMenu("Panes");
         for (auto* dock : panes)
             if (dock != below) arrange->addAction(dock->toggleViewAction());
@@ -348,7 +438,11 @@ int main(int argc, char** argv) {
         const auto settings = link.now.contains("settings") ? link.now["settings"].toObject() : remembered; // until the line has said more
         const bool other = sizes(settings["size"].toString());
         if (!dress(settings["mode"].toString()) && !other) return;
-        systemView->refresh(), spatialView->refresh(), overview->update(), ruler->update();
+        systemView->refresh(), spatialView->refresh();
+        for (auto* pane : {overview, comparison}) pane->reality->refresh(), pane->update();
+        facts->setFont(letters::font(look.small, look.scale));
+        facts->setStyleSheet(QString("color:%1; background:%2").arg(look.ink,look.page));
+        diagram->update(), map->update();
         names(), line->resized(), values->resized(), loading->resized();
         drawing->draw(), light->draw(), space->update();
         if (!other) return;
@@ -370,7 +464,11 @@ int main(int argc, char** argv) {
     }
     link.listeners.push_back([&](const QJsonObject& o) {
         if (o["changed"].toString() == "settings") again();
-        if (o["changed"] == "at" && summary->currentWidget() == overview) focus(scope::local);
+        if (o["changed"] == "graph" || o.contains("now")) showFrame();
+        if (o["changed"] == "at" || o["changed"] == "seed") {
+            acceptFrame = false;
+            if (summary->currentWidget() != drawing) focus(scope::local);
+        }
     });
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &window, again);
     window.show();

@@ -1,11 +1,12 @@
 #pragma once
-#include "panes.h"
+#include "reality.h"
 #include <optional>
 
 // A local ruler. Neither zoom nor choosing a reference changes the session.
 class ScalePane : public QWidget {
   public:
-    ScalePane(Link &link, const Look &look);
+    ScalePane(Link &link, const Look &look, bool spatial = false);
+    RealityPane* reality;
     std::function<void(QMenu &)> more;
     double metres() const;
     void choose(int exponent);
@@ -19,10 +20,8 @@ class ScalePane : public QWidget {
     const Link &link;
     const Look &look;
     int power = 0, wheel = 0;
-    std::vector<std::pair<QRectF, int>> stops;
     void paintEvent(QPaintEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
-    void mousePressEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
 };

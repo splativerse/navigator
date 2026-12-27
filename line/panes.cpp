@@ -65,7 +65,6 @@ void Link::hear() {
 void Link::menu(QMenu& menu, const QString& id) {
     const auto word = [this](QMenu* in, const QString& label, const QString& text) { in->addAction(label, [this, text] { send(text, text.isEmpty() ? "" : "system"); }); };
     const auto no = [&](const QString& text) { menu.addAction(text)->setEnabled(false); };
-    if (!history.isEmpty()) word(&menu, "Repeat: " + history.last(), "");
     menu.addSection(id);
     const auto places = now["worlds"].toObject()[id].toArray();
     if (places.isEmpty()) no("Go there: Ray cannot show it");
@@ -76,7 +75,6 @@ void Link::menu(QMenu& menu, const QString& id) {
     word(&menu, "Snapshot", "snapshot " + id);
     menu.addAction("State a value", [this, id] { send("state " + id, "system"); if (typing) typing(); });
     word(&menu, "Why a value", "why " + id);
-    no("Standpoint map: not made for a generated body yet");
     menu.addAction("Copy its data", [this, id] {
         for (const auto& b : now["bodies"].toArray())
             if (b.toObject()["id"] == id) QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(b.toObject()).toJson(QJsonDocument::Compact)));
@@ -121,7 +119,7 @@ struct FigurePane::Page : QWidget {
     std::function<card::Drawn(QPainter&, const QString&, const QRectF& at)> draws;
     QString open; // the body with the card
     card::Drawn card;
-    std::function<void(const QString&, QPoint)> asked;
+    std::function<void(const QString&, QPoint, const QString&)> asked;
     // A long line of bodies is a strip that one can pull along.
     QJsonObject strip;
     std::function<void(double columns, bool over)> pulled; // since the pull began
@@ -149,7 +147,7 @@ struct FigurePane::Page : QWidget {
             break;
         }
     }
-    void close() { open.clear(), update(); }
+    void close() { open.clear(), card = {}, update(); }
     // The smallest place that holds the point, a little wider than it is drawn.
     QJsonObject place(QPointF p) const {
         p *= picture.devicePixelRatio(); // the map counts the pixels of the picture
@@ -197,7 +195,11 @@ struct FigurePane::Page : QWidget {
         what == "breadcrumb" || what == "up" ? chosen(id) : kept(id);
     }
     void leaveEvent(QEvent*) override { ball.leave(); }
-    void contextMenuEvent(QContextMenuEvent* e) override { asked(body(e->pos()), e->globalPos()); }
+    void contextMenuEvent(QContextMenuEvent* e) override {
+        if (card.box.contains(e->pos())) return asked(open, e->globalPos(), ball.spot(open));
+        const auto [id, spot] = ball.destination(e->pos());
+        asked(id.isEmpty() ? body(e->pos()) : id, e->globalPos(), spot);
+    }
     bool event(QEvent* e) override {
         if (e->type() != QEvent::ToolTip) return QWidget::event(e);
         const auto* help = static_cast<QHelpEvent*>(e);
@@ -242,7 +244,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     // The wheel moves the strip along, if it is turned sideways or with Shift.
     settle.setSingleShot(true), settle.setInterval(400);
     settle.callOnTimeout(this, [this] { move(from, true); });
-    page->asked = [this](const QString& id, QPoint at) { ask(at, id); };
+    page->asked = [this](const QString& id, QPoint at, const QString& spot) { ask(at, id, spot); };
     soon.setSingleShot(true), soon.setInterval(150);
     soon.callOnTimeout(this, [this] { draw(); });
     connect(&drawing, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
@@ -258,7 +260,11 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
-        if (key == "at" || key == "seed") page->close();
+        if (key == "at" || key == "seed") {
+            page->close();
+            page->ball.clearSelection();
+            for (auto* menu : findChildren<QMenu*>()) menu->close();
+        }
         if (o.contains("now") || key == "at" || key == "bodies" || key == "passing" || key == "seed" || key == "about") written = false;
         if (o.contains("now") || key == "at" || key == "bodies" || key == "plates" || key == "passing" || key == "from" || key == "seed" || key == "about" || key == "settings") QTimer::singleShot(0, this, [this] { draw(); });
     });
@@ -290,8 +296,16 @@ void FigurePane::wheelEvent(QWheelEvent* e) {
     move(from - notches, false);
 }
 
-void FigurePane::ask(const QPoint& at, const QString& id) {
+void FigurePane::ask(const QPoint& at, const QString& id, const QString& spot) {
     QMenu menu(this);
+    if (!spot.isEmpty()) {
+        menu.addSection(id + "   " + spot);
+        for (const auto& way : card::waysOf(link, id, spot))
+            if (way.line.startsWith("go " + id + " " + spot))
+                menu.addAction(way.name, this, [this, command = way.line] { link.send(command, "system"); });
+        menu.addAction("Copy coordinates", [spot] { QApplication::clipboard()->setText(spot); });
+        menu.addSeparator();
+    }
     if (!id.isEmpty()) link.menu(menu, id), menu.addSeparator();
     if (more) more(menu);
     menu.exec(at);

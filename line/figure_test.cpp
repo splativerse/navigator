@@ -1,6 +1,7 @@
 // Clicks into the figure of a system as somebody would, without a display. The
 // figure is the real one. figure_test NAVIGATOR.PY SYSTEM.jsonl [PICTURE]
 #include "panes.h"
+#include "card.h"
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QFile>
@@ -84,6 +85,9 @@ int main(int argc, char** argv) {
         check(false, id + " cannot be hit");
         return QPointF(-1, -1);
     };
+    const auto destination = card::waysOf(link, "p12", "31.1234567 N 14 W");
+    check(destination.size() >= 3 && destination[1].name == "Travel here" && destination[1].line == "go p12 31.1234567 N 14 W"
+          && destination[2].line == destination[1].line + " orbit", "a point keeps its coordinates in both travel actions");
     const auto p12 = find("p12");
     check(names() == "near surface orbit picture", "p12 offers: " + names());
     if (argc > 3) pane.grab().save(argv[3]);

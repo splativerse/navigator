@@ -135,13 +135,17 @@ QRectF Ball::beside(const QString& body, const QRectF& room) const {
 
 QString Ball::spot(const QString& body) const {
     if (body != of || !clicked) return {};
-    const auto tenth = [](double v) { return std::round(v * 10) / 10; }; // as the card writes it
-    return Coordinates{tenth(clicked->y()), tenth(clicked->x())}.text();
+    return Coordinates{clicked->y(), clicked->x()}.text();
+}
+
+std::pair<QString, QString> Ball::destination(QPointF p) const {
+    if (const auto point = place(p)) return {of, Coordinates{point->y(), point->x()}.text()};
+    return {};
 }
 
 std::vector<std::pair<QString, QString>> Ball::rows(const QString& body) const {
     if (body != of || !clicked) return {};
-    std::vector<std::pair<QString, QString>> out{{"here", globe::written(*clicked)}};
+    std::vector<std::pair<QString, QString>> out{{"here", spot(body)}};
     if (const auto* region = globe.surface.at(*clicked)) out.push_back({"region", named(*region)});
     return out;
 }
