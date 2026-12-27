@@ -1,4 +1,5 @@
 #include "ray.h"
+#include "hud_modes.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -69,7 +70,7 @@ void Ray::leave() {
 // it does not know, and when it says so, the scene is there.
 static const QString question = "is-the-scene-there", no = "Rejected scene command: ";
 void Ray::probe() {
-    ready = false, ++unanswered;
+    ready = false, unanswered.append(scene);
     process->write(QJsonDocument(QJsonArray{question}).toJson(QJsonDocument::Compact) + "\n");
     expose();
 }
@@ -105,7 +106,12 @@ QString Ray::lacks(const QString& setting, const QString& value) {
 // Ray prints a lot while it starts. An answer is what follows a command.
 void Ray::hear(const QString& text) {
     if (text.startsWith(no) && text.contains(question)) {
-        if (--unanswered > 0) return; // another scene comes after this one
+        if (unanswered.isEmpty()) return;
+        const auto file = unanswered.takeFirst();
+        // A later request may fail. Remember the last successful scene
+        // even when the prompt has already sent another request.
+        if (!stays) was = file;
+        if (!unanswered.isEmpty()) return void(stays = false);
         ready = true;
         if (!stays) said("Ray shows " + QFileInfo(scene).completeBaseName() + ".");
         if (!next.file.isEmpty()) show(next.file, next.to, next.stay);
@@ -117,10 +123,15 @@ void Ray::hear(const QString& text) {
     static const QRegularExpression address(R"(^(?:Copied|The address is) (\S+@\S+)$)");
     const auto found = address.match(text);
     if (locating && (found.hasMatch() || text.startsWith(no))) return open(found.captured(1));
+    // Rejections precede their own probe. They also precede the reply
+    // about exposure, which has a compatibility fallback of its own.
+    if (!unanswered.isEmpty() && text.startsWith(no) && text.contains(unanswered.first())) {
+        stays = true;
+        return refused(text.mid(no.size()));
+    }
     if (felt(text)) return;
     if (exposed(text)) return printed(text);
     if (text.startsWith(no)) {
-        if (!ready && text.contains(scene)) stays = true;
         if (text.contains("address") || text.contains("planet")) landing.reset(); // the spot itself was refused
         return refused(text.mid(no.size()));
     }
@@ -154,15 +165,22 @@ QJsonObject Ray::loading() const {
 }
 void Ray::begin(const QString& file) {
     if (!since.isValid()) since.start();
-    scene = file, was.clear(), stays = false;
+    // Keep the last accepted file while a replacement is being probed.
+    // A refusal leaves the renderer anchored to that previous scene.
+    if (!running()) was.clear();
+    else if (ready && !stays) was = scene;
+    retry.clear();
+    scene = file;
+    if (unanswered.isEmpty()) stays = false;
     loads(loading());
 }
 void Ray::finish(const QString& how) {
     if (!since.isValid()) return;
     auto end = loading();
     end.remove("for"), end["done"] = how;
-    if (how == "refused" && !was.isEmpty()) scene = was; // it still shows that one
-    was.clear();
+    if (how != "refused") retry.clear();
+    if (how == "refused") scene = was; // it still shows that one
+    was.clear(), stays = false;
     since.invalidate();
     loads(end);
 }
@@ -172,13 +190,15 @@ void Ray::open(const QString& address) {
     const auto [file, to, stay] = std::exchange(next, {});
     locating = false, landing.reset();
     begin(file);
+    if (stay && !was.isEmpty()) retry = file;
     if (running()) write({"scene", scene}), probe();
     else start();
     address.isEmpty() ? arrive(to) : write({"goto", address});
 }
 
 void Ray::start() {
-    asked.invalidate(), locating = false, landing.reset(), trouble.clear(), last.clear(), unanswered = probing = 0;
+    asked.invalidate(), locating = false, landing.reset(), trouble.clear(), last.clear(), unanswered.clear(), probing = 0;
+    stays = false;
     process = child([this](const QString& text) { hear(text); }, [this](const QString& how) {
         if (trouble.isEmpty() && !ready) trouble = last;
         said("Ray " + how + (how.contains("code") && !trouble.isEmpty() ? " It said: " + trouble : QString()));
@@ -204,13 +224,11 @@ QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
-    if (args[0] == "goto" || args[0] == "viewpoint" || args[0] == "scene") landing.reset(); // somebody wants to be elsewhere
+    if (args[0] == "goto" || args[0] == "fly-to" || args[0] == "viewpoint" || args[0] == "scene") landing.reset(); // somebody wants to be elsewhere
     const bool other = args[0] == "scene" && args.size() > 1;
     if (other) { // Ray itself knows its scenes by name, and says so if there is none
         next = {}, locating = false;
-        const auto before = running() ? scene : QString();
         begin(args[1].toString());
-        was = before;
         if (!running()) return start(), QString();
     }
     if (scene.isEmpty()) return "Ray is not here. scene NAME starts it.";
@@ -224,7 +242,7 @@ QString Ray::run(const QString& typed) {
     return {};
 }
 
-// A jump. A flight there would only need another word here.
+// A direct jump, also supported by older renderers.
 QString Ray::go(const Goal& to) {
     if (!next.file.isEmpty()) next.to = to;
     if (!to.spot) return run("viewpoint " + to.name);
@@ -248,6 +266,18 @@ constexpr double eye = 2, overSea = 30, sure = .2; // meters
 static QString addressOf(const Ray::Goal::Spot& at, double height) {
     return at.planet + QString("@%1,%2,%3,%4,%5").arg(at.latitude, 0, 'f', 7).arg(at.longitude, 0, 'f', 7).arg(height, 0, 'f', 2).arg(at.heading, 0, 'f', 2).arg(at.pitch, 0, 'f', 2);
 }
+QString Ray::fly(const Goal::Spot& at) {
+    if (!knows("fly-to")) return "This renderer supports a direct jump only. Omit fly.";
+    if (!running() || !ready || since.isValid() || !next.file.isEmpty() || locating || landing)
+        return "Wait for the current view to finish loading before flying.";
+    // Keep the existing sky and lens. A viewpoint or ground probe would
+    // teleport the camera before the flight had even begun.
+    QStringList words{"fly-to", addressOf(at, at.height.value_or(0))};
+    if (!at.height) words << "surface";
+    write(words);
+    return {};
+}
+
 void Ray::feel(double height) {
     landing->probe = height, landing->surface.reset(), ++probing;
     write({"goto", addressOf(landing->at, height)}), write({ground});
@@ -334,14 +364,14 @@ QStringList Ray::scenesHere() {
     return names;
 }
 
-// What Tab makes of a line for Ray: its words, and what it can choose from after scene and exposure.
+// What Tab makes of a line for Ray: its words, and what it can choose from after scene, hud and exposure.
 std::pair<std::string, std::vector<std::string>> Ray::complete(const std::string& typed) {
     const auto line = QString::fromStdString(typed), before = line.left(line.indexOf(' ') + 1), start = line.mid(before.size());
     const std::pair<std::string, std::vector<std::string>> nothing{typed, {}};
     if (start.contains(' ')) return nothing;
     const auto word = before.trimmed();
     const bool names = word.isEmpty() || word == "help";
-    const auto all = names ? words() : word == "scene" ? scenesHere() : word == "exposure" && help(word).contains("exposure eye") ? QStringList{"eye", "camera", "fixed"} : QStringList();
+    const auto all = names ? words() : word == "scene" ? scenesHere() : word == "hud" && knows(word) ? hudModes() : word == "exposure" && help(word).contains("exposure eye") ? QStringList{"eye", "camera", "fixed"} : QStringList();
     QStringList fit;
     for (const auto& name : all)
         if (name.startsWith(start)) fit << name;

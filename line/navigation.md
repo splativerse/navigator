@@ -74,3 +74,36 @@ A window keeps up to 64 visits. A visit includes the local focus, selection, str
 Select p12 at star, then switch to Spatial. Turn the view and open p12. Switch to System, inspect its map and go Back. Spatial should retain the old angle and selection. In the example atlas, open cluster, jump to world and go Back. The result should be cluster even though its parent is arc.
 
 The interaction draws on [desktop mouse conventions](https://learn.microsoft.com/en-us/windows/win32/uxguide/inter-mouse), [linked views in ArcGIS](https://pro.arcgis.com/en/pro-app/3.4/help/mapping/navigation/introduction-to-linked-views.htm), [Blender's Frame Selected](https://docs.blender.org/manual/en/latest/troubleshooting/3d_view.html), [navigation history](https://learn.microsoft.com/windows/apps/develop/ui/navigation/navigation-history-and-backwards-navigation) and [breadcrumbs](https://learn.microsoft.com/windows/apps/develop/ui/controls/breadcrumbbar).
+
+## From a question to a flight
+
+A click on a projected surface chooses a point. The visitor can inspect its region and turn the globe without moving Ray. When the current Ray supports flight, a point on the loaded planet offers **Fly here** and **Jump here**. A jump can also load a different scene. A flight keeps the current lighting, and Ray resolves ground clearance from its own terrain and water. The map and Ray can have different coastlines.
+
+| Activity | In the windows | At the session prompt |
+|---|---|---|
+| Start at the coast in system 190 | Open p12 and choose its surface | `go p12 coast` |
+| Keep track of the camera | Right-click a pane and choose Ray HUD → Maximum | `ray hud maximum` |
+| Follow the surface to a point | Choose a point and Fly here | `go p12 32 N 89 W fly` |
+| Interrupt the approach | Press Esc in Ray | `ray stop-flight` |
+| Keep a return address | Press F3 in Ray | `ray copy-address` |
+
+The terminal is a first-class client. It can steer the observer while the window examines another subject. The command history lets a visitor inspect a gesture, edit its coordinates and repeat it. For example, append `orbit` before `fly` for a view 5,000 km above the point. The camera controls available to the windows come from the renderer's command list. Older renderers keep their direct jumps.
+
+![The maximum HUD partway to 32 N 89 W, with the destination, current position and Esc beside the moving view.](figures/flight.png)
+
+## Find another world like this one
+
+Choose **Explore → Find worlds in 300 systems**. The session shows a table of the kinds supplied by Bodies. Select **lakes** to see the matches and their water, sea fraction, mass and incident light. Open a row to inspect that body. The local system changes and Ray stays where it was. This also works with moons.
+
+```mermaid
+flowchart LR
+    Explore[Find worlds] --> Counts[Counts by kind]
+    Counts -->|Choose a kind| Matches[Matching systems and bodies]
+    Matches -->|Open system| Body[System diagram and map]
+    Body -->|Select a point| Region[Regional data]
+    Region -->|Travel| Ray
+```
+
+The terminal can run the same search with `find 300 kinds` and `find 300 lakes`, change the sample size or supply its own conditions. The sample starts at system 1. It is reproducible for the same generation revision. In the current build 10 matches appear for lakes, including p4 in system 23. Its map reports that the air is too dense for the climate model. The lake query describes possible surface water and sea fraction. It cannot establish the presence of a lake at a particular point.
+
+Use **Explore → Planet types** for authored comparison cases. This answers a different question. A sample may contain no hot giants, while the comparison system deliberately includes one.

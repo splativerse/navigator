@@ -34,7 +34,10 @@ std::vector<Way> waysOf(const Link& link, const QString& id, const QString& spot
         const auto name = p.toString();
         if (name == "home") continue;
         const bool ground = name == "coast" || name == "surface";
-        const auto label = ground ? (here ? "Travel here" : "surface") : here && name == "orbit" ? "Orbit here" : name;
+        const bool flight = ground && here && link.now["canFly"].toBool() && link.now["shown"] == id &&
+                            link.now["running"].toBool() && !link.now["loading"].toObject().contains("for");
+        if (flight) ways.push_back({"Fly here", "go " + id + " " + spot + " fly", {}});
+        const auto label = ground ? (here ? (flight ? "Jump here" : "Travel here") : "surface") : here && name == "orbit" ? "Orbit here" : name;
         const auto to = here && ground ? spot : here && name == "orbit" ? spot + " orbit" : name;
         ways.push_back({label, "go " + id + " " + to, {}});
     }

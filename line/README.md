@@ -15,7 +15,7 @@ ctest --test-dir build
 
 It needs Qt 6 with Network and Widgets. The navigator also needs what [its figures](../figure/README.md) need. The [first page](../README.md#the-other-programs) says where it looks for the other programs, and which options name them.
 
-The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
+The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
 ## System and Spatial
 
@@ -30,6 +30,8 @@ The shared strip above System and Spatial combines scope names with powers of te
 Galaxy through Reality are reference scales. System shows reference distances while zooming through unpopulated scales. Spatial draws the galaxy centre when available and leaves missing structures empty. Selecting a reference scale leaves graph relationships and travel targets unchanged. Use **Return to** in a distant view to return to the local focus. Browsing leaves Ray alone. Choose a destination on a body card or enter `go p12 coast` to explore in Ray. The saved pane ID remains `Orbits`.
 
 ### Explore different planets
+
+**Explore → Find worlds in 300 systems** opens a table of generated kinds. Choose a kind and open a result to inspect its diagram. The terminal offers the same search as `find 300 kinds` and accepts custom conditions such as `find 300 sea>.9 water=liquid`. [Follow an example from discovery to flight](navigation.md#find-another-world-like-this-one).
 
 Choose **Explore → Planet types** to load the Bodies demonstration system, or start it directly with `./splat kinds`. This replaces the current local system. The CLI also supports `load kinds` and `undo`. Select a thumbnail to inspect the data, then click a value such as water to see its derivation. Double-click the body to open its diagram. The thumbnail is an estimate. Ray support varies by body and the mapped coastlines can differ.
 
@@ -69,7 +71,7 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 | `list [WHAT]` | what is here: what circles the body, or `places`, `systems`, `settings`, `mappings`, `changes`, `scenes`, `history`, `commands`. With a body, what circles that one |
 | `tree [-a] [BODY]` | all that is below a body, indented by what circles what |
 | `grep TEXT` | the bodies with a text in their name, kind or class, or in what they have |
-| `go BODY PLACE` | send Ray to a place on a body with ground, also by latitude and longitude: `go p12 31.5 N 14 W`, and with `orbit` behind it 5,000 km above that place |
+| `go BODY PLACE [fly]` | Jump to a named place or coordinates. Try `go p12 coast`, then `go p12 31.5 N 14 W fly`. Add `orbit` before `fly` for a high view. Press Esc in Ray or use `ray stop-flight` to stop here. |
 | `set [NAME VALUE]` | how the navigator looks and what it tells Ray, kept for the next time |
 | `mapping NAME CHANGE` | change which light becomes which color, or `copy`, `save`, `rename` and `remove` one |
 | `navigator` | open a window. There can be several |

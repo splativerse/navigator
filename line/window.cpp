@@ -1,6 +1,7 @@
 // The application's window. It holds panes, and each is a view of the command
 // line: it sends lines of text and draws what it hears. Qt does the rest.
 #include "active.h"
+#include "hud_modes.h"
 #include "ball.h"
 #include "figure.h"
 #include "light.h"
@@ -308,6 +309,13 @@ int main(int argc, char** argv) {
     // The values take the width they need, and the figure has the rest.
     if (!known && !side->isHidden()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
     comparison->more = overview->more = drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {
+        if (link.now["running"].toBool() && link.now["canHud"].toBool()) {
+            auto* hud = menu.addMenu("Ray HUD");
+            for (const auto& mode : hudModes()) {
+                if (mode == "solid") hud->addSeparator();
+                hud->addAction(mode.left(1).toUpper() + mode.mid(1), [&, mode] { link.send("ray hud " + mode, "window"); });
+            }
+        }
         auto* arrange = menu.addMenu("Panes");
         for (auto* dock : panes)
             if (dock != below) arrange->addAction(dock->toggleViewAction());

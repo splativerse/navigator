@@ -11,6 +11,7 @@ class Screen {
     explicit Screen(bool interactive);
     ~Screen();
     bool typing = false;    // somebody sits at a terminal
+    bool color = false;     // SGR styling stays on interactive streams
     bool pictures = false;  // which can show them. It is asked, since its name says nothing
     Prompt prompt;
     QString where;          // stands before the sign of the prompt

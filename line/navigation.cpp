@@ -257,13 +257,16 @@ void Navigation::controls() {
         bar->addSeparator();
         const auto systems = link.now.value("systems").toArray();
         const bool hasAtlas = link.now.value("graph").toObject()["profile"] == "atlas";
-        if (atlas || hasAtlas || !systems.isEmpty()) {
+        const bool canFind = link.now.value("canFindKinds").toBool();
+        if (atlas || hasAtlas || !systems.isEmpty() || canFind) {
             auto* explore = new QToolButton;
             explore->setText("Explore");
             explore->setPopupMode(QToolButton::InstantPopup);
             auto* menu = new QMenu(explore);
             if (atlas) menu->addAction("Return to local system", menu, [this] { v.diagram->back(); });
             else if (hasAtlas) menu->addAction("Example atlas", menu, [this] { link.send("graph near any 0 0 0", "system"); });
+            if (canFind)
+                menu->addAction("Find worlds in 300 systems", menu, [this] { link.send("find 300 kinds"); });
             if (!systems.isEmpty()) menu->addSection("Load system");
             for (const auto& system : systems) {
                 const auto name = system.toString();
@@ -288,7 +291,8 @@ void Navigation::controls() {
             auto system = QFileInfo(link.now["seed"].toString()).completeBaseName();
             if (system.startsWith("kept-")) system.remove(0, 5);
             if (system == "kinds") system = "Planet types";
-            if (system.isEmpty() || system.front().isDigit()) system = "Local";
+            if (system.isEmpty()) system = "Local";
+            else if (system.front().isDigit()) system = "System " + system;
             const auto label = (i ? QString("›  ") : (atlas ? QString("Atlas") : system) + "  /  ") + id;
             if (last) {
                 auto* focus = new QLabel(label);

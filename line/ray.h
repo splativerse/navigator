@@ -45,11 +45,15 @@ class Ray {
     // Both start it if it does not run, and return a reason or nothing.
     QString run(const QString& typed);
     QString go(const Goal& to);
+    QString fly(const Goal::Spot& destination);
     // A scene file that somebody else wrote, and where in it. With `stay`
     // the camera comes back to where it was, if Ray can say where that is.
     // While Ray loads, only the last of several counts.
     void show(const QString& file, const Goal& to, bool stay);
     bool shows(const QString& file) const { return running() && !file.isEmpty() && (next.file.isEmpty() ? scene : next.file) == file; }
+    // An edit can retry a rejected refresh on the same ground. It cannot
+    // treat that rejected scene as a destination for travel.
+    bool follows(const QString& file) const { return shows(file) || (running() && !file.isEmpty() && retry == file); }
     // Nothing, or what it loads and for how many milliseconds: {"of": "p12", "for": 4000}. At the end
     // {"of": "p12", "done": "shows"}, or "refused", or in what way it ended. Several in a row are one.
     QJsonObject loading() const;
@@ -77,10 +81,11 @@ class Ray {
 
   private:
     std::optional<bool> walking;
+    QString retry;
     QString scene, was;     // was: the one that shows while another one loads by name
     QString trouble, last;  // the last error that it printed, and the last line before its scene came
     bool stays = false;     // it has refused the scene, and shows the one before
-    int unanswered = 0;     // questions whether the scene is there
+    QStringList unanswered; // scene names in probe order
     QElapsedTimer since;    // it loads
     void begin(const QString& file);
     void finish(const QString& how);

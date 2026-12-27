@@ -99,7 +99,13 @@ void Past::arrange() {
         int at = top;
         if (d.contains("text")) at += text(x, at, d["text"].toString(), d.contains("rows") ? thin : ink, small) + u(small);
         if (d.contains("rows")) {
-            const auto heads = d["columns"].toVariant().toStringList();
+            auto heads = d["columns"].toVariant().toStringList();
+            // The prompt keeps the original machine-readable field names.
+            // In the window, tell the visitor what selecting a row will do.
+            if (i.entry["command"].toString().startsWith("find ") && !heads.isEmpty()) {
+                if (heads.first() == "kind") heads.first() = "Choose a kind";
+                else if (heads.first() == "seed") heads.first() = "Open system";
+            }
             const auto rows = d["rows"].toArray(), clicks = d["clicks"].toArray();
             const int first = d["first"].toInt(int(rows.size())), all = int(rows.size()), count = i.rest ? all : first;
             std::vector<int> wide;
