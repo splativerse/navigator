@@ -42,7 +42,11 @@ class Link {
 
     bool open(const QString& path);
     // pane: the name of the one that sends it, since nobody typed it.
-    void send(const QString& text, const QString& pane = {}) { socket.write(((pane.isEmpty() ? pane : "@" + pane + " ") + text).toUtf8() + "\n"); }
+    std::function<void()> finishPan;
+    void send(const QString& text, const QString& pane = {}) {
+        if (finishPan && (text.startsWith("at ") || text.startsWith("cd ") || text == "up")) finishPan();
+        socket.write(((pane.isEmpty() ? pane : "@" + pane + " ") + text).toUtf8() + "\n");
+    }
     void hear();
     // What one can do with a body, each as a word of the line.
     void menu(QMenu& menu, const QString& id);

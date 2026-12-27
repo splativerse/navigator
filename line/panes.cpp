@@ -256,6 +256,9 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
         move(begun + columns, over);
     };
     // The wheel moves the strip along, if it is turned sideways or with Shift.
+    // Flush the departure column ahead of a focus change on this socket.
+    // A delayed reply must never let the timer pan the destination.
+    link.finishPan = [this] { if (settle.isActive()) move(from, true); };
     settle.setSingleShot(true), settle.setInterval(400);
     settle.callOnTimeout(this, [this] { move(from, true); });
     page->asked = [this](const QString& id, QPoint at, const QString& spot) { ask(at, id, spot); };
@@ -285,7 +288,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     });
 }
 
-FigurePane::~FigurePane() { figure::end(drawing); }
+FigurePane::~FigurePane() { link.finishPan = {}; figure::end(drawing); }
 
 double FigurePane::column() const {
     return moving ? from : link.now["from"].toDouble();
