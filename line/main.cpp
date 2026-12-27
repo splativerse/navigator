@@ -452,7 +452,7 @@ int main(int argc, char** argv) {
         if (why.isEmpty()) programs.started(SessionPrograms::Work::Graph);
         return why;
     };
-    graph.done = [&] { programs.completed(SessionPrograms::Work::Graph,line.graph["error"].toString()); done(); };
+    graph.done = [&] { programs.completed(SessionPrograms::Work::Graph,line.graph.value("error").toString()); done(); };
     ray.printed = [&](const QString& text) { hear({{"ray", text}}); };
     ray.said = [&](const QString& text) { line.aside(text), hear({{"said", text}, {"from", "ray"}}), done(); };
     ray.refused = [&](const QString& why) { programs.rendererFailed(why); line.aside(why), hear({{"refused", why}, {"from", "ray"}}); };
