@@ -57,8 +57,8 @@ From the Splativerse application checkout, `./play gallery` selects a node from 
 python3 navigator/line/play.py studio --inspect < splativerse/worlds/showcase.jsonl
 ```
 
-Supply `--sample FILE`, `--ray FILE` or `--resources DIRECTORY` to select the Bodies sampler, local engine or a trusted catalog root.
-The helper asks Bodies to resolve the node, checks the asset ID against `catalog.json` and compares its required forms with `ray --forms`.
+The default resolver is `latentverse/build/scene`. Local playback needs neither Bodies nor a generated system. The helper reads `ray --forms`, registers the engine with the graph, and checks the selected catalog record against the returned capabilities. Use `--schema` in place of the node name to see the combined vocabulary. The form list includes simulation as well as rendering. Ray validates the scene itself.
+Supply `--graph FILE`, `--ray FILE` or `--resources DIRECTORY` to select another resolver, engine or trusted catalog. Use `--world FILE` to read a different world. For example, try `./play studio --graph ../bodies/build/bin/atlas --world ../bodies/atlas/example.jsonl --inspect` from the application checkout to inspect a long placement path.
 It rejects unknown assets, unsupported forms and files outside the selected directory.
 Trust the catalog and its scene files, including their transitive includes. The helper does not sandbox scene text.
 Omit `--inspect` to open a local view, or pass `--screenshot FILE` for a capture.
