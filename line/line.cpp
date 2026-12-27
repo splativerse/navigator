@@ -433,6 +433,9 @@ Line::Line() {
              answer.open = true;
              return said.isEmpty() ? w.size() > 1 ? "There is no answer " + w[1] + "." : "No answer has more to say." : QString();
          }},
+        {"log", "log [level LEVEL | console on [SOURCE] | console off | file NAME [LEVEL] [SOURCE] | file off | off]",
+         "Set console level or append to logs/NAME.log. Levels are trace, debug, info, warn, error, critical. Sources are all, session, graph, program, ray, shaders. log off stops both.", none,
+         [this](const QStringList& w, QString& said) { return diagnostics.configure(w,said); }, SessionLog::complete},
         {"run", "run NAME [--exit]", "Run a command file. Use run list, status or stop. Only --exit closes the session on completion.", none,
          [this](const QStringList& w, QString& said) { return program ? program(w,said) : QString("No program directory."); }},
         {"quit", "quit yes", "Confirm with quit yes to end the session and its windows.", none,

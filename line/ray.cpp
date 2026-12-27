@@ -139,6 +139,7 @@ void Ray::hear(const QString& text) {
         stays = true;
         return refused(text.mid(no.size()));
     }
+    if (text.startsWith("Shaders:") || text.startsWith("Shader for bodies")) return printed(text);
     if (felt(text)) return;
     if (exposed(text)) return printed(text);
     if (text.startsWith(no)) {
@@ -223,6 +224,7 @@ void Ray::start() {
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("QT_FORCE_STDERR_LOGGING", "1");
     env.insert("QT_MESSAGE_PATTERN", "%{message}");
+    env.insert("RAY_LOG_SHADERS","1");
     if (!endpoint.isEmpty()) env.insert("SPLATIVERSE_CONTROL",endpoint);
     if (!profile.isEmpty()) env.insert("SPLATIVERSE_SETTINGS",profile);
     process->setProcessEnvironment(env);

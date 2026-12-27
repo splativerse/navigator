@@ -1289,6 +1289,25 @@ def programs(folder):
         assert all_of(script("run "+name+"\n", "--programs", folder, code=1), "refused")
 
 
+def logs(folder):
+    from unittest.mock import patch
+    with patch.dict(os.environ, SPLATIVERSE_OUTPUT=str(folder)):
+        path = folder / "logs" / "flight.log"
+        events = script("log level debug\nlog file flight info session\nat p12\nlog console off\nat star\nlog off\nat p12\n")
+        live = all_of(events, "diagnostic")
+        assert "[debug] [session] Command at" in live and "[info] [session] Selected p12" in live, live
+        assert not any("Selected star" in line for line in live), live
+        lines = path.read_text().splitlines()
+        assert len(lines) == 2 and lines[0].endswith("Selected p12") and lines[1].endswith("Selected star"), lines
+        events = script("log file flight info session\nlog console on shaders\nat p12\nlog file off\n")
+        assert not all_of(events, "diagnostic")
+        assert path.read_text().splitlines()[:2] == lines and len(path.read_text().splitlines()) == 3
+        (folder / "logs" / "alias.log").symlink_to(path)
+        errors = script("log level error\nlog file ../escape\nlog file alias\nlog level bogus\nlog console on bogus\n", code=1)
+        assert len(all_of(errors, "refused")) == len(all_of(errors, "diagnostic")) == 4
+        assert not (folder / "escape.log").exists()
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder:
         session_output(Path(folder))
@@ -1299,7 +1318,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

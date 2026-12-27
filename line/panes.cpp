@@ -498,6 +498,7 @@ void LinePane::hear(const QJsonObject& o) {
     }
     if (o["changed"] == "settings") past->showing(o["to"].toObject()["lines"].toString());
     if (o.contains("now") || o.contains("prompt") || o["changed"] == "at" || o["changed"] == "bodies") ask();
+    if (o.contains("diagnostic")) note(o["diagnostic"].toString());
     if (o.contains("entry")) past->entry(o["entry"].toObject()), inside = !o["entry"].toObject()["done"].toBool();
     for (const char* key : {"said", "refused"}) // the entry says it, unless no command did
         if (!inside && o.contains(key)) note(o[key].toString());

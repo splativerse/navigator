@@ -58,7 +58,7 @@ Two things are copies from Ray's sources, so that both feel the same: the prompt
 
 ## Building the line, window and figures
 
-CMake 3.16, a compiler for C++20, Qt 6 (Core, Gui, Network, Widgets, and Test for the tests), and Python 3 with Pillow and NumPy. The figures are laid out for the font Libertinus Serif, and the light mode needs `chromium` or `google-chrome`. It has been built on Linux only.
+CMake 3.16, a compiler for C++20, spdlog (libspdlog-dev on Ubuntu), Qt 6 (Core, Gui, Network, Widgets, and Test for the tests), and Python 3 with Pillow and NumPy. The figures are laid out for the font Libertinus Serif, and the light mode needs `chromium` or `google-chrome`. It has been built on Linux only.
 
 `ctest` tests the line, the window and the figures with the real `system`, `looks` and `regions`, and with a script in the place of Ray. So it needs no graphics card, and no display. If `bodies` is not built beside this folder, or where `-DBODIES=FOLDER` says, CMake leaves most of the tests out and says so.
 

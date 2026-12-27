@@ -25,7 +25,7 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory)
     runner.done = [this,&line](QString result,bool failed,bool exitAfter) {
         pending.clear();
         waiting = Work::None;
-        line.tell({{failed ? "refused" : "said",result},{"from","program"}});
+        line.tell({{failed ? "refused" : "said",result},{"from","program"},{"programDone",true}});
         if (exitAfter) {
             runner.failedExit = failed;
             return line.quit();

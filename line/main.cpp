@@ -403,6 +403,12 @@ int main(int argc, char** argv) {
                 log.close();
             }
         }
+        if (const auto text = line.diagnostics.receive(change); !text.isEmpty()) {
+            const auto record = json({{"diagnostic",text}});
+            sockets.publish(record);
+            if (plain) printf("%s",record.constData()), fflush(stdout);
+            else if (!headless) screen.say(text);
+        }
         if (change.contains("refused")) refused = true;
         if (change["changed"] == "at" || change["changed"] == "bodies") screen.where = line.here(); // before all that is printed below
         if (plain || headless) return;

@@ -6,6 +6,7 @@
 #include "ray.h"
 #include "settings.h"
 #include "session_controls.h"
+#include "session_log.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
@@ -21,6 +22,7 @@
 // and starts no program, that is up to whoever owns it.
 class Line {
   public:
+    SessionLog diagnostics;
     struct Ran { int code = 0; QByteArray out, error; };
     std::function<Ran(const QStringList&, const QByteArray&)> generate; // system of splativerse/bodies, with these arguments and this input
     QJsonObject graph;

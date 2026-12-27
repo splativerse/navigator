@@ -254,6 +254,38 @@ Each command is an entry in the history. A long answer is a summary there, such 
 
 A script, or `--json`, gets every answer whole in any case.
 
+## Live diagnostics
+
+Use `log` to see both destinations. Each session starts with both off.
+The terminal, Navigator and Ray palette control the same settings. Use
+`help log` or Tab to discover the options.
+
+| Command | Effect |
+| --- | --- |
+| `log level warn` | Show warnings and higher in the consoles. Keep the current source filter. |
+| `log console on ray` | Show renderer events at the current threshold. Omit the source to show all. |
+| `log console off` | Silence live diagnostics. Keep file logging active. |
+| `log file startup debug shaders` | Append shader diagnostics to `logs/startup.log` under the output directory. |
+| `log file off` | Close the file. |
+| `log off` | Stop both destinations. |
+
+Levels run from `trace` through `debug`, `info`, `warn`, `error` and
+`critical`. `log level off` silences the console. A file inherits the
+console threshold when opened without a level, initially `info`. Later
+console changes leave it alone. One file can be open at a time. Use a name
+of up to 64 letters or digits with internal underscores or hyphens.
+The base directory is `SPLATIVERSE_OUTPUT`, defaulting to `output`.
+
+Choose `session` for selection, commands and state changes, `graph` for
+query status, `program` for automation, `ray` for the renderer, `shaders`
+for compiler messages, or `all`. Older renderer messages without a recognized
+severity prefix generally appear at debug. File output uses spdlog in append
+mode with local timestamps. Logs can include paths and refusal details.
+
+The optional live feed adds `{"diagnostic":"..."}` events to sockets and
+`--json`. The separate `--log FILE` switch continues to record the original
+event stream. Neither switch changes the answers to commands.
+
 ## Run a session without a terminal
 
 Use `ray_line 190 --headless --socket "$XDG_RUNTIME_DIR/splat-control" --watch-socket "$XDG_RUNTIME_DIR/splat-watch"` with a built Bodies checkout. Use fresh absolute paths in a private directory. The command socket is required. A service ignores standard input and keeps running when its last client leaves. It skips startup windows and automatic drawing of missing thumbnails. An attached controller can still launch windows. Use `quit yes` on the command socket or send SIGTERM to stop it. A failed client command leaves the service running. Add `--json` for events on standard output.
