@@ -14,6 +14,8 @@ class Active : public QObject {
     // show: tells the pane whether it is the active one. The first pane is the line.
     void add(QDockWidget* dock, std::function<void(bool)> show);
     void to(const QDockWidget* dock);
+    QJsonObject shortcuts;
+    std::function<void(const QString&,const QString&)> invoke;
     void over(); // from the line to the pane that was active before it, and back
     const QDockWidget* now() const { return at < panes.size() ? panes[at].dock : nullptr; }
     std::function<void(const QString& name)> told; // for tests

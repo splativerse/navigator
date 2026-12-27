@@ -56,6 +56,7 @@ void Link::hear() {
                 if (e.toObject()["by"].toString().isEmpty()) history << written(e.toObject());
         }
         if (const auto key = o["changed"].toString(); !key.isEmpty()) now[key] = o["to"];
+        if (o["changed"] == "selection") now["spot"] = o["spot"].toString();
         if (o.contains("prompt")) now["prompt"] = o["prompt"], now["asks"] = o["asks"], now["options"] = o["options"];
         // What the arrow up brings back is what somebody typed.
         if (const auto e = o["entry"].toObject(); !e.isEmpty() && !e["done"].toBool() && e["by"].toString().isEmpty()) history << written(e);
@@ -286,6 +287,10 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
             page->ball.illumination(now["settings"].toObject()["night"] == "on" ? sources : QJsonArray{});
             page->update();
         }
+        if (key == "selection" && (o["origin"] == "navigator" || o["sync"].toBool() || o["to"].toString().isEmpty())) {
+            page->ball.restoreSpot(o["to"].toString(),o["spot"].toString());
+            page->update();
+        }
         if (key == "shown" || key == "loading" || key == "running") page->update();
         if (key == "at" || key == "seed") {
             if (key == "seed") endPan();
@@ -394,6 +399,8 @@ void FigurePane::take(const QString& error) {
     page->gray = rested(page->picture, what["accents"].toArray(), look);
     page->resize(page->picture.deviceIndependentSize().toSize());
     page->ball.put(page->places, page->picture.devicePixelRatio());
+    if (link.now["settings"].toObject()["sync"] == "on")
+        page->ball.restoreSpot(link.now["selection"].toString(), link.now["spot"].toString());
     page->update();
     const auto bodies = what["bodies"].toArray();
     if (drawn) drawn(page->size());

@@ -360,30 +360,16 @@ int main(int argc, char** argv) {
         });
     };
     line->grow = [&] { hand.dragged = true, window.resizeDocks({top, below}, {window.height() / 2, window.height() / 2}, Qt::Vertical); }; // and the figure does not take it back
-    QList<QAction*> shortcuts;
-    const auto bindings = [&] {
-        qDeleteAll(shortcuts);
-        shortcuts.clear();
-        const auto keys = link.now["bindings"].toObject();
-        for (auto it = keys.begin(); it != keys.end(); ++it) {
-            auto* shortcut = new QAction(&window);
-            shortcuts << shortcut;
-            shortcut->setShortcut(QKeySequence::fromString(it.key(),QKeySequence::PortableText));
-            shortcut->setAutoRepeat(false);
-            window.addAction(shortcut);
-            QObject::connect(shortcut,&QAction::triggered,&window,[&,key=it.key(),action=it.value().toString()] {
-                if (action == ":expand" || action == ":compact") {
-                    active.to(below);
-                    hand.dragged = true;
-                    const int height = action == ":expand" ? window.height()/2 : low();
-                    window.resizeDocks({top,below},{window.height()-height,height},Qt::Vertical);
-                } else link.send(key,"key");
-            });
-        }
+    active.invoke = [&](const QString& key, const QString& action) {
+        if (action != ":compact" && action != ":expand") return link.send(key,"key");
+        active.to(below);
+        hand.dragged = true;
+        const int height = action == ":expand" ? window.height()/2 : low();
+        window.resizeDocks({top,below},{window.height()-height,height},Qt::Vertical);
     };
-    bindings();
+    active.shortcuts = link.now["bindings"].toObject();
     link.listeners.push_back([&](const QJsonObject& o) {
-        if (o["changed"] == "bindings" || o.contains("now")) bindings();
+        if (o["changed"] == "bindings" || o.contains("now")) active.shortcuts = link.now["bindings"].toObject();
     });
     const auto again = [&] {
         const auto settings = link.now.contains("settings") ? link.now["settings"].toObject() : remembered; // until the line has said more

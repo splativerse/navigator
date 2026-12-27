@@ -540,7 +540,8 @@ QString Line::change(const State& wanted, QString& said) {
     if (!(next == state)) before.push_back({state});
     if (next.at != state.at || next.seed != state.seed) from = 0;
     // The same name is another body in another system. Ray goes on showing the old one.
-    if (next.seed != state.seed && !bodies.empty()) {
+    if ((next.seed != state.seed || next.file != state.file) && !bodies.empty()) {
+        if (next.file != state.file && next.seed == state.seed) first.remove(next.seed);
         controls.clear();
         if (ray && ray->shows(world.file)) news << "Ray still shows " + shown + " of the system before.";
         shown.clear(), world = {};
@@ -1007,6 +1008,7 @@ QString Line::help(const QStringList& about) const {
         for (const auto& w : words) text += w.usage.leftJustified(28) + helpOf(w) + "\n";
         return text + "\nA word that lacks something asks for it. An empty line repeats the last command, or ends one that asks. Tab completes.\nhelp ray lists the commands of Ray, which work here too.";
     }
+    if (about[0] == "keys") return controls.listing();
     if (about[0] == "ray") return Ray::help();
     auto full = about;
     unalias(full);

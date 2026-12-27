@@ -24,6 +24,8 @@ QString SessionControls::bind(const QString& chord, const QString& line) {
     if (key.count() != 1 || name.isEmpty() || key[0].key() == Qt::Key_unknown || key[0].key() == Qt::Key_Escape)
         return "Use one key combination. Esc stays available.";
     if (line.contains('\n') || line.contains('\r')) return "A binding takes one command line.";
+    if (line.trimmed().startsWith(':') && line.trimmed() != ":compact" && line.trimmed() != ":expand")
+        return "Unknown panel action. Use :compact or :expand.";
     if (line.trimmed().isEmpty()) bindings.remove(name);
     else bindings[name] = line.trimmed();
     return {};

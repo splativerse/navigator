@@ -148,7 +148,7 @@ void Navigation::open(const QString& id) {
 
 void Navigation::event(const QJsonObject& change) {
     const auto key = change["changed"].toString();
-    if (key == "selection" && current.atlas.isEmpty() && change["sync"].toBool())
+    if (key == "selection" && current.atlas.isEmpty() && link.now["settings"].toObject()["sync"] == "on")
         select(change["to"].toString());
     if (restoring) {
         const auto entry = change["entry"].toObject();
@@ -215,6 +215,8 @@ void Navigation::show() {
         } else present(v.projection, v.space);
     }
     present(v.details, current.atlas.isEmpty() ? static_cast<QWidget*>(v.values) : v.facts);
+    if (!atlas && link.now["settings"].toObject()["sync"] == "on")
+        current.selection = link.now["selection"].toString();
     select(current.selection);
 }
 

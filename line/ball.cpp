@@ -136,6 +136,12 @@ QRectF Ball::beside(const QString& body, const QRectF& room) const {
     return QRectF(QPointF(std::max(room.left(), at.left()), std::min(below, room.bottom())), room.bottomRight());
 }
 
+void Ball::restoreSpot(const QString& body, const QString& spot) {
+    clicked.reset();
+    if (body == of && !spot.isEmpty())
+        if (const auto point = Coordinates::read(spot)) clicked = QPointF(point->longitude,point->latitude);
+}
+
 QString Ball::spot(const QString& body) const {
     if (body != of || !clicked) return {};
     return Coordinates{clicked->y(), clicked->x()}.text();

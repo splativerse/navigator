@@ -405,6 +405,23 @@ def alive(pid):
         return False
 
 
+def replaced_source(folder):
+    source = folder / "current.jsonl"
+    source.write_bytes(KEPT.read_bytes())
+    with Whole(folder):
+        client = Visitor(folder / "s", "picker")
+        client.send("load " + str(source))
+        client.send("@selection p4 32 S 150 W")
+        until(lambda: any(e.get("spot") == "32 S 150 W" for e in client.heard()), "missing point")
+        source.write_bytes(OTHER.read_bytes())
+        client.send("load " + str(source))
+        client.send("cat $selection.mass")
+        until(lambda: any("Select a body" in e.get("refused","") for e in client.heard()), "file replacement retained the old pick")
+        late = Visitor(folder / "s","late")
+        now = until(late.heard,"no snapshot")[0]["now"]
+        assert not now["selection"] and not now["spot"]
+
+
 def observing(folder):
     with Whole(folder, "--watch-socket", folder / "watch") as whole:
         until((folder / "watch").exists, "no observation socket")
@@ -1227,7 +1244,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (by_socket, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")
