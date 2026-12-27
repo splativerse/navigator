@@ -3,6 +3,8 @@
 #include <QDockWidget>
 #include <QMainWindow>
 #include <QPainter>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QTabBar>
 #include <algorithm>
 
@@ -90,6 +92,22 @@ void Active::tabs() {
 bool Active::eventFilter(QObject* o, QEvent* e) {
     if (!o->isWidgetType()) return false;
     auto* w = static_cast<QWidget*>(o);
+    if ((e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress) &&
+        invoke && !QApplication::activePopupWidget() && !QApplication::activeModalWidget()) {
+        const auto* key = static_cast<QKeyEvent*>(e);
+        auto name = QKeySequence(key->keyCombination()).toString(QKeySequence::PortableText);
+        if ((key->key() == Qt::Key_QuoteLeft || key->key() == Qt::Key_AsciiTilde) && key->modifiers() == Qt::ShiftModifier)
+            name = "~";
+        const auto action = shortcuts.value(name).toString();
+        const bool typing = qobject_cast<QLineEdit*>(w) && !key->text().isEmpty() &&
+                            !(key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+        if (!action.isEmpty() && (!typing || action == ":compact" || action == ":expand")) {
+            // Suppress a competing native shortcut only for a bound chord.
+            e->accept();
+            if (e->type() == QEvent::KeyPress && !key->isAutoRepeat()) invoke(name,action);
+            return true;
+        }
+    }
     if (e->type() == QEvent::MouseButtonPress) {
         if (const auto k = of(w); k < panes.size()) go(k);
         // The tab changes first, then its pane is the active one.

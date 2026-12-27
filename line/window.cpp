@@ -309,8 +309,25 @@ int main(int argc, char** argv) {
     // The values take the width they need, and the figure has the rest.
     if (!known && !side->isHidden()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
     comparison->more = overview->more = drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {
+        const auto toggle = [&](QString setting, QString label) {
+            auto* a = menu.addAction(label);
+            a->setCheckable(true);
+            a->setChecked(link.now["settings"].toObject()[setting] == "on");
+            QObject::connect(a,&QAction::triggered,&window,[&,setting](bool on) {
+                link.send("set " + setting + (on ? " on" : " off"),"window");
+            });
+        };
+        toggle("sync","Sync selection with Ray");
+        if (!link.now["illumination"].toObject()[link.now["at"].toString()].toArray().isEmpty())
+            toggle("night","Hatch night on map");
         if (link.now["running"].toBool() && link.now["canHud"].toBool()) {
             auto* hud = menu.addMenu("Ray HUD");
+            if (link.now["canStandpoint"].toBool()) {
+                auto* layer = hud->addMenu("Standpoint");
+                layer->addAction("Show", [&] { link.send("ray overlay standpoint on","window"); });
+                layer->addAction("Hide", [&] { link.send("ray overlay standpoint off","window"); });
+                hud->addSeparator();
+            }
             for (const auto& mode : hudModes()) {
                 if (mode == "solid") hud->addSeparator();
                 hud->addAction(mode.left(1).toUpper() + mode.mid(1), [&, mode] { link.send("ray hud " + mode, "window"); });
@@ -343,8 +360,19 @@ int main(int argc, char** argv) {
         });
     };
     line->grow = [&] { hand.dragged = true, window.resizeDocks({top, below}, {window.height() / 2, window.height() / 2}, Qt::Vertical); }; // and the figure does not take it back
+    active.invoke = [&](const QString& key, const QString& action) {
+        if (action != ":compact" && action != ":expand") return link.send(key,"key");
+        active.to(below);
+        hand.dragged = true;
+        const int height = action == ":expand" ? window.height()/2 : low();
+        window.resizeDocks({top,below},{window.height()-height,height},Qt::Vertical);
+    };
+    active.shortcuts = link.now.value("bindings").toObject();
+    link.listeners.push_back([&](const QJsonObject& o) {
+        if (o["changed"] == "bindings" || o.contains("now")) active.shortcuts = link.now.value("bindings").toObject();
+    });
     const auto again = [&] {
-        const auto settings = link.now.contains("settings") ? link.now["settings"].toObject() : remembered; // until the line has said more
+        const auto settings = link.now.value("settings").toObject(remembered); // until the line has said more
         const bool other = sizes(settings["size"].toString());
         if (!dress(settings["mode"].toString()) && !other) return;
         systemView->refresh(), spatialView->refresh();

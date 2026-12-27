@@ -78,7 +78,10 @@ std::optional<QPointF> Ball::place(QPointF p) const {
 
 QString Ball::words(QPointF p) const {
     const auto* region = globe.surface.at(p);
-    return globe::written(p) + (region ? "  " + named(*region) : QString());
+    auto text = globe::written(p) + (region ? "  " + named(*region) : QString());
+    for (const auto& star : globe.stars)
+        text += "  " + star.id + (star.below(p) ? " below horizon" : " above horizon");
+    return text;
 }
 
 bool Ball::press(QPointF p) {
@@ -131,6 +134,12 @@ QRectF Ball::beside(const QString& body, const QRectF& room) const {
     if (body != of || at.isNull()) return room;
     const double below = at.bottom() + 34 * letters::unit(look.small, look.scale); // under its name
     return QRectF(QPointF(std::max(room.left(), at.left()), std::min(below, room.bottom())), room.bottomRight());
+}
+
+void Ball::restoreSpot(const QString& body, const QString& spot) {
+    clicked.reset();
+    if (body == of && !spot.isEmpty())
+        if (const auto point = Coordinates::read(spot)) clicked = QPointF(point->longitude,point->latitude);
 }
 
 QString Ball::spot(const QString& body) const {

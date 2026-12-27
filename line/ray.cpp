@@ -104,7 +104,16 @@ QString Ray::lacks(const QString& setting, const QString& value) {
 }
 
 // Ray prints a lot while it starts. An answer is what follows a command.
+void Ray::highlight(const QString& id) {
+    if (ready && running() && knows("highlight")) tell(id.isEmpty() ? QJsonArray{"highlight"} : QJsonArray{"highlight",id});
+}
+
 void Ray::hear(const QString& text) {
+    if (text.startsWith("Ray pick ")) {
+        const auto event = QJsonDocument::fromJson(text.mid(9).toUtf8()).array();
+        if (ready && picked && event.size() == 1 && event.at(0).isString()) picked(event.at(0).toString());
+        return;
+    }
     if (text.startsWith(no) && text.contains(question)) {
         if (unanswered.isEmpty()) return;
         const auto file = unanswered.takeFirst();
@@ -213,6 +222,8 @@ void Ray::start() {
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("QT_FORCE_STDERR_LOGGING", "1");
     env.insert("QT_MESSAGE_PATTERN", "%{message}");
+    if (!endpoint.isEmpty()) env.insert("SPLATIVERSE_CONTROL",endpoint);
+    if (!profile.isEmpty()) env.insert("SPLATIVERSE_SETTINGS",profile);
     process->setProcessEnvironment(env);
     process->start(program, QStringList{"--control-stdin"} << (*walking ? QStringList{"--walk"} : QStringList()) << scene);
     probe();

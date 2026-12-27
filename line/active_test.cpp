@@ -2,6 +2,7 @@
 // pane gets them.
 #include "active.h"
 #include <QApplication>
+#include <QAction>
 #include <QDockWidget>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -48,6 +49,23 @@ int main(int argc, char** argv) {
     active.to(below);
     if (!QTest::qWaitForWindowActive(&window)) return printf("the window never becomes active\n"), 1;
     QTest::qWait(20);
+    {
+        QAction native(&window);
+        native.setShortcut(Qt::Key_F6);
+        window.addAction(&native);
+        QStringList requests;
+        QObject::connect(&native,&QAction::triggered,[&] { requests << "native"; });
+        active.shortcuts = {{"`",":compact"},{"~",":expand"},{"F6","keys"}};
+        active.invoke = [&](const QString&, const QString& action) { requests << action; };
+        QTest::keyClick(entry,Qt::Key_QuoteLeft);
+        QTest::keyClick(entry,Qt::Key_QuoteLeft,Qt::ShiftModifier);
+        QTest::keyClick(entry,Qt::Key_F6);
+        active.shortcuts.remove("F6");
+        QTest::keyClick(entry,Qt::Key_F6);
+        check(entry->text().isEmpty() && requests == QStringList{":compact",":expand","keys","native"},
+              "panel shortcuts work in the focused entry and unbind restores F6");
+        active.invoke = {};
+    }
     const auto type = [&](const char* text) { QTest::keyClicks(QApplication::focusWidget(), text); };
     const auto rules = [&] { // how many panes have a rule at their top, and the color of the first
         int count = 0;

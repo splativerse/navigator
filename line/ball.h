@@ -19,12 +19,14 @@ class Ball {
     void put(const QJsonArray& places, double fine); // where, in pixels of the picture, fine for one of Qt's
     void ask(const QString& body, const QString& file); // of which body, and the bodies as JSON lines
     void paint(QPainter& g, bool resting);
+    void illumination(const QJsonArray& sources) { globe.illumination(sources); }
     // Each says whether it was meant for the ball.
     bool press(QPointF p);
     bool move(QPointF p);    // also without a button
     bool release(QPointF p); // true if the hand has turned it
     bool holds() const { return held.has_value(); }
     void leave();
+    void restoreSpot(const QString& body, const QString& spot);
     void clearSelection() { clicked.reset(); held.reset(); }
     QRectF beside(const QString& body, const QRectF& room) const; // where its card has room without covering ball or map
     std::pair<QString, QString> destination(QPointF p) const;

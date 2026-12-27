@@ -107,3 +107,82 @@ flowchart LR
 The terminal can run the same search with `find 300 kinds` and `find 300 lakes`, change the sample size or supply its own conditions. The sample starts at system 1. It is reproducible for the same generation revision. In the current build 10 matches appear for lakes, including p4 in system 23. Its map reports that the air is too dense for the climate model. The lake query describes possible surface water and sea fraction. It cannot establish the presence of a lake at a particular point.
 
 Use **Explore → Planet types** for authored comparison cases. This answers a different question. A sample may contain no hot giants, while the comparison system deliberately includes one.
+
+## Inspect a surface in both windows
+
+![The unrolled p12 surface and the star's night side](../media/standpoint-night.png)
+
+In system 190 open p12 in System. Open the strip beside the globe if
+the map is folded. In the context menu choose **Hatch night on map**.
+Each star adds its own one-pixel stripes wherever it lies below the
+horizon. Hover over a place to learn which stars are above it. The hour
+comes from the displayed scene when available. Otherwise it comes from
+the provider's preview. This is a snapshot with no advancing clock.
+
+Click a point on the map to turn the globe and keep the coordinates.
+Travel from the point's context menu when ready. On mapped ground,
+**Ray HUD → Standpoint → Show** projects the same region outlines and
+night hatching in Ray. Hide it there to compare with the terrain.
+Outlines follow a reference sphere. Local relief can differ.
+
+### Selection and travel
+
+**Sync selection with Ray** links highlights in both directions. It starts
+off. Picking still sets the command target when sync is off. An observer
+can inspect a neighbor without losing a camera position. Ray can pick
+named bodies and visible markers. A surface point comes from the map.
+
+```mermaid
+flowchart LR
+    M[System map] -->|body and optional point| S[Session selection]
+    P[Spatial] -->|body| S
+    R[Ray picker] -->|visible body| S
+    S -->|sync enabled| H[Window highlights]
+    S -->|inspect| V[Property values]
+    S -->|explicit travel| G[Resolve a view or point]
+    G --> C[Ray camera]
+```
+
+In the terminal or either command panel, try these in order.
+
+| Action | Command |
+| --- | --- |
+| Inspect the selected body | `cat $selection` |
+| Inspect one value | `cat $selection.mass` |
+| Read the latitude of a map pick | `cat $selection.latitude` |
+| Move to the selected point or the body's orbit or first view | `ray goto $selection` |
+| Read the live camera and lens | `whereami` |
+| Show the projected map | `ray overlay standpoint on` |
+| Hide it | `ray overlay standpoint off` |
+
+### One shortcut table
+
+The terminal, Navigator and Ray use the same session dispatcher. Press
+the grave accent key for a compact prompt or Shift and grave for the
+larger one on a US keyboard. Tab completes and the arrows recall input.
+Run `keys` to list session assignments. With Ray open, `ray keys` also
+lists its native controls. A session assignment takes precedence in the
+viewer. Clearing it restores any native action on that key.
+
+Use `bind F8 cat $selection.kind` to try a shortcut until the session
+ends. Pick another body, press F8 again, then use `unbind F8`. The
+session resolves the current selection each time. A binding is one
+session command, with no shell evaluation. Esc stays available.
+
+For persistent defaults edit `config.json` in the settings directory,
+normally `~/.config/splativerse`. A custom directory can be supplied
+through `SPLATIVERSE_SETTINGS`. For example, this profile uses F8 for
+inspection and starts with the pointer free.
+
+```json
+{
+  "bindings": {"F8": "cat $selection.kind"},
+  "ray": {"pointer": {"start": "picker", "button": "left", "holdMs": 2000}}
+}
+```
+
+Use a single portable Qt key sequence per entry. The actions
+`:compact` and `:expand` control panel size. A JSON null removes a
+session default. The session publishes changes over its local control
+socket. A window sends a chord and the session runs its current command.
+The observation socket stays read-only.

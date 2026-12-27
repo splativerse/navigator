@@ -37,7 +37,10 @@ QString properties(const QJsonObject& snapshot, const QString& id, bool focused)
 } // namespace
 
 Navigation::Navigation(Link& source, Views views) : link(source), v(views) {
-    const auto pick = [this](const QString& id) { select(id); };
+    const auto pick = [this](const QString& id) {
+        select(id);
+        if (current.atlas.isEmpty()) this->link.send(id,"selection");
+    };
     const auto activate = [this](const QString& id) { open(id); };
     const auto local = [this] {
         Frame next;
@@ -54,6 +57,10 @@ Navigation::Navigation(Link& source, Views views) : link(source), v(views) {
         };
     }
     v.drawing->selected = v.space->selected = pick;
+    v.drawing->surfacePick = [this](const QString& id, const QString& spot) {
+        select(id);
+        if (current.atlas.isEmpty()) this->link.send(id + " " + spot,"selection");
+    };
     v.facts->setTextFormat(Qt::PlainText);
     for (auto* pane : {v.diagram, v.map}) {
         pane->browse = activate;
@@ -141,6 +148,8 @@ void Navigation::open(const QString& id) {
 
 void Navigation::event(const QJsonObject& change) {
     const auto key = change["changed"].toString();
+    if (key == "selection" && current.atlas.isEmpty() && link.now.value("settings").toObject()["sync"] == "on")
+        select(change["to"].toString());
     if (restoring) {
         const auto entry = change["entry"].toObject();
         if (entry["done"].toBool() && entry["by"] == "system" &&
@@ -206,6 +215,8 @@ void Navigation::show() {
         } else present(v.projection, v.space);
     }
     present(v.details, current.atlas.isEmpty() ? static_cast<QWidget*>(v.values) : v.facts);
+    if (!atlas && link.now.value("settings").toObject()["sync"] == "on")
+        current.selection = link.now["selection"].toString();
     select(current.selection);
 }
 

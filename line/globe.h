@@ -49,6 +49,13 @@ struct Colors { QColor page, ink, thin, faint, accent, body; };
 
 class Globe {
   public:
+    struct Light {
+        QString id;
+        double x, y, z;
+        bool below(QPointF p) const;
+    };
+    void illumination(const QJsonArray& sources);
+    std::vector<Light> stars;
     View view;
     Surface surface;
     std::vector<Ring> rings;
@@ -70,6 +77,7 @@ class Globe {
     QColor tint(const Colors& c, const Region* r) const;
     void half(QPainter& g, const Colors& c, QPointF middle, double radius, double line, bool front) const; // of the rings and of the axis
     QImage atlas;    // the map without what moves on it, since it takes a while
+    QByteArray sourcesKey;
     QString made;    // for what
 };
 
