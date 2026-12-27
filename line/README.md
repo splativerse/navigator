@@ -17,9 +17,19 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
+## System and Spatial
+
+**System** summarises the current focus. Use `at p12` for a globe and surface map or `at star` for the system diagram. A named system keeps its title. Numeric launch shortcuts select the generation input and the heading defaults to System.
+
+**Spatial** uses the same selection and positions in a rotatable 3D view. Choose **true scale** and roll the wheel outward to leave the orbits. **Ctrl+wheel** changes the width by a factor of ten per notch. The **even scale** layout spaces the orbits for comparison and ends at the system boundary.
+
+The scope buttons above both panes jump to reference widths. **Nearby stars** puts the current system at the centre. System projects the neighbourhood onto the X–Z plane. Spatial uses all three coordinates. Bodies supplies the stellar positions in parsecs. Navigator keeps up to 256 nearest neighbours and fills the rest of its 2,048 slots with the brightest remaining stars. The catalogue count covers the full generator result. The display sample favours nearby and bright stars and cannot estimate population density.
+
+Galaxy through Reality are reference scales. System labels their illustrations as sketches. Spatial draws the galaxy centre when available and leaves missing structures empty. Selecting a reference scale leaves graph relationships and travel targets unchanged. Press **Esc** in a distant view or click **System** to return to the selection. Browsing leaves Ray alone. Choose a destination on a body card or enter `go p12 coast` to explore in Ray. The saved pane ID remains `Orbits`.
+
 ## Powers of ten
 
-Open the **scale** tab or press **Ctrl+Shift+S** in Navigator. The shortcut also opens the pane in a saved layout that predates it. Turn the wheel, press the arrow keys or click a tick to move by powers of ten. Press **0** for one metre, **Home** for a millimetre and **End** for 10^27 metres. In a wide pane, click a named scope to jump there. These controls leave the selection and Ray camera alone.
+Choose **Scale → Powers of ten** above System or Spatial or press **Ctrl+Shift+S** in Navigator. The shortcut also opens the pane in a saved layout that predates it. Turn the wheel, press the arrow keys or click a tick to move by powers of ten. Press **0** for one metre, **Home** for a millimetre and **End** for 10^27 metres. In a wide pane, click a named scope to jump there. These controls leave the selection and Ray camera alone.
 
 The width is the side of the square. Each cell spans a tenth of that width. At one metre the view shows the top half of a two-metre explorer. Step out once to see the full figure beside a one-metre square. Scope names suggest orders of magnitude. They impose no sizes on graph entities.
 
@@ -144,7 +154,7 @@ The map is a drawer with a handle. It is open for a body that nothing circles, a
 
 [globe.h](globe.h) holds the ball and the map and knows no window, and [ball.h](ball.h) puts them into the figure.
 
-**A click on a body in the figure keeps a card about it**, the same as in the orbits, with the places to go to. A click on the ball or on the map also names the place there, and `surface` and `orbit` then lead to it. The path in the first line and the sign for the way up lead there at once, and while the line asks for a body, a click is the answer. Esc or a click beside the card closes it.
+**A click on a body in the figure keeps a card about it**, the same as in Spatial, with the places to go to. A click on the ball or on the map also names the place there, and `surface` and `orbit` then lead to it. The path in the first line and the sign for the way up lead there at once, and while the line asks for a body, a click is the answer. Esc or a click beside the card closes it.
 
 A figure that does not fit can be pulled along with the mouse, or moved with the wheel turned sideways or with Shift.
 
@@ -158,14 +168,14 @@ It opens with the figure above and the line below, and the border between them c
 
 **One pane is the active one, and it alone gets the keys.** A click into a pane or on its tab makes it so, and F6 changes between the line and the pane that was active before it. The active pane has a rule along its top edge and the accent color. In the others the accent is gray: the underline of the tab, the marks in the figure, the prompt and its cursor. A refused command keeps its color. In the system and light panes the arrows move a figure that does not fit. "State a value" in a menu makes the line the active one, since it asks for something to type. [active.h](active.h) does this for all panes alike.
 
-**system**, **light** and **orbits** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. One can take hold of a mapping there: of a band at its middle, its edges and its corners, of its end above, and of both ends of a range. A label at the hand says the wavelength or the width, and the colors follow at once. The numbers in the table can be typed, and the words at the upper right are those of [the line](#mappings). The line hears one command when the hand lets go. A mark at the name says that it is not saved. Ray hears of the exposure alone and goes on drawing what the eye sees, and the pane says so when another mapping is chosen.
+**system**, **light** and **spatial** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. One can take hold of a mapping there: of a band at its middle, its edges and its corners, of its end above, and of both ends of a range. A label at the hand says the wavelength or the width, and the colors follow at once. The numbers in the table can be typed, and the words at the upper right are those of [the line](#mappings). The line hears one command when the hand lets go. A mark at the name says that it is not saved. Ray hears of the exposure alone and goes on drawing what the eye sees, and the pane says so when another mapping is chosen.
 
-The orbits pane ([orbits.h](orbits.h)) shows the system in space, with the axes of Ray: x to the right, y up, z toward the viewer.
+The Spatial pane ([orbits.h](orbits.h)) shows the system in space, with the axes of Ray: x to the right, y up, z toward the viewer.
 
 | With the mouse | What happens |
 | --- | --- |
 | drag | the view spins |
-| wheel | it zooms toward the pointer, and back until the whole system shows |
+| wheel | it zooms toward the pointer and back out, beyond the system in true scale |
 | Shift and drag | it moves in the plane of the picture |
 | Ctrl and drag | it moves along the plane of reference, x and z |
 | point at a body | a card says what one asks for first, with the signs of the figure: `*` for drawn, `=` for what follows |

@@ -46,13 +46,13 @@ Drawn draw(QPainter& g, const Look& look, const QColor& accent, const QJsonObjec
     row(body["kind"].toString(), said(body, "class"));
     if (body["kind"] == "belt") {
         const auto au = [](double km) { return digits(km / kilometers) + " au"; };
-        row("from", said(body, "inner", au)), row("to", said(body, "outer", au)), row("mass, Earth 1", said(body, "mass"));
+        row("from", said(body, "inner", au)), row("to", said(body, "outer", au)), row("mass (Earth = 1)", said(body, "mass"));
         row("above 1 km", said(body, "bodies", [](double n) { return n < 1e6 ? digits(n) : digits(n / 1e6) + " million"; }));
     } else row("distance", said(body, "orbit", distance));
     row("period", said(body, "period", [](double days) { return days < 2 ? digits(days * 24) + " h" : days < 1000 ? digits(days) + " d" : digits(days / 365.25) + " y"; }));
     row("radius", said(body, "radius", [](double earths) { return digits(std::round(earths * 6371)) + " km"; }));
     if (body["parent"].toString().isEmpty()) row("temperature", said(body, "temperature", [](double k) { return digits(k) + " K"; }));
-    row("light, Earth 1", said(body, "light")), row("air", said(body, "air")), row("water", said(body, "water"));
+    row("flux (Earth = 1)", said(body, "light")), row("atmosphere", said(body, "air")), row("water", said(body, "water"));
     rows.insert(rows.end(), more.begin(), more.end());
 
     const auto name = body["id"].toString();

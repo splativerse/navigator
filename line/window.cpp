@@ -7,6 +7,8 @@
 #include "loading.h"
 #include "orbits.h"
 #include "scale.h"
+#include "scope_strip.h"
+#include <QStackedWidget>
 #include "panes.h"
 #include <QAction>
 #include <QApplication>
@@ -102,9 +104,20 @@ int main(int argc, char** argv) {
         panes.push_back(dock);
         return dock;
     };
-    auto* top = pane("Figure", drawing, Qt::TopDockWidgetArea);
+    auto* rulerKey = new QAction("Powers of ten", &window);
+    rulerKey->setShortcut(QKeySequence("Ctrl+Shift+S"));
+    rulerKey->setShortcutContext(Qt::ApplicationShortcut);
+    window.addAction(rulerKey);
+    auto* summary = new QStackedWidget;
+    auto* overview = new ScalePane(link, look);
+    summary->addWidget(drawing);
+    summary->addWidget(overview);
+    summary->setFocusProxy(drawing);
+    auto* systemView = new ScopeStrip(summary, look, rulerKey);
+    auto* spatialView = new ScopeStrip(space, look, rulerKey);
+    auto* top = pane("Figure", systemView, Qt::TopDockWidgetArea);
     auto* second = pane("Light", light, Qt::TopDockWidgetArea);
-    auto* third = pane("Orbits", space, Qt::TopDockWidgetArea);
+    auto* third = pane("Orbits", spatialView, Qt::TopDockWidgetArea);
     auto* scale = pane("Scale", ruler, Qt::TopDockWidgetArea);
     auto* lower = new QWidget;
     auto* order = new QVBoxLayout(lower);
@@ -136,7 +149,7 @@ int main(int argc, char** argv) {
     QObject::connect(over, &QAction::triggered, &active, [&] { active.over(); });
     window.setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
     window.tabifyDockWidget(top, second), window.tabifyDockWidget(second, third);
-    top->setWindowTitle("system"), second->setWindowTitle("light"), third->setWindowTitle("orbits");
+    top->setWindowTitle("system"), second->setWindowTitle("light"), third->setWindowTitle("spatial");
     window.tabifyDockWidget(third, scale);
     scale->setWindowTitle("scale");
     top->raise();
@@ -172,9 +185,6 @@ int main(int argc, char** argv) {
             if (dock->isHidden() == open.contains(dock->objectName())) dock->setVisible(dock->isHidden());
     // An older saved layout has no scale dock. Keep its pane choices and
     // offer a shortcut that puts the new ruler beside the orbit view.
-    auto* rulerKey = new QAction("Powers of ten", &window);
-    rulerKey->setShortcut(QKeySequence("Ctrl+Shift+S"));
-    window.addAction(rulerKey);
     QObject::connect(rulerKey, &QAction::triggered, &window, [&] {
         if (scale->isHidden() && !scale->isFloating() && !third->isHidden() && !third->isFloating())
             window.tabifyDockWidget(third, scale);
@@ -182,6 +192,31 @@ int main(int argc, char** argv) {
         scale->raise();
         active.to(scale);
     });
+    // A focus change is local to Navigator. Ray moves only on an explicit command.
+    const auto display = [&](int level) {
+        systemView->mark(level);
+        spatialView->mark(level);
+        QWidget* target = level == scope::local ? static_cast<QWidget*>(drawing) : overview;
+        if (summary->currentWidget() != target) {
+            summary->setFocusProxy(target);
+            summary->setCurrentWidget(target);
+            if (target == drawing) drawing->draw();
+        }
+        if (target == overview && overview->metres() != std::pow(10., level)) overview->showScope(level);
+    };
+    const auto focus = [&](int level) {
+        display(level);
+        space->focusScope(level);
+    };
+    systemView->select = spatialView->select = focus;
+    overview->selectedPower = [&](int n) {
+        if (n < scope::local) {
+            ruler->choose(n);
+            rulerKey->trigger();
+        } else focus(scope::level(std::pow(10., n)));
+    };
+    overview->back = [&] { focus(scope::local); };
+    space->scopeChanged = display;
     // As narrow as its values allow, until somebody drags the border.
     QObject::connect(side->toggleViewAction(), &QAction::triggered, &window, [&](bool on) {
         if (on && !side->isFloating()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
@@ -246,7 +281,7 @@ int main(int argc, char** argv) {
     const std::function<void()> fit = [&] {
         for (auto* dock : {top, second}) {
             const QSize size = wants.value(dock);
-            if (size.isEmpty() || hand.dragged || dock->isFloating() || dock->visibleRegion().isEmpty()) continue;
+            if ((dock == top && !drawing->isVisible()) || size.isEmpty() || hand.dragged || dock->isFloating() || dock->visibleRegion().isEmpty()) continue;
             const auto screen = window.screen()->availableSize() * .95;
             const bool fixed = window.isMaximized() || window.isFullScreen();
             // First the width: a figure has a least one, and the bar at its right side.
@@ -261,7 +296,7 @@ int main(int argc, char** argv) {
                 return;
             }
             widened = false;
-            const int needs = size.height() + 1 + (wide ? bar : 0), more = needs - dock->height(), rest = below->isFloating() ? 0 : below->height();
+            const int needs = size.height() + (dock == top ? systemView->height() - summary->height() : 0) + 1 + (wide ? bar : 0), more = needs - dock->height(), rest = below->isFloating() ? 0 : below->height();
             if (more <= 0) continue;
             const int grown = fixed ? 0 : std::clamp(more - std::max(0, rest - low()), 0, std::max(0, screen.height() - window.height()));
             const int line = std::max(low() * 2 / 3, rest + grown - more), both = dock->height() + rest + grown;
@@ -280,12 +315,12 @@ int main(int argc, char** argv) {
     for (auto* dock : {top, second}) QObject::connect(dock, &QDockWidget::visibilityChanged, &window, [&window, fit](bool is) { if (is) QTimer::singleShot(0, &window, fit); });
     // The values take the width they need, and the figure has the rest.
     if (!known && !side->isHidden()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
-    drawing->more = light->more = space->more = ruler->more = line->more = [&](QMenu& menu) {
+    overview->more = drawing->more = light->more = space->more = ruler->more = line->more = [&](QMenu& menu) {
+        menu.addAction(rulerKey);
         auto* arrange = menu.addMenu("Panes");
         for (auto* dock : panes)
             if (dock != below) arrange->addAction(dock->toggleViewAction());
         arrange->addSeparator();
-        arrange->addAction(rulerKey);
         arrange->addAction(over);
         auto* move = arrange->addAction("Move them about", [&](bool on) { show(on); });
         move->setCheckable(true), move->setChecked(bars);
@@ -313,6 +348,7 @@ int main(int argc, char** argv) {
         const auto settings = link.now.contains("settings") ? link.now["settings"].toObject() : remembered; // until the line has said more
         const bool other = sizes(settings["size"].toString());
         if (!dress(settings["mode"].toString()) && !other) return;
+        systemView->refresh(), spatialView->refresh(), overview->update(), ruler->update();
         names(), line->resized(), values->resized(), loading->resized();
         drawing->draw(), light->draw(), space->update();
         if (!other) return;
@@ -334,6 +370,7 @@ int main(int argc, char** argv) {
     }
     link.listeners.push_back([&](const QJsonObject& o) {
         if (o["changed"].toString() == "settings") again();
+        if (o["changed"] == "at" && summary->currentWidget() == overview) focus(scope::local);
     });
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &window, again);
     window.show();

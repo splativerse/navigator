@@ -18,12 +18,12 @@ from painters import Figure, ring
 # everybody, so each has a hatching of its own as well.
 KINDS = {
     "star": ("star", "#f2a600", "#d28e05"),
-    "rock": ("rock", "#f47230", "#e76624"),
-    "air": ("rock that keeps air", "#008a17", "#0aac23"),
-    "ice": ("ice and rock", "#257de0", "#338ced"),
-    "hull": ("rock in a hull of gas", "#6a4ce2", "#9887ef"),
-    "giant": ("giant", "#d6508a", "#e24d8b"),
-    "none": ("not stated", "#707070", "#8b939e"),
+    "rock": ("rocky", "#f47230", "#e76624"),
+    "air": ("rocky, gas stable", "#008a17", "#0aac23"),
+    "ice": ("ice / rock", "#257de0", "#338ced"),
+    "hull": ("gas envelope", "#6a4ce2", "#9887ef"),
+    "giant": ("gas giant", "#d6508a", "#e24d8b"),
+    "none": ("unknown", "#707070", "#8b939e"),
 }
 
 LEFT = 24                    # the margin
@@ -591,7 +591,7 @@ class Scope:
 
         rest = points[-1] - points[0] - sum(points[i + 1] - points[i] for i in self.gone) or 1
         per_meter = (self.right - 10 - self.begins - TEAR * len(self.gone)) / rest
-        title = f"distance in {'au' if far else 'km'}, true " + ("but for the cuts" if self.gone else "to scale")
+        title = f"Orbital distance ({'au' if far else 'km'})" + ("   /   scale breaks" if self.gone else "   /   to scale")
         g.text(LEFT, y, title, color="thin", style="i")
         before, behind = sum(x < self.begins for x in self.xs), sum(x > self.right for x in self.xs)
         if self.is_strip and before:
@@ -616,7 +616,7 @@ class Scope:
                 torn(g, middle, ruler - 7, ruler + 7)
                 g.line(a, ruler, middle - 8, ruler)
                 g.line(middle + 8, ruler, b, ruler)
-                g.text(middle, ruler - 26, "cut", "middle", "thin", "i")
+                g.text(middle, ruler - 26, "gap", "middle", "thin", "i")
                 g.text(middle, ruler - 13, length(end - start), "middle")
                 self.place("torn", a + 2, ruler - 38, b - 2, ruler + 10, before=body.id, cut=end - start)
                 continue
@@ -663,7 +663,7 @@ class Scope:
                 write(body.says(what), x, body, body.says(what) in ("-", "not stated"))
         if any(self.rings[body.id] for body in (self.root, *self.majors)):
             y += 17
-            g.text(LEFT, y, "ring, radii", color="thin", style="i")
+            g.text(LEFT, y, "Rings (body radii)", color="thin", style="i")
             for body, x in self.columns():
                 rings = self.rings[body.id]
                 write(across(rings, body) if rings else "-", x, body, not rings)
@@ -697,35 +697,35 @@ class Scope:
         g.line(x + 6, y - 12, x + 6, y + 6)
         g.line(x, y - 9, x + 13, y - 9)
         g.path([(x + 10, y - 12), (x + 13, y - 9), (x + 10, y - 6)])
-        x = explain(22, "axis, and the way the near side turns")
+        x = explain(22, "Spin direction")
         arrow_left(g, x, y - 3)
-        x = explain(12, "always one side toward what it circles")
+        x = explain(12, "Tidally locked")
         g.path(ring(x + 8, y - 3, 6))
         g.path(ring(x + 8, y - 3, 9))
-        x = explain(24, "air can stay")
+        x = explain(24, "Can retain gas")
         if rings:
-            x, y = room(38, "ring above the equator")
+            x, y = room(38, "Equatorial ring")
             for size in (8, 14):
                 g.path([(x + 14 + size * math.cos(i * math.pi / 20), y - 3 + OPEN * size * math.sin(i * math.pi / 20)) for i in range(41)])
-            x = explain(38, "ring above the equator")
+            x = explain(38, "Equatorial ring")
         if self.belts:
-            x, y = room(24, "belt of small bodies")
+            x, y = room(24, "Debris belt")
             for a, b in ((0, 0), (5, -7), (10, -2), (3, 5), (14, -9), (13, 4), (8, 2)):
                 g.path([(x + a, y - 2 + b), (x + a + 1, y - 2 + b), (x + a + 1, y - 1 + b), (x + a, y - 1 + b), (x + a, y - 2 + b)], fill="ink")
-            x = explain(24, "belt of small bodies")
+            x = explain(24, "Debris belt")
         if any(map(self.system.invented, [b for b in (*self.majors, *minors) if b.made_up][:1])):
-            x, y = room(24, "not known, made up")
+            x, y = room(24, "Generated body")
             g.path(ring(x + 8, y - 3, 8), dash=INVENTED)
-            x = explain(24, "not known, made up")
+            x = explain(24, "Generated body")
         if self.majors and self.gone:
-            x, y = room(20, "distance cut out")
+            x, y = room(20, "Scale break")
             torn(g, x + 6, y - 11, y + 5)
-            explain(20, "distance cut out")
+            explain(20, "Scale break")
 
         y += 26
-        rule = "" if self.alone else f"size: ten times as large is drawn {10 ** POWER:.1f} times as large"
+        rule = "" if self.alone else f"Radius scale   10x actual = {10 ** POWER:.1f}x drawn"
         if any(self.scale * b.get("radius") ** POWER < SMALLEST for b in (*self.majors, *minors)):
-            rule += f", but nothing below {2 * SMALLEST} pixels"
+            rule += f"   /   minimum diameter {2 * SMALLEST} px"
         g.text(LEFT, y + 2, rule, color="thin", style="i")
         x, lowest = LEFT + g.wide(rule) + 24, 0
         for meters in () if self.alone else (1e5, 1e6, 1e7, 1e8):
@@ -740,18 +740,18 @@ class Scope:
         y = g.paragraph(LEFT, y, "   ".join(explained([self.root, *self.majors], self.shown)), self.right - LEFT, "thin") - 15
         if not self.plates:
             y += 18
-            g.text(LEFT, y, "The empty squares wait for their pictures.", color="thin")
+            g.text(LEFT, y, "Empty frames indicate missing previews.", color="thin")
         if self.far:
             named = ", ".join(f"{ring.name}, {ring.span()}" for ring in self.far)
-            y = g.paragraph(LEFT, y + 18, f"Too wide to draw at this size: {named}.", self.right - LEFT, "thin") - 15
+            y = g.paragraph(LEFT, y + 18, f"Outside view   {named}", self.right - LEFT, "thin") - 15
         if self.hidden:
             y += 18
-            g.text(LEFT, y, f"{self.hidden:,} hidden, since they do not match.")
+            g.text(LEFT, y, f"Filtered out   {self.hidden:,}")
         if self.is_strip and self.plates and not self.guesses:
             y += 18  # so that the height stays while one pans
         if self.guesses:
             y += 18
-            g.text(LEFT, y, f"A picture in a broken square frame shows more than the data say. Guessed there: {', '.join(self.guesses)}.", color="thin")
+            g.text(LEFT, y, f"Dashed frames indicate estimated details   {', '.join(self.guesses)}.", color="thin")
         y += 18
         for credit in self.system.credits():
             y = g.paragraph(LEFT, y, f"Data: {credit}", self.right - LEFT, "thin")

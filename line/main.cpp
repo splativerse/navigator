@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
     line.beyond = [&](quint64 seed) {
         QProcess run;
         run.start(options.value("neighborhood"), {QString::number(seed)});
-        if (!run.waitForFinished(5000) || run.exitStatus() != QProcess::NormalExit || run.exitCode()) return run.kill(), run.waitForFinished(), QJsonArray();
+        if (!run.waitForFinished(5000) || run.exitStatus() != QProcess::NormalExit || run.exitCode()) return run.kill(), run.waitForFinished(), Line::Neighborhood{};
         std::vector<QJsonObject> stars, chosen;
         QJsonArray signs;
         const auto sign = [&](const QString& name, const char* kind, const QJsonObject& of) { signs << QJsonObject{{"name", name}, {"kind", kind}, {"toward", of["toward"]}, {"distance", of["distance"]}, {"unit", "pc"}, {"origin", "made up"}}; };
@@ -151,7 +151,22 @@ int main(int argc, char** argv) {
         };
         first("magnitude"), first("distance");
         for (const auto& s : chosen) sign(s["class"].toString() + (s["giant"].toBool() ? " giant " : " star ") + s["id"].toString(), "star", s);
-        return signs;
+        // Keep a local volume of the nearest stars and a bounded sample
+        // of the brightest. These are the same positions used by the sky.
+        constexpr size_t limit = 2048;
+        QJsonArray points;
+        const auto include = [&](const QJsonObject& star) {
+            const auto v = star["toward"].toArray();
+            const double pc = star["distance"].toDouble();
+            if (v.size() == 3 && pc > 0)
+                points << QJsonArray{star["id"], pc * v[0].toDouble(), pc * v[1].toDouble(), pc * v[2].toDouble()};
+        };
+        const auto near = stars.begin() + std::min<std::ptrdiff_t>(256, std::ssize(stars));
+        const auto end = stars.begin() + std::min<std::ptrdiff_t>(limit, std::ssize(stars));
+        std::partial_sort(stars.begin(), near, stars.end(), [](const auto& a, const auto& b) { return a["distance"].toDouble() < b["distance"].toDouble(); });
+        std::partial_sort(near, end, stars.end(), [](const auto& a, const auto& b) { return a["magnitude"].toDouble() < b["magnitude"].toDouble(); });
+        std::for_each(stars.begin(), end, include);
+        return Line::Neighborhood{signs, {{"unit", "pc"}, {"points", points}, {"count", int(stars.size())}}};
     };
     line.generate = [&](const QStringList& arguments, const QByteArray& input) {
         return ran(options.value("generator"), arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate", "--with", "places"}), input);

@@ -81,16 +81,16 @@ class Reading(unittest.TestCase):
         self.assertEqual([b.says(q) for q in ("mass", "light", "gravity")], [">1.19e25", "<3.00", "=12.0"])
         self.assertEqual((b.get("mass"), b.get("light"), b.get("gravity")), (None, None, 12))
         said = wells.table(System([json.dumps(body("a", "planet", mass=value(None, "earth", least=2.)))])).splitlines()[-1]
-        self.assertIn("only this limit is given", said)
-        self.assertNotIn("least mass", said)
+        self.assertIn("bound only", said)
+        self.assertNotIn("minimum mass", said)
 
     def test_a_mass_from_a_least_mass_has_a_sign_of_its_own(self):
         found = body("b", "planet", mass=value(2, "earth")) | {"least-mass": value(1.5, "earth", "stated")}
         weighed = body("c", "planet", mass=value(2, "earth", "stated")) | {"least-mass": value(1.5, "earth", "stated")}
         given = system(found, weighed)
         self.assertEqual([b.says("mass") for b in given.bodies], ["^1.19e25", "1.19e25"])
-        self.assertIn("^ from a least mass that is given", wells.table(given))
-        self.assertFalse(any("least mass" in t for t in texts(Scope(given).g)))  # that table has no masses
+        self.assertIn("^ derived from minimum mass", wells.table(given))
+        self.assertFalse(any("minimum mass" in t for t in texts(Scope(given).g)))  # that table has no masses
 
     def test_the_makers_of_the_data_are_named(self):
         given = system(body("a", "planet"), sources=[{"name": "A list", "credit": "Lists by A."}, {"name": "B"}], title="x")
@@ -119,9 +119,9 @@ class Reading(unittest.TestCase):
 
     def test_titles(self):
         star = body("star", "star", seed=7)
-        self.assertEqual(system(star).title, "Seed 7")
+        self.assertEqual(system(star).title, "System")
         self.assertEqual(system(star, name="mine").title, "mine")
-        self.assertEqual(system(star, kept="2026-12-25").title, "Seed 7, kept 2026-12-25")
+        self.assertEqual(system(star, kept="2026-12-25").title, "System")
         self.assertEqual(system(star, title="Home", kept="2026-12-25").title, "Home")
 
 
@@ -162,7 +162,7 @@ class OneFigure(unittest.TestCase):
         scope = Scope(kept())
         big, little = (next(b for b in scope.majors if b.id == id) for id in ("p4", "p12"))
         self.assertAlmostEqual(scope.size(big) / scope.size(little), (big.get("radius") / little.get("radius")) ** .4)
-        self.assertTrue(any("ten times as large is drawn 2.5 times as large" in t for t in texts(scope.g)))
+        self.assertTrue(any("10x actual = 2.5x drawn" in t for t in texts(scope.g)))
 
     def test_any_body_can_stand_at_the_left(self):
         scope = Scope(kept(), "p4")
@@ -230,7 +230,7 @@ class OneFigure(unittest.TestCase):
         def dashed(*bodies):
             scope = Scope(system(body("s", "star", radius=100), *bodies))
             circles = [step for step in scope.g.steps if step[0] == "path" and len(step[1]) == 81 and step[4]]
-            return [bool(step[3]) for step in circles[1:1 + len(bodies)]], "not known, made up" in texts(scope.g)
+            return [bool(step[3]) for step in circles[1:1 + len(bodies)]], "Generated body" in texts(scope.g)
         known = body("b", "planet", "s", orbit=1) | {"period": value(300, "day", "stated")}
         partly = body("c", "planet", "s", orbit=2) | {"radius": value(1, "earth", "stated")}
         drawn, moon = body("p1", "planet", "s", orbit=3), body("p2", "planet", "s", orbit=4)
@@ -261,7 +261,7 @@ class OneFigure(unittest.TestCase):
         self.assertEqual(len(green), plates["p6"]["width"] * plates["p6"]["height"])
         self.assertEqual([p["file"] for p in plates.values() if p["drawn"]], ["p6.png", "p3.png"])
         self.assertEqual({id for id, p in plates.items() if "guessed" in p}, {"p3"})
-        self.assertTrue(any(t.endswith("Guessed there: warmth from air, water.") for t in texts(scope.g)))
+        self.assertTrue(any(t.endswith("estimated details   warmth from air, water.") for t in texts(scope.g)))
 
     def test_room_for_a_ball_that_turns(self):
         def places(at, atlas=None, system=None, width=1280):
@@ -291,8 +291,8 @@ class OneFigure(unittest.TestCase):
 
     def test_values_that_stand_beside_the_figure(self):
         alone, beside = (texts(Scope(kept(), "p12", valued=v).g) for v in (False, True))
-        self.assertIn("radius, km", alone)
-        self.assertNotIn("radius, km", beside)
+        self.assertIn("Radius (km)", alone)
+        self.assertNotIn("Radius (km)", beside)
         self.assertIn("p12", beside)
         # Several bodies are compared by them.
         self.assertEqual(*(texts(Scope(kept(), "p4", valued=v).g) for v in (False, True)))
@@ -370,7 +370,7 @@ class OneFigure(unittest.TestCase):
             b.made_up, b.placed = b.id != "p9", b.id == "p9"
         real.bodies[2].values["light"].sign, real.bodies[2].values["radius"].note = "<", "beyond"
         scope = Scope(real, width=960)
-        self.assertLessEqual({"not known, made up", "distance cut out"}, set(texts(scope.g)))
+        self.assertLessEqual({"Generated body", "Scale break"}, set(texts(scope.g)))
         self.fits(scope, 960)
         with self.assertRaisesRegex(ValueError, "960"):
             Scope(kept(), width=500)
@@ -449,7 +449,7 @@ class Rings(unittest.TestCase):
             self.assertIs([p for p in made["places"] if p["x"] <= x < p["x"] + p["width"] and p["y"] <= y < p["y"] + p["height"]][-1], place)
         said = texts(scope.g)
         self.assertIn("1.50-2.50", said)
-        self.assertIn("Too wide to draw at this size: belt, 2.10 to 3.30 au, b.far, 60,000 to 90,000 km.", said)
+        self.assertIn("Outside view   belt, 2.10 to 3.30 au, b.far, 60,000 to 90,000 km", said)
         self.assertNotIn("b.ring", wells.table(scope.system))
         self.assertEqual([b.id for b in scope.majors], ["a", "b", "c"])
 
@@ -585,7 +585,7 @@ class Strip(unittest.TestCase):
         hidden = many(hide=without)
         self.assertEqual([b.id for b in hidden.majors], [f"m{i}" for i in range(0, 100, 10)])
         self.assertEqual((hidden.map()["hidden"], hidden.map()["strip"]), (90, None))
-        self.assertIn("90 hidden, since they do not match.", texts(hidden.g))
+        self.assertIn("Filtered out   90", texts(hidden.g))
         self.assertNotIn("p", many(back={"p", "m1"}).back)
         back = many(back=without)
         self.assertEqual(back.xs, many().xs)

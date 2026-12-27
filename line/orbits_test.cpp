@@ -377,6 +377,18 @@ int main(int argc, char** argv) {
     look.small = 2, say("bodies", bodies), say("at", "p4"), wait(800), keep("large");
     for (const auto& side : sides) check(place("word", side.name).x() > 0, "a word has no room");
     check(place("word", "slanted").x() < 1240 && place("path", "p4").x() < place("word", "ortho").x() && near(place("body", "p4").y(), (620 + 110 - 42) / 2., 1), "large letters push the drawing out of its place");
+    sent.clear();
+    QJsonArray points;
+    for (int i = 0; i < 3000; ++i) points << QJsonArray{QString::number(i), i * .001, 0., 0.};
+    say("neighborhood", QJsonObject{{"unit", "pc"}, {"points", points}});
+    wait(120);
+    pane.focusScope(18), wait(40);
+    check(near(told["widthMetres"].toDouble() / 1e18, 1, .001) && told["sample"] == 2048, "stellar projection exceeds its sample or width");
+    QWheelEvent out(pane.rect().center(), pane.mapToGlobal(pane.rect().center()), {}, {0, -120}, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(&pane, &out), wait(40);
+    check(near(told["widthMetres"].toDouble() / 1e19, 1, .001), "control-wheel did not step a decade");
+    pane.focusScope(27), wait(40);
+    check(told["visibleStars"] == 0 && sent.isEmpty(), "a distant scope includes local stars or moves the observer");
     if (!bad) printf("The orbits are ellipses around their parents, and hands and clicks do what they should.\n");
     return bad > 0;
 }

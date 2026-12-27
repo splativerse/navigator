@@ -307,6 +307,7 @@ void FigurePane::draw() {
     if (!std::exchange(written, true)) {
         title = figure::title(link.now);
         if (const auto why = figure::write(data, link.now, link.now["at"].toString()); !why.isEmpty()) return trouble(why);
+        page->ball.tell = link.tell;
         page->ball.ask(link.now["at"].toString(), data);
     }
     auto now = link.now;
@@ -340,7 +341,7 @@ void FigurePane::take(const QString& error) {
     page->picture.setDevicePixelRatio(devicePixelRatioF() / letters::whole(devicePixelRatioF()));
     page->gray = rested(page->picture, what["accents"].toArray(), look);
     page->resize(page->picture.deviceIndependentSize().toSize());
-    page->ball.put(page->places, page->picture.devicePixelRatio()), page->ball.tell = link.tell;
+    page->ball.put(page->places, page->picture.devicePixelRatio());
     page->update();
     const auto bodies = what["bodies"].toArray();
     if (drawn) drawn(page->size());

@@ -62,6 +62,8 @@ class OrbitsPane : public QWidget {
     std::function<void(QMenu&)> more;
     std::function<void(const QString&)> send; // a line. As long as nobody says otherwise, to the command line
     void front(bool is);
+    void focusScope(int level);
+    std::function<void(int)> scopeChanged;
     void active(bool is) { awake = is, update(); } // only the pane that gets the keys has its accent
 
   private:
@@ -112,6 +114,13 @@ class OrbitsPane : public QWidget {
     QString under, held, told; // the body below the mouse, and the one whose card stays
     QElapsedTimer closing;     // of the reticle
 
+    std::optional<int> requestedLevel;
+    int lastLevel = 12;
+    std::vector<orbits::Vec> stars;
+    double metresAcross() const;
+    void reportScope();
+    void controls(QPainter& g);
+    void outerView(QPainter& g, double span);
     void read();   // the bodies, from what the line says
     void scatter(Belt& belt) const; // the dots of a belt, the same each time
     const Belt* beltAt(const QString& id) const;
