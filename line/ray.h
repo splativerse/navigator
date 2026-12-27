@@ -85,7 +85,7 @@ class Ray {
     QString scene, was;     // was: the one that shows while another one loads by name
     QString trouble, last;  // the last error that it printed, and the last line before its scene came
     bool stays = false;     // it has refused the scene, and shows the one before
-    int unanswered = 0;     // questions whether the scene is there
+    QStringList unanswered; // scene names in probe order
     QElapsedTimer since;    // it loads
     void begin(const QString& file);
     void finish(const QString& how);

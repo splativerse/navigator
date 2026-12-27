@@ -27,7 +27,7 @@ STAND_IN = """#!/usr/bin/env python3
 import json, os, sys, time
 if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     print(open("{words}").read(), end="")
-    if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]")
+    if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]\\n  hud [MODE]")
     sys.exit()
 here = "{folder}/{name}"
 if "--help" in sys.argv:
@@ -59,7 +59,7 @@ for line in sys.stdin:
         if deep > .05 and not os.path.exists("{folder}/says-no-height"): print("This address is %.*f m below the %s, so the view is from there." % (deep < 1000, deep, "surface of the sea" if at[1] < 0 else "ground"), flush=True)
     if line == '["is-this-the-ground"]\\n': print("Rejected scene command: There is no command is-this-the-ground.", flush=True)
     if line == '["copy-address"]\\n': print("The address is terra@1,2,3,4,5", flush=True)
-    if line.startswith('["scene"') and os.path.exists("{folder}/refuses"): print("Rejected scene command: " + line.split('"')[3] + " did not open, and the scene stays as it was.", flush=True)
+    if line.startswith('["scene"') and (os.path.exists("{folder}/refuses") or "no-such-scene" in line): print("Rejected scene command: " + line.split('"')[3] + " did not open, and the scene stays as it was.", flush=True)
     if line.startswith('["scene"') and os.path.exists("{folder}/dies"): sys.exit(3)
     if line == '["is-the-scene-there"]\\n': time.sleep(2 if os.path.exists("{folder}/slow") else .3); print("Rejected scene command: There is no command is-the-scene-there.", flush=True)
 while True: time.sleep(1)  # as Ray does when nobody can send commands any more
@@ -262,6 +262,14 @@ def scenes_by_name(folder):
         whole.type("scene pendant")
         until(lambda: any("pendant did not open" in a.get("refused", "") for a in one.heard()), "nobody hears that there is no such scene")
         until(lambda: shown() == ["p12", "", "p12"], f"Ray still shows p12: {shown()}")
+        (folder / "refuses").unlink()
+        whole.type("scene pendant")
+        whole.type("scene no-such-scene")
+        until(lambda: any(a.get("to", {}).get("of") == "no-such-scene" and a["to"].get("done") == "refused"
+                          for a in one.heard() if a.get("changed") == "loading"), "no reply for the second scene")
+        whole.type("turn 1")
+        until(lambda: any(a.get("line") == "turn 1" for a in one.heard()), "no command after the two probes")
+        assert shown()[-1] == "", "Ray stayed in pendant, not on p12"
         one.send("\tscene cont")
         until(lambda: any(a.get("completed") == "scene continents" for a in one.heard()), "Tab does not know the scenes")
 
@@ -883,6 +891,8 @@ def flights(folder):
         inside = lambda: [json.loads(line) for line in whole.read("ray.in").splitlines()]
         whole.type("go p12 coast")
         until(lambda: any(a.get("to", {}).get("done") == "shows" for a in one.heard() if a.get("changed") == "loading"), "no coast")
+        one.send("\tray hud max")
+        until(lambda: any(a.get("completed") == "ray hud maximum" for a in one.heard()), "no HUD completion")
         before = len(inside())
         whole.type("go p12 31.5 N 14 E fly")
         until(lambda: any(a[0] == "fly-to" for a in inside()), "no route to the selected surface")
@@ -892,6 +902,7 @@ def flights(folder):
         until(lambda: len(inside()) > before + 1, "no route to orbit")
         orbit = inside()[-1]
         assert orbit[0] == "fly-to" and len(orbit) == 2 and orbit[1].endswith(",5000000.00,0.00,-90.00"), orbit
+        whole.type("set exposure fixed 2")
         (folder / "refuses").touch()
         whole.type("go p4.m1 surface")
         until(lambda: any(a["to"].get("done") == "refused" for a in one.heard() if a.get("changed") == "loading"), "no refusal")
@@ -1103,6 +1114,7 @@ def killed(folder):
 def in_a_terminal(pictures):
     pid, screen = pty.fork()
     if not pid:
+        os.environ.update(TERM="xterm", NO_COLOR="" if pictures else "1")
         os.execv(BUILD / "ray_line", line())
     os.set_blocking(screen, False)
     seen = b""
@@ -1140,7 +1152,9 @@ def in_a_terminal(pictures):
     shows(b"> at p4.m1\r\n", "the line is not run")
     os.write(screen, b"cd ..\r")
     shows(b"> cd ..\r\n", "it does not show what was typed")
-    shows(b"p4 > ", "the prompt does not say where one is")
+    until(lambda: look() or b"p4 > " in seen, "the prompt does not say where one is")
+    assert (b"\x1b[36mp4 > " in seen) == pictures, "the prompt ignores NO_COLOR"
+    shows(b"p4 > ", "no context")
     os.write(screen, b"\x0c")
     shows(b"\x1b[H\x1b[2J", "Ctrl+L does not empty the terminal")
     shows(b"p4 > ", "no prompt after that")

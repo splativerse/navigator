@@ -257,14 +257,15 @@ void Navigation::controls() {
         bar->addSeparator();
         const auto systems = link.now.value("systems").toArray();
         const bool hasAtlas = link.now.value("graph").toObject()["profile"] == "atlas";
-        if (atlas || hasAtlas || !systems.isEmpty()) {
+        const bool canFind = link.now.value("canFindKinds").toBool();
+        if (atlas || hasAtlas || !systems.isEmpty() || canFind) {
             auto* explore = new QToolButton;
             explore->setText("Explore");
             explore->setPopupMode(QToolButton::InstantPopup);
             auto* menu = new QMenu(explore);
             if (atlas) menu->addAction("Return to local system", menu, [this] { v.diagram->back(); });
             else if (hasAtlas) menu->addAction("Example atlas", menu, [this] { link.send("graph near any 0 0 0", "system"); });
-            if (link.now.value("canFindKinds").toBool())
+            if (canFind)
                 menu->addAction("Find worlds in 300 systems", menu, [this] { link.send("find 300 kinds"); });
             if (!systems.isEmpty()) menu->addSection("Load system");
             for (const auto& system : systems) {

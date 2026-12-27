@@ -15,7 +15,7 @@ ctest --test-dir build
 
 It needs Qt 6 with Network and Widgets. The navigator also needs what [its figures](../figure/README.md) need. The [first page](../README.md#the-other-programs) says where it looks for the other programs, and which options name them.
 
-The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
+The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
 ## System and Spatial
 

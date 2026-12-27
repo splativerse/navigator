@@ -1,6 +1,7 @@
 // The application's window. It holds panes, and each is a view of the command
 // line: it sends lines of text and draws what it hears. Qt does the rest.
 #include "active.h"
+#include "hud_modes.h"
 #include "ball.h"
 #include "figure.h"
 #include "light.h"
@@ -310,9 +311,9 @@ int main(int argc, char** argv) {
     comparison->more = overview->more = drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {
         if (link.now["running"].toBool() && link.now["canHud"].toBool()) {
             auto* hud = menu.addMenu("Ray HUD");
-            for (const auto* mode : {"Off", "Minimal", "Full", "Maximum", "Solid", "Translucent"}) {
-                if (QString(mode) == "Solid") hud->addSeparator();
-                hud->addAction(mode, [&, mode] { link.send("ray hud " + QString(mode).toLower(), "window"); });
+            for (const auto& mode : hudModes()) {
+                if (mode == "solid") hud->addSeparator();
+                hud->addAction(mode.left(1).toUpper() + mode.mid(1), [&, mode] { link.send("ray hud " + mode, "window"); });
             }
         }
         auto* arrange = menu.addMenu("Panes");

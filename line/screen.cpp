@@ -21,6 +21,7 @@ Screen::Screen(bool interactive) {
     if (!interactive) return;
     typing = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && !tcgetattr(STDIN_FILENO, &usual);
     if (!typing) return;
+    color = qEnvironmentVariableIsEmpty("NO_COLOR") && qEnvironmentVariable("TERM") != "dumb";
     auto now = usual;
     now.c_lflag &= ~tcflag_t(ICANON | ECHO);
     // Let the editor handle Ctrl+C. SIGINT would reach every foreground child.
@@ -54,13 +55,20 @@ Screen::~Screen() {
 void Screen::say(QString text, bool diagnostic) {
     while (text.endsWith('\n')) text.chop(1);
     if (typing) printf("\r\x1b[J"), fflush(stdout);
+    if (diagnostic && color && isatty(STDERR_FILENO)) text = "\x1b[31m" + text + "\x1b[0m";
     fprintf(diagnostic ? stderr : stdout, "%s\n", qPrintable(text));
     draw();
 }
 
 void Screen::draw() {
     const auto before = where.isEmpty() ? QString() : where + " ";
-    if (typing) printf("\r\x1b[J%s%s", qPrintable(before), prompt.show(std::max<int>(20, measure().ws_col - int(before.size())), true).c_str());
+    if (typing) {
+        auto line = prompt.show(std::max<int>(20, measure().ws_col - int(before.size())), color);
+        // Measure before adding style bytes. Keep the typed command in the
+        // terminal's own foreground, including the inverted cursor.
+        if (color) line.insert(2, "\x1b[0m");
+        printf("\r\x1b[J%s%s%s", color ? "\x1b[36m" : "", qPrintable(before), line.c_str());
+    }
     fflush(stdout);
 }
 

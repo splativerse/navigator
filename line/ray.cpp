@@ -1,4 +1,5 @@
 #include "ray.h"
+#include "hud_modes.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -69,7 +70,7 @@ void Ray::leave() {
 // it does not know, and when it says so, the scene is there.
 static const QString question = "is-the-scene-there", no = "Rejected scene command: ";
 void Ray::probe() {
-    ready = false, ++unanswered;
+    ready = false, unanswered.append(scene);
     process->write(QJsonDocument(QJsonArray{question}).toJson(QJsonDocument::Compact) + "\n");
     expose();
 }
@@ -105,7 +106,12 @@ QString Ray::lacks(const QString& setting, const QString& value) {
 // Ray prints a lot while it starts. An answer is what follows a command.
 void Ray::hear(const QString& text) {
     if (text.startsWith(no) && text.contains(question)) {
-        if (--unanswered > 0) return; // another scene comes after this one
+        if (unanswered.isEmpty()) return;
+        const auto file = unanswered.takeFirst();
+        // A later request may fail. Remember the last successful scene
+        // even when the prompt has already sent another request.
+        if (!stays) was = file;
+        if (!unanswered.isEmpty()) return void(stays = false);
         ready = true;
         if (!stays) said("Ray shows " + QFileInfo(scene).completeBaseName() + ".");
         if (!next.file.isEmpty()) show(next.file, next.to, next.stay);
@@ -117,10 +123,15 @@ void Ray::hear(const QString& text) {
     static const QRegularExpression address(R"(^(?:Copied|The address is) (\S+@\S+)$)");
     const auto found = address.match(text);
     if (locating && (found.hasMatch() || text.startsWith(no))) return open(found.captured(1));
+    // Rejections precede their own probe. They also precede the reply
+    // about exposure, which has a compatibility fallback of its own.
+    if (!unanswered.isEmpty() && text.startsWith(no) && text.contains(unanswered.first())) {
+        stays = true;
+        return refused(text.mid(no.size()));
+    }
     if (felt(text)) return;
     if (exposed(text)) return printed(text);
     if (text.startsWith(no)) {
-        if (!ready && text.contains(scene)) stays = true;
         if (text.contains("address") || text.contains("planet")) landing.reset(); // the spot itself was refused
         return refused(text.mid(no.size()));
     }
@@ -159,7 +170,8 @@ void Ray::begin(const QString& file) {
     if (!running()) was.clear();
     else if (ready && !stays) was = scene;
     retry.clear();
-    scene = file, stays = false;
+    scene = file;
+    if (unanswered.isEmpty()) stays = false;
     loads(loading());
 }
 void Ray::finish(const QString& how) {
@@ -185,7 +197,8 @@ void Ray::open(const QString& address) {
 }
 
 void Ray::start() {
-    asked.invalidate(), locating = false, landing.reset(), trouble.clear(), last.clear(), unanswered = probing = 0;
+    asked.invalidate(), locating = false, landing.reset(), trouble.clear(), last.clear(), unanswered.clear(), probing = 0;
+    stays = false;
     process = child([this](const QString& text) { hear(text); }, [this](const QString& how) {
         if (trouble.isEmpty() && !ready) trouble = last;
         said("Ray " + how + (how.contains("code") && !trouble.isEmpty() ? " It said: " + trouble : QString()));
@@ -351,14 +364,14 @@ QStringList Ray::scenesHere() {
     return names;
 }
 
-// What Tab makes of a line for Ray: its words, and what it can choose from after scene and exposure.
+// What Tab makes of a line for Ray: its words, and what it can choose from after scene, hud and exposure.
 std::pair<std::string, std::vector<std::string>> Ray::complete(const std::string& typed) {
     const auto line = QString::fromStdString(typed), before = line.left(line.indexOf(' ') + 1), start = line.mid(before.size());
     const std::pair<std::string, std::vector<std::string>> nothing{typed, {}};
     if (start.contains(' ')) return nothing;
     const auto word = before.trimmed();
     const bool names = word.isEmpty() || word == "help";
-    const auto all = names ? words() : word == "scene" ? scenesHere() : word == "exposure" && help(word).contains("exposure eye") ? QStringList{"eye", "camera", "fixed"} : QStringList();
+    const auto all = names ? words() : word == "scene" ? scenesHere() : word == "hud" && knows(word) ? hudModes() : word == "exposure" && help(word).contains("exposure eye") ? QStringList{"eye", "camera", "fixed"} : QStringList();
     QStringList fit;
     for (const auto& name : all)
         if (name.startsWith(start)) fit << name;

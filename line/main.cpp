@@ -342,7 +342,10 @@ int main(int argc, char** argv) {
         if (!by.isEmpty() && !faulty && (amount() == "quiet" || (e["view"].toBool() && amount() != "all"))) return;
         auto text = !faulty && (e["open"].toBool() || amount() == "all") && e.contains("details") ? Entries::text(e) : Entries::line(e);
         if (!faulty && e.contains("details") && !e["open"].toBool() && amount() != "all") text += QString("   show %1").arg(e["id"].toInt());
-        if (!by.isEmpty()) text = by + ": " + text;
+        if (!by.isEmpty()) {
+            const auto source = screen.color && !faulty ? "\x1b[33m" + by + "\x1b[0m" : by;
+            text = source + ": " + text;
+        }
         for (const auto& n : e["notes"].toArray()) text += (text.isEmpty() ? "" : "\n") + n.toString();
         if (!text.isEmpty()) screen.say(text, faulty);
     };
