@@ -367,12 +367,12 @@ int main(int argc, char** argv) {
         const int height = action == ":expand" ? window.height()/2 : low();
         window.resizeDocks({top,below},{window.height()-height,height},Qt::Vertical);
     };
-    active.shortcuts = link.now["bindings"].toObject();
+    active.shortcuts = link.now.value("bindings").toObject();
     link.listeners.push_back([&](const QJsonObject& o) {
-        if (o["changed"] == "bindings" || o.contains("now")) active.shortcuts = link.now["bindings"].toObject();
+        if (o["changed"] == "bindings" || o.contains("now")) active.shortcuts = link.now.value("bindings").toObject();
     });
     const auto again = [&] {
-        const auto settings = link.now.contains("settings") ? link.now["settings"].toObject() : remembered; // until the line has said more
+        const auto settings = link.now.value("settings").toObject(remembered); // until the line has said more
         const bool other = sizes(settings["size"].toString());
         if (!dress(settings["mode"].toString()) && !other) return;
         systemView->refresh(), spatialView->refresh();
