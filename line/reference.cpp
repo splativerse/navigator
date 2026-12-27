@@ -61,8 +61,9 @@ void ReferencePane::display(const QJsonObject& result) {
     parentId = path.size() > 1 ? idOf(path.at(path.size() - 2)) : QString();
     selected.clear();
     targets.clear();
-    scroll = 0;
-    zoom = 1.;
+    view.scroll = 0;
+    view.zoom = 1.;
+    view.pan = {};
     update();
 }
 void ReferencePane::highlight(const QString& id) { selected = id; update(); }
@@ -107,8 +108,9 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     if (h < 134 || w < 260) return;
     const double base = h - 40;
     const double r = std::max(16., std::min(split*.414, (base-110)*.45));
-    const QPointF c(split*.50, (84+base)/2);
-    const double co = std::cos(yaw), si = std::sin(yaw), ct = std::cos(tilt), st = std::sin(tilt);
+    centre = QPointF(split*.50, (84+base)/2);
+    const QPointF c = centre + view.pan;
+    const double co = std::cos(view.yaw), si = std::sin(view.yaw), ct = std::cos(view.tilt), st = std::sin(view.tilt);
     const auto project = [&](const QJsonArray& pos, double factor) {
         const double x = pos.at(0).toDouble(), y = pos.at(1).toDouble(), z = pos.at(2).toDouble();
         return factor * QPointF(co*x-si*y, -(si*x+co*y)*st-ct*z);
@@ -139,10 +141,10 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     }
     else if (spatial && span > 0) {
         g.setPen(QPen(faint, 1.));
-        for (int k = 1; k <= 4; ++k) g.drawEllipse(c, k*r*zoom/4, k*r*zoom*std::abs(st)/4);
+        for (int k = 1; k <= 4; ++k) g.drawEllipse(c, k*r*view.zoom/4, k*r*view.zoom*std::abs(st)/4);
         for (int i = 0; i < 12; ++i) {
-            const double a = tau*i/12+yaw;
-            g.drawLine(c, c + r*zoom*QPointF(std::cos(a), std::sin(a)*st));
+            const double a = tau*i/12+view.yaw;
+            g.drawLine(c, c + r*view.zoom*QPointF(std::cos(a), std::sin(a)*st));
         }
         g.setPen(thin);
         g.drawLine(c-QPointF(5,0), c+QPointF(5,0));
@@ -161,7 +163,7 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         double radius = 4.;
         if (spatial) {
             if (span <= 0 || offset.size() != 3) continue;
-            const double factor = 2*r*zoom/span;
+            const double factor = 2*r*view.zoom/span;
             p = c + project(offset, factor);
             if (p.x() < 0 || p.x() > split || p.y() < 84 || p.y() > base) continue;
             const auto foot = c + project({offset.at(0), offset.at(1), 0}, factor);
@@ -192,7 +194,7 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     }
     g.restore();
     if (spatial && span > 0)
-        text({12,base-23,split-22,22}, "Grid diameter   " + scope::distance(span/zoom), thin);
+        text({12,base-23,split-22,22}, "Grid diameter   " + scope::distance(span/view.zoom), thin);
     else if (!spatial)
         text({12,base-23,split-22,22}, "Schematic   /   " + role(focus), thin);
     double y = 86;
@@ -229,12 +231,12 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     const int capacity = std::max(1, int((base-y-25)/29));
     listStart = split*u;
     canScroll = rows.size() > capacity;
-    scroll = std::clamp(scroll, 0, std::max(0,int(rows.size())-capacity));
+    view.scroll = std::clamp(view.scroll, 0, std::max(0,int(rows.size())-capacity));
     if (canScroll) {
-        text({x,y,right,22}, QString("Rows %1–%2 of %3").arg(scroll+1).arg(scroll+capacity).arg(rows.size()), thin);
+        text({x,y,right,22}, QString("Rows %1–%2 of %3").arg(view.scroll+1).arg(view.scroll+capacity).arg(rows.size()), thin);
     } else text({x,y,right,22}, "Children (+)   /   Peers (=)", thin);
     y += 23;
-    for (int i = scroll; i < std::min(int(rows.size()), scroll+capacity); ++i) {
+    for (int i = view.scroll; i < std::min(int(rows.size()), view.scroll+capacity); ++i) {
         const auto row = rows[i].toObject();
         const auto id = idOf(row);
         const bool on = id == selected;
@@ -248,8 +250,8 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     }
     g.setPen(faint);
     g.drawLine(QPointF(14,base), QPointF(w-14,base));
-    text({14,base+5,w-28,29}, spatial ? "Drag to turn   /   Wheel on a marker to enter   /   Esc to return" :
-        "Select to highlight   /   Double-click to enter   /   Esc to return", thin);
+    text({14,base+5,w-28,29}, spatial ? "Drag to turn   /   Wheel on a marker to enter   /   Esc clears selection" :
+        "Select to highlight   /   Double-click to enter   /   Esc clears selection", thin);
 }
 
 QString ReferencePane::hit(QPointF at) const {
@@ -261,14 +263,15 @@ void ReferencePane::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
     last = e->position();
     const auto id = hit(last);
+    if (!parentId.isEmpty() && id == parentId && browse) return browse(id);
     turning = spatial && id.isEmpty();
     if (select) select(id);
 }
 void ReferencePane::mouseMoveEvent(QMouseEvent* e) {
     if (turning && (e->buttons() & Qt::LeftButton)) {
         const auto d = e->position() - last;
-        yaw += d.x()*.008;
-        tilt = std::clamp(tilt - d.y()*.008, -1.57, 1.57);
+        view.yaw += d.x()*.008;
+        view.tilt = std::clamp(view.tilt - d.y()*.008, -1.57, 1.57);
         last = e->position();
         update();
     }
@@ -289,7 +292,7 @@ void ReferencePane::contextMenuEvent(QContextMenuEvent* e) {
     menu.exec(e->globalPos());
 }
 void ReferencePane::keyPressEvent(QKeyEvent* e) {
-    if (e->key() == Qt::Key_Escape && back) return back();
+    if (e->key() == Qt::Key_Escape && select) return select({});
     if (e->key() == Qt::Key_Backspace && !parentId.isEmpty() && browse) return browse(parentId);
     if (e->key() == Qt::Key_Return && !selected.isEmpty() && browse) return browse(selected);
     QWidget::keyPressEvent(e);
@@ -299,11 +302,14 @@ void ReferencePane::wheelEvent(QWheelEvent* e) {
     if (!dy) return;
     const auto id = hit(e->position());
     if (e->position().x() >= listStart && canScroll) {
-        scroll += dy < 0 ? 1 : -1;
+        view.scroll += dy < 0 ? 1 : -1;
     } else if (spatial) {
         if (dy > 0 && !id.isEmpty() && browse) return browse(id);
-        if (dy < 0 && zoom <= 1. && !parentId.isEmpty() && browse) return browse(parentId);
-        zoom = std::clamp(zoom * std::pow(1.25, dy/120.), 1., 32.);
-    } else scroll += dy < 0 ? 1 : -1;
+        if (dy < 0 && view.zoom <= 1. && !parentId.isEmpty() && browse) return browse(parentId);
+        const auto next = std::clamp(view.zoom * std::pow(1.25, dy/120.), 1., 32.);
+        const auto pointer = e->position()/letters::unit(look.small, look.scale) - centre;
+        view.pan = next == 1. ? QPointF() : pointer - (pointer - view.pan) * (next / view.zoom);
+        view.zoom = next;
+    } else view.scroll += dy < 0 ? 1 : -1;
     update();
 }

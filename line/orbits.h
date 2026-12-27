@@ -84,8 +84,26 @@ class OrbitsPane : public QWidget {
         std::vector<Dot> dots;
         std::vector<QPointF> drawn; // where they were in the last picture
     };
+  public:
     enum Step { Alone, Main, All, Cloud }; // how much of a body shows: itself with its rings, the main group of what circles it, all of that, or up to the end of a belt
     struct State { orbits::View view; orbits::Vec away{}; double mix = 0; };
+    struct Camera {
+        State state;
+        QString at, stand, cloud;
+        Step shows;
+        bool fitted;
+        int level;
+    };
+    std::optional<Camera> camera() const;
+    void restore(const Camera& camera);
+    void highlight(const QString& id) { held = id; under.clear(); update(); }
+    std::function<void(const QString&)> selected;
+
+  private:
+    void pick(const QString& id) {
+        highlight(id);
+        if (selected) selected(id);
+    }
     struct Sign { QString name, far, kind; orbits::Vec way; bool made; }; // made: up, as the stars around are
     struct Spot { QString id, word, line; QPointF middle; double size = 0; QRectF box; }; // line: what a click sends
     Link& link;
@@ -150,6 +168,7 @@ class OrbitsPane : public QWidget {
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void keyPressEvent(QKeyEvent*) override; // Esc closes the card
     void wheelEvent(QWheelEvent*) override;

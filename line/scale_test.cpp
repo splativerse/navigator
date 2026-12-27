@@ -119,5 +119,11 @@ int main(int argc, char **argv) {
     frame(group, {root, group}, {1e27,1e22}, "nearest");
     QTest::mouseClick(&axis, Qt::LeftButton, Qt::NoModifier, QPoint(80, 12));
     check(opened.isEmpty(), "unresolved levels cannot pick an entity");
+    // The same hit target extends through the exponent. A newly
+    // selected child is reachable before it has ever been entered.
+    axis.frame({{"focus", group}, {"path", QJsonArray{root, group}}, {"spans", QJsonArray{1e27,1e22}},
+                {"children", QJsonArray{QJsonObject{{"id", "spiral"}, {"span", 1e21}}}}}, "spiral");
+    QTest::mouseClick(&axis, Qt::LeftButton, Qt::NoModifier, QPoint(galaxyX, axis.height()-9));
+    check(opened == "spiral", "selected child reachable from its width");
     return failures != 0;
 }

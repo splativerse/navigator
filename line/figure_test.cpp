@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
     check(destination.size() >= 3 && destination[1].name == "Travel here" && destination[1].line == "go p12 31.1234567 N 14 W"
           && destination[2].line == destination[1].line + " orbit", "a point keeps its coordinates in both travel actions");
     const auto p12 = find("p12");
-    check(names() == "near surface orbit picture", "p12 offers: " + names());
+    check(names() == "Open surface orbit picture", "p12 offers: " + names());
     if (argc > 3) pane.grab().save(argv[3]);
     escape();
     check(card.isEmpty(), "Esc does not close the card");
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
     check(until([&] { return !heard.isEmpty(); }) && heard.size() == 1 && heard[0].endsWith("go p12 orbit") && card.isEmpty(), "a click on the orbit sends: " + heard.join(", "));
 
     const auto p4 = find("p4");
-    check(names() == "near picture", "a giant that Ray cannot show offers: " + names());
+    check(names() == "Open picture", "a giant that Ray cannot show offers: " + names());
     // Another place closes it.
     click(QPointF(page->width() - 4, 4));
     check(card.isEmpty(), "a click beside the card does not close it");
@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
     for (const auto& l : link.listeners) l({{"changed", "at"}, {"to", "star"}});
     check(until([&] { return shows == "star" && places > 30; }), "the figure does not come back");
     const auto there = find("p4"); // in this picture, which is another one than before
-    check(names() == "near", "without a program that draws bodies it offers: " + names());
+    check(names() == "Open", "without a program that draws bodies it offers: " + names());
     // While the line asks for a body, a click is the answer.
     escape(), heard.clear();
     link.now["asks"] = "body", click(there);

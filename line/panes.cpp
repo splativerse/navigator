@@ -67,10 +67,11 @@ void Link::menu(QMenu& menu, const QString& id) {
     const auto no = [&](const QString& text) { menu.addAction(text)->setEnabled(false); };
     menu.addSection(id);
     const auto places = now["worlds"].toObject()[id].toArray();
-    if (places.isEmpty()) no("Go there: Ray cannot show it");
+    if (id != now["at"]) word(&menu, "Open " + id, "at " + id);
+    if (places.isEmpty()) no("No saved places on " + id);
     else {
-        auto* there = menu.addMenu("Go there");
-        for (const auto& p : places) word(there, p.toString() == "home" ? "where the scene starts" : p.toString(), "go " + id + " " + p.toString());
+        auto* there = menu.addMenu("Saved places on " + id);
+        for (const auto& p : places) word(there, p.toString() == "home" ? "Start" : p.toString(), "go " + id + " " + p.toString());
     }
     word(&menu, "Snapshot", "snapshot " + id);
     menu.addAction("State a value", [this, id] { send("state " + id, "system"); if (typing) typing(); });
@@ -179,18 +180,29 @@ struct FigurePane::Page : QWidget {
         if (ball.move(e->position())) return;
         setCursor(body(e->position()).isEmpty() ? onStrip(e->position()) ? Qt::OpenHandCursor : Qt::ArrowCursor : Qt::PointingHandCursor);
     }
+    bool opened = false;
+    void mouseDoubleClickEvent(QMouseEvent* e) override {
+        if (e->button() != Qt::LeftButton) return;
+        const auto id = body(e->position());
+        if (!id.isEmpty() && id == open) {
+            opened = true;
+            chosen(id);
+        }
+    }
     void mouseReleaseEvent(QMouseEvent* e) override {
+        if (std::exchange(opened, false)) return;
         const auto from = std::exchange(held, {});
         if (std::exchange(pulling, false)) return setCursor(Qt::OpenHandCursor), pulled((from->x() - e->globalPosition().x()) * picture.devicePixelRatio() / column(), true);
         if (e->button() != Qt::LeftButton || ball.release(e->position())) return;
         if (const auto* to = way(e->position())) {
             const auto line = to->line; // the card goes with it
-            return close(), goes(line);
+            if (!line.startsWith("at ")) kept({});
+            return goes(line);
         }
         if (card.box.contains(e->position())) return;
         const auto at = place(e->position());
         const auto id = at["body"].toString(), what = at["what"].toString();
-        if (id.isEmpty()) return close();
+        if (id.isEmpty()) return kept({});
         // The path at the top and the sign for the way up lead there at once.
         what == "breadcrumb" || what == "up" ? chosen(id) : kept(id);
     }
@@ -217,8 +229,9 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     setFocusProxy(scroll); // the arrows move it, if it is larger than the pane
     page->chosen = [this](const QString& id) { this->link.now["asks"].toString() == "body" ? this->link.send(id) : this->link.send("at " + id, "system"); };
     page->kept = [this](const QString& id) {
-        if (this->link.now["asks"].toString() == "body") return page->chosen(id);
-        page->open = id, page->update();
+        if (!id.isEmpty() && this->link.now["asks"].toString() == "body") return page->chosen(id);
+        highlight(id);
+        if (selected) selected(id);
     };
     page->ball.send = [this](const QString& line) { this->link.send(line, "system"); };
     page->ball.chosen = page->kept;
@@ -272,11 +285,17 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
 
 FigurePane::~FigurePane() { figure::end(drawing); }
 
+void FigurePane::highlight(const QString& id) {
+    if (id == page->open) return;
+    page->close();
+    page->open = id;
+}
+
 void FigurePane::active(bool is) { page->resting = !is, page->update(); }
 
 void FigurePane::keyPressEvent(QKeyEvent* e) {
     if (e->key() != Qt::Key_Escape || page->open.isEmpty()) return e->ignore();
-    page->close();
+    page->kept({});
 }
 
 void FigurePane::move(double to, bool over) {
@@ -520,12 +539,12 @@ ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), t
     all->setContentsMargins(0, 0, 0, 0), all->setSpacing(0), all->addWidget(title), all->addWidget(rows, 1);
     connect(rows, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* row) {
         if (row->data(0, Qt::UserRole).toBool()) return whole = !whole, QTimer::singleShot(0, this, [this] { show(); });
-        this->link.send("why " + this->link.now["at"].toString() + "." + row->text(0), "values");
+        this->link.send("why " + subject() + "." + row->text(0), "values");
     });
     connect(rows, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& at) {
         const auto* row = rows->itemAt(at);
         if (!row || row->data(0, Qt::UserRole).toBool()) return;
-        const auto name = this->link.now["at"].toString() + "." + row->text(0);
+        const auto name = subject() + "." + row->text(0);
         QMenu menu(this);
         menu.addSection(name);
         menu.addAction("State it", [this, name] { this->link.send("state " + name, "values"); if (this->link.typing) this->link.typing(); });
@@ -547,8 +566,8 @@ void ValuesPane::resized() {
 void ValuesPane::active(bool is) { resting = !is, rest(title, resting), show(); }
 
 void ValuesPane::show() {
-    const auto at = link.now["at"].toString();
-    title->setText(at);
+    const auto at = subject();
+    title->setText((selected.isEmpty() ? "Focus   " : "Selected   ") + at);
     rows->clear();
     for (const auto& b : link.now["bodies"].toArray()) {
         const auto body = b.toObject();

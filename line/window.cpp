@@ -5,7 +5,7 @@
 #include "figure.h"
 #include "light.h"
 #include "loading.h"
-#include "orbits.h"
+#include "navigation.h"
 #include "scale.h"
 #include "scope_strip.h"
 #include "reference.h"
@@ -205,107 +205,8 @@ int main(int argc, char** argv) {
                 if (tabs->tabText(i - 1) == "system" && tabs->tabText(i) == "light" && tabs->tabText(i + 1) == "spatial")
                     tabs->moveTab(i + 1, i);
     });
-    // A focus change is local to Navigator. Ray moves only on an explicit command.
-    const auto present = [](QStackedWidget* stack, QWidget* target) {
-        if (stack->currentWidget() == target) return;
-        const bool focused = stack->isAncestorOf(QApplication::focusWidget());
-        stack->setFocusProxy(target);
-        stack->setCurrentWidget(target);
-        if (focused) target->setFocus();
-    };
-    bool acceptFrame = true;
-    const auto display = [&](int level, bool measured = false) {
-        if (summary->currentWidget() == diagram) {
-            acceptFrame = false;
-            for (auto* strip : {systemView, spatialView}) strip->frame({});
-            present(details, values);
-        }
-        systemView->axis->mark(level, measured);
-        spatialView->axis->mark(level, measured);
-        if (level == scope::local && !measured) {
-            const bool changed = summary->currentWidget() != drawing;
-            present(summary, drawing);
-            if (changed) drawing->draw();
-        } else {
-            overview->showScope(level);
-            present(summary, overview);
-        }
-        if (level == scope::reality || (measured && level < scope::local)) {
-            comparison->showScope(level);
-            present(projection, comparison);
-        } else present(projection, space);
-    };
-    const auto focus = [&](int level) {
-        display(level);
-        space->focusScope(level);
-    };
-    systemView->axis->select = spatialView->axis->select = focus;
-    systemView->axis->reference = spatialView->axis->reference =
-        overview->selectedPower = comparison->selectedPower = [&](int n) {
-            display(n, true);
-            space->focusScope(n >= 16 ? n : scope::local);
-        };
-    overview->back = comparison->back = [&] { focus(scope::local); };
-    space->scopeChanged = [&](int level) { if (summary->currentWidget() != diagram) display(level); };
-    const auto browse = [&](const QString& id) {
-        static const QRegularExpression token("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\\z");
-        if (token.match(id).hasMatch() && !link.now.value("graph").toObject()["pending"].toBool())
-            link.send("graph browse " + id, "system");
-    };
-    for (auto* strip : {systemView, spatialView}) {
-        strip->axis->browse = browse;
-        strip->axis->local = overview->back;
-    }
-    QJsonObject snapshot;
-    const auto highlight = [&](const QString& id) {
-        diagram->highlight(id);
-        map->highlight(id);
-        auto item = snapshot["focus"].toObject();
-        for (const auto key : {"children", "siblings"})
-            for (const auto& row : snapshot[key].toArray())
-                if (row.toObject()["id"] == id) item = row.toObject();
-        const auto path = snapshot["path"].toArray();
-        if (path.size() > 1 && path.at(path.size()-2).toObject()["id"] == id) {
-            item = path.at(path.size()-2).toObject();
-            item["span"] = snapshot["spans"].toArray().at(path.size()-2);
-        }
-        QStringList rows{item["id"].toString(), item["kind"].toString(), ""};
-        if (item["span"].toDouble() > 0) rows << "View width" << scope::distance(item["span"].toDouble()) << "";
-        for (const auto key : {"morphology", "component", "phase", "ageGyr", "orbits", "asset"})
-            if (item.contains(key)) rows << key << item[key].toVariant().toString() << "";
-        if (item.contains("offset")) {
-            rows << "Parent offset (m)";
-            int i = 0;
-            for (const auto& coord : item["offset"].toArray())
-                rows << QString("xyz").mid(i++,1) + "   " + QString::number(coord.toDouble(),'g',5);
-        }
-        facts->setText(rows.join('\n'));
-    };
-    for (auto* pane : {diagram, map}) {
-        pane->browse = browse;
-        pane->back = overview->back;
-        pane->select = highlight;
-    }
-    const auto showFrame = [&] {
-        const auto graph = link.now.value("graph").toObject();
-        if (graph["pending"].toBool()) {
-            acceptFrame = true;
-            return;
-        }
-        if (!acceptFrame) return;
-        const auto result = graph["result"].toObject();
-        if (!result["children"].isArray() || result["path"].toArray().isEmpty() || !result["focus"].isObject()) return;
-        snapshot = result;
-        diagram->display(result);
-        map->display(result);
-        highlight({});
-        for (auto* strip : {systemView, spatialView}) strip->frame(result);
-        present(summary, diagram);
-        present(projection, map);
-        present(details, facts);
-    };
-    showFrame();
-    comparison->reality->zoom = [space](QWheelEvent* event) { QApplication::sendEvent(space, event); };
+    Navigation navigation(link, {systemView, spatialView, summary, projection, details, drawing, space,
+                                 values, overview, comparison, diagram, map, facts});
     overview->reality->previewChanged = [comparison](const QString& value) { comparison->reality->preview(value); };
     comparison->reality->previewChanged = [overview](const QString& value) { overview->reality->preview(value); };
     // As narrow as its values allow, until somebody drags the border.
@@ -464,11 +365,6 @@ int main(int argc, char** argv) {
     }
     link.listeners.push_back([&](const QJsonObject& o) {
         if (o["changed"].toString() == "settings") again();
-        if (o["changed"] == "graph" || o.contains("now")) showFrame();
-        if (o["changed"] == "at" || o["changed"] == "seed") {
-            acceptFrame = false;
-            if (summary->currentWidget() != drawing) focus(scope::local);
-        }
     });
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &window, again);
     window.show();

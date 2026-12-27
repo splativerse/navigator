@@ -168,6 +168,19 @@ int main(int argc, char** argv) {
         QApplication::sendEvent(&pane, &e), pane.repaint();
     };
     check(place("body", "p12").x() > 0 && place("body", "p4.m1").x() < 0, "planets show, and moons not yet");
+    const auto initial = pane.camera();
+    check(initial.has_value(), "can save a fitted view");
+    pane.highlight("p12");
+    pane.focusScope(12);
+    pane.repaint();
+    check(told["held"] == "p12", "fitting Spatial keeps the shared selection");
+    if (initial) {
+        pane.focusScope(18);
+        pane.restore(*initial);
+        pane.repaint();
+        check(near(told["scale"].toDouble(), initial->state.view.scale) && told["stands"] == initial->stand, "restore camera after changing scope");
+    }
+    escape();
     // Under all six views a click on a body means that body, or one that covers it.
     int hits = 0;
     for (const auto& side : sides) {
@@ -193,8 +206,8 @@ int main(int argc, char** argv) {
     mouse(QEvent::MouseMove, start + QPointF(6, 5)), wait(200), keep("hover");
     check(told["under"] == "p4" && told["held"] == "", "the pointer does not find p4");
     sent.clear(), click(start), wait(20), keep("card");
-    check(place("word", "near").x() > 0 && place("word", "orbit").x() < 0 && place("word", "surface").x() < 0, "a giant that Ray cannot show has only one place");
-    click(place("word", "near")), say("at", "p4");
+    check(place("word", "Open").x() > 0 && place("word", "orbit").x() < 0 && place("word", "surface").x() < 0, "a giant that Ray cannot show has only one place");
+    click(place("word", "Open")), say("at", "p4");
     // It comes straight to the middle, and does not run out of the picture first.
     const auto whole = start - QPointF(620, 328.5);
     auto half = whole;

@@ -27,7 +27,7 @@ static QString said(const QJsonObject& of, const char* name, const std::function
 }
 
 std::vector<Way> waysOf(const Link& link, const QString& id, const QString& spot) {
-    std::vector<Way> ways{{"near", "at " + id, {}}};
+    std::vector<Way> ways{{"Open", "at " + id, {}}};
     const auto places = link.now["worlds"].toObject()[id].toArray();
     const bool here = !spot.isEmpty() && (places.contains("coast") || places.contains("surface"));
     for (const auto& p : places) {

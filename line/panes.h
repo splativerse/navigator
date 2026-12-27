@@ -63,6 +63,8 @@ QPixmap rested(const QPixmap& picture, const QJsonArray& where, const Look& look
 class FigurePane : public QWidget {
   public:
     FigurePane(Link& link, const Look& look, const QString& program);
+    void highlight(const QString& id);
+    std::function<void(const QString&)> selected;
     ~FigurePane() override;
     std::function<void(QMenu&)> more;              // for a menu beside a body
     std::function<void(const QSize&)> drawn;       // the size of a new figure
@@ -132,6 +134,7 @@ class LinePane : public QWidget {
 // All values of the body that one looks at. A click asks why.
 class ValuesPane : public QWidget {
   public:
+    void highlight(const QString& id) { selected = id; show(); }
     ValuesPane(Link& link, const Look& look);
     void resized();
     void active(bool is);
@@ -141,6 +144,8 @@ class ValuesPane : public QWidget {
     const Look& look;
     QLabel* title;
     QTreeWidget* rows;
+    QString selected;
+    QString subject() const { return selected.isEmpty() ? link.now["at"].toString() : selected; }
     bool resting = false;
     bool whole = false; // all of them, or only those that one asks for first
     void show();
