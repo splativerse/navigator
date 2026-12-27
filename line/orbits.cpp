@@ -486,13 +486,17 @@ void OrbitsPane::act(const QString& word) {
 std::vector<OrbitsPane::Sign> OrbitsPane::signsOf(const QString& id) const {
     if (!index.contains(id)) return {};
     const auto& b = bodies[index[id]];
-    if (!b.parent.isEmpty()) return {{b.parent, card::distance(b.au * length(b.path.body)), index.contains(b.parent) ? bodies[index[b.parent]].kind : "none", b.path.body * -1, false}};
+    if (!b.parent.isEmpty()) return {{b.parent, card::distance(b.au * length(b.path.body)), index.contains(b.parent) ? bodies[index[b.parent]].kind : "none", b.path.body * -1, false, index.contains(b.parent) ? b.parent : QString()}};
     std::vector<Sign> all;
+    const auto hosts = link.now["neighborhood"].toObject()["hosts"].toObject();
     for (const auto& v : link.now["signs"].toArray()) {
         const auto o = v.toObject();
         const auto to = o["toward"].toArray();
         const double years = o["distance"].toDouble() * 3.26156, ten = years >= 100 ? std::pow(10, std::floor(std::log10(years)) - 1) : .1; // light years, to two digits
-        all.push_back({o["name"].toString(), QLocale(QLocale::English, QLocale::UnitedStates).toString(std::round(years / ten) * ten, 'f', years >= 100 ? 0 : 1) + " light years", o["kind"].toString(), {to[0].toDouble(), to[1].toDouble(), to[2].toDouble()}, true});
+        const auto id = o["id"].toString();
+        const auto host = hosts[id].toObject();
+        const bool resolved = o["kind"] == "star" && host["seed"].isDouble() && !host["stated"].toObject().isEmpty();
+        all.push_back({o["name"].toString(), QLocale(QLocale::English, QLocale::UnitedStates).toString(std::round(years / ten) * ten, 'f', years >= 100 ? 0 : 1) + " light years", o["kind"].toString(), {to[0].toDouble(), to[1].toDouble(), to[2].toDouble()}, true, resolved ? id : QString()});
     }
     return all;
 }
@@ -500,7 +504,7 @@ std::vector<OrbitsPane::Sign> OrbitsPane::signsOf(const QString& id) const {
 // They stand around the orbits, like the marks of a compass, and point where they lead, up or down too. Each has
 // one place in space, whatever the view is, and its words lie along the arrow: they turn and grow with it. So
 // nothing here looks for room, or a sign would jump from one frame to the next.
-QJsonArray OrbitsPane::drawSigns(QPainter& g, const std::vector<Sign>& signs) const {
+QJsonArray OrbitsPane::drawSigns(QPainter& g, const std::vector<Sign>& signs) {
     const bool light = look.mode == "light";
     const QFontMetrics letter(g.font());
     const auto& view = now.view;
@@ -557,6 +561,18 @@ QJsonArray OrbitsPane::drawSigns(QPainter& g, const std::vector<Sign>& signs) co
             g.setOpacity(there * along), g.setPen(QPen(color, 1 / size)), g.rotate(angle);
             g.drawEllipse(QPointF(), 1.5 * big, 1.5 * big), g.drawLine(QPointF(), QPointF(end, 0));
             g.drawLine(QPointF(end, 0), QPointF(end - 6 * big, 3.5 * big)), g.drawLine(QPointF(end, 0), QPointF(end - 6 * big, -3.5 * big));
+            // Use the painted transform before reversing upside-down text.
+            // The arrow and both lines are a single target.
+            const bool chosen = !s.target.isEmpty() && s.target == (s.made ? nearby.selected : held);
+            if (!s.target.isEmpty() && there * along > .2) {
+                const double h = letter.height() + 3 * big;
+                const QRectF area(-3 * big, -h, end + 6 * big, 2 * h);
+                signHits.push_back({g.transform().map(QPolygonF(area)), s.target, s.made});
+                if (chosen) {
+                    g.setPen(QPen(QColor(look.accent), 1 / size));
+                    g.drawRoundedRect(area, 3 * big, 3 * big);
+                }
+            }
             if (back) g.rotate(180);
             const auto at = [&](const QString& text) { return back ? -8 * big - letter.horizontalAdvance(text) : 8 * big; };
             g.setPen(QColor(look.thin));
@@ -731,6 +747,7 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
     const double big = letters::unit(look.small, look.scale);
     spots.clear();
     nearby.dots.clear();
+    signHits.clear();
     auto& view = now.view;
     view.width = width(), view.height = height(), view.above = strip(), view.below = foot(), view.target = placeOf(stand, now.mix) + now.away;
 
@@ -996,12 +1013,29 @@ const OrbitsPane::Spot* OrbitsPane::hit(QPointF p) const {
     return found;
 }
 
+const OrbitsPane::SignHit* OrbitsPane::signAt(QPointF p) const {
+    if (p.y() <= strip() || p.y() >= height() - foot() || link.now["asks"] == "body") return nullptr;
+    for (auto i = signHits.rbegin(); i != signHits.rend(); ++i)
+        if (i->area.containsPoint(p, Qt::OddEvenFill)) return &*i;
+    return nullptr;
+}
+
+void OrbitsPane::chooseSign(SignHit sign, bool open) {
+    // Callbacks can rebuild the view, so keep the target by value.
+    if (sign.peer) {
+        if (nearby.choose) nearby.choose(sign.id, open);
+    } else if (open) send("at " + sign.id);
+    else pick(sign.id);
+}
+
 void OrbitsPane::keyPressEvent(QKeyEvent* e) {
     if (e->key() == Qt::Key_Escape && now.mix == 1 && now.view.scale < 8) {
         focusScope(scope::local);
         if (scopeChanged) scopeChanged(scope::local);
         return;
     }
+    if (e->key() == Qt::Key_Escape && !nearby.selected.isEmpty() && nearby.choose)
+        return nearby.choose({},false);
     if (e->key() != Qt::Key_Escape || held.isEmpty()) return e->ignore();
     pick({}); // also where the pointer still is, until it moves
 }
@@ -1014,7 +1048,11 @@ void OrbitsPane::mouseMoveEvent(QMouseEvent* e) {
         if (!nearby.dots.empty() && e->position().y() > strip()) return nearby.hover(this,e);
         const auto* spot = hit(e->position());
         const auto id = spot && spot->box.isNull() ? spot->id : QString();
-        setCursor(spot && !(spot->id.isEmpty() && spot->word.isEmpty()) ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        const auto* sign = spot ? nullptr : signAt(e->position());
+        if (sign) QToolTip::showText(e->globalPosition().toPoint(), sign->id +
+            (sign->peer ? "  ·  Double-click to open system" : "  ·  Double-click to open parent"), this);
+        else QToolTip::hideText();
+        setCursor(sign || (spot && !(spot->id.isEmpty() && spot->word.isEmpty())) ? Qt::PointingHandCursor : Qt::ArrowCursor);
         if (std::exchange(under, id) != id) closing.start(), update();
         return;
     }
@@ -1035,6 +1073,7 @@ void OrbitsPane::mouseDoubleClickEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton || e->modifiers() || link.now["asks"] == "body") return;
     const auto* spot = hit(e->position());
     if (nearby.pick(e->position(),true)) return;
+    if (const auto* sign = signAt(e->position()); !spot && sign) return chooseSign(*sign,true);
     if (!spot || !spot->box.isNull() || spot->id != held || held.isEmpty()) return;
     if (held == at) visit(at);
     else send("at " + held);
@@ -1062,6 +1101,7 @@ void OrbitsPane::mouseReleaseEvent(QMouseEvent* e) {
         const bool near = fitted && stand == id && shows != All;
         return pick({}), visit(id, near || !steps.contains(id) ? Alone : Main);
     }
+    if (const auto* sign = signAt(e->position()); !spot && sign) return chooseSign(*sign,false);
     if (!spot) return pick({});
     const auto one = *spot; // sending may draw anew
     if (one.box.isNull()) {
@@ -1126,6 +1166,12 @@ void OrbitsPane::contextMenuEvent(QContextMenuEvent* e) {
     QMenu menu(this);
     nearby.menu(menu,e->pos());
     if (const auto* spot = hit(e->pos()); spot && !spot->id.isEmpty()) link.menu(menu, spot->id), menu.addSeparator();
+    else if (const auto* sign = signAt(e->pos()); !spot && sign) {
+        menu.addSection(sign->id);
+        menu.addAction(sign->peer ? "Open system" : "Open parent", &menu,
+                       [this, target=*sign] { chooseSign(target,true); });
+        menu.addSeparator();
+    }
     if (more) more(menu);
     menu.exec(e->globalPos());
 }

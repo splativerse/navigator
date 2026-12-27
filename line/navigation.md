@@ -215,14 +215,22 @@ reports from Ray. Keep it independent of the selection and treat missing
 telemetry during loading as pending. The [recorded Standpoint journey](https://github.com/splativerse/splativerse/tree/main/programs#drive-and-record-navigator)
 checks this interaction through actual pointer and key input.
 
-Two extensions follow the same rule.
+## Spatial shortcuts
 
-- A Spatial signpost with a resolved target should offer the same selection
-  and opening actions as that parent or peer. Back should restore the
-  departure view. Keep directions without a destination informational.
-- A regional analysis should keep the same System focus and show the
-  selected footprint. For wind fetch, compare the upwind rays and two
-  speeds at one site. Call the same registered operation as the terminal.
-  Let Back restore the point and viewing angle. Request travel separately.
+On a Spatial signpost, click the arrow or its rotated label to select.
+Double-click to open the parent or neighboring system. Right-click offers
+the same destination. Back restores the departure camera and selected sign.
+These actions browse the diagram. Ray keeps its view until explicit travel.
 
-Both extensions are planned. The standalone wind-fetch report works today.
+The parent arrow appears around a group of moons. Peer arrows use the
+same catalog identifiers and system-opening action as Nearby stars.
+A direction without an address, such as the galactic center in the local
+sample, has no travel action. Up remains available on the scope bar.
+
+## Planned regional analysis
+
+Keep System focused on the body and show the selected footprint. For wind
+fetch, compare the upwind rays and two speeds at one site. Call the same
+registered operation as the terminal. Let Back restore the point and
+viewing angle. Request travel separately. The standalone wind-fetch report
+works today.

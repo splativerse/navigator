@@ -383,6 +383,35 @@ int main(int argc, char** argv) {
     check(stands > 1.05 * away_(place("body", "p4")) && stands < .6 * away_(place("body", "p8")), QString("the signs stand %1 pixels from the star, p4 %2 and p8 %3").arg(stands).arg(away_(place("body", "p4"))).arg(away_(place("body", "p8"))));
     say("at", "p4"), wait(800);
     check(told["posts"].toArray().size() == 1 && told["posts"][0]["name"] == "star" && told["posts"][0]["far"].toString().endsWith(" au"), "from the moons of p4 no sign leads to the star");
+    const auto middleOf = [&](const QString& name) {
+        const auto mark = post(name);
+        return (pair(mark["foot"]) + pair(mark["tip"])) * .5;
+    };
+    const auto parent = middleOf("star");
+    sent.clear();
+    click(parent);
+    check(sent.isEmpty(), "selecting a parent sign moved the observer");
+    mouse(QEvent::MouseButtonDblClick, parent);
+    check(sent == QStringList{"at star"}, "the parent arrow did not open the parent scope");
+    sent.clear();
+
+    QJsonObject peer{{"seed",42},{"stated",QJsonObject{{"temperature","5000"}}}};
+    say("neighborhood", QJsonObject{{"hosts",QJsonObject{{"s42",peer}}}});
+    auto signedStar = signs[1].toObject();
+    signedStar["id"] = "s42";
+    signs[1] = signedStar;
+    say("signs", signs), say("at", "star"), wait(800);
+    QStringList visits;
+    pane.nearby.choose = [&](const QString& id, bool open) {
+        visits << (open ? "open " : "select ") + id;
+    };
+    click(middleOf("center"));
+    check(visits.isEmpty(), "a direction with no destination opened a system");
+    const auto neighbor = middleOf("one");
+    click(neighbor);
+    mouse(QEvent::MouseButtonDblClick, neighbor);
+    check(visits == QStringList{"select s42","open s42"} && sent.isEmpty(), "the peer arrow lost its system id");
+    pane.nearby.choose = {};
     say("signs", QJsonArray()), say("at", "star"), wait(800);
     check(told["posts"].toArray().isEmpty(), "a star without neighbors has signs");
     letters::size = 1, click(place("word", "slanted")), click(place("word", "even scale")), wait(400);

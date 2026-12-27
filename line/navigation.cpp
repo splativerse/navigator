@@ -38,6 +38,7 @@ QString properties(const QJsonObject& snapshot, const QString& id, bool focused)
 
 Navigation::Navigation(Link& source, Views views) : link(source), v(views) {
     const auto pick = [this](const QString& id) {
+        if (!current.neighbor.isEmpty()) nearby({},false);
         select(id);
         if (current.atlas.isEmpty()) this->link.send(id,"selection");
     };
@@ -162,6 +163,10 @@ void Navigation::nearby(const QString& id, bool activate) {
         if (id == "home" || !host.isEmpty()) link.send("near " + id,"system");
         return;
     }
+    if (!id.isEmpty() && current.level == scope::local && !current.selection.isEmpty()) {
+        select({});
+        link.send({},"selection");
+    }
     current.neighbor = id;
     v.overview->nearby.selected = v.space->nearby.selected = id;
     v.space->update();
@@ -281,10 +286,11 @@ void Navigation::show() {
     if (!atlas && (link.now.value("settings").toObject()["sync"] == "on" || link.now.value("settings").toObject()["follow"] == "on"))
         current.selection = link.now["selection"].toString();
     select(current.selection);
-    if (!atlas && level != scope::local) nearby(current.neighbor,false);
+    if (!atlas) nearby(current.neighbor,false);
 }
 
 void Navigation::select(const QString& id) {
+    if (current.atlas.isEmpty() && !current.neighbor.isEmpty() && !id.isEmpty()) nearby({},false);
     current.selection = id;
     if (current.atlas.isEmpty()) {
         v.drawing->highlight(id);

@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QPointF>
+#include <QPolygonF>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -106,7 +107,11 @@ class OrbitsPane : public QWidget {
         highlight(id);
         if (selected) selected(id);
     }
-    struct Sign { QString name, far, kind; orbits::Vec way; bool made; }; // made: up, as the stars around are
+    struct Sign { QString name, far, kind; orbits::Vec way; bool made; QString target; };
+    struct SignHit { QPolygonF area; QString id; bool peer; };
+    std::vector<SignHit> signHits;
+    const SignHit* signAt(QPointF p) const;
+    void chooseSign(SignHit sign, bool open);
     struct Spot { QString id, word, line; QPointF middle; double size = 0; QRectF box; }; // line: what a click sends
     Link& link;
     const Look& look;
@@ -154,7 +159,7 @@ class OrbitsPane : public QWidget {
     double reachOf(const QString& id, double mix, bool all) const;       // of the orbits around it, or of the main group of them
     double postsAt(const QString& id, double mix) const;                 // how far from a body the signs stand: just outside of the main group
     std::vector<Sign> signsOf(const QString& id) const;
-    QJsonArray drawSigns(QPainter& g, const std::vector<Sign>& signs) const; // and what it drew, for the test
+    QJsonArray drawSigns(QPainter& g, const std::vector<Sign>& signs); // and what it drew, for the test
     mutable QHash<QString, bool> turned; // the signs whose words run against the arrow
     double extents(const State& s) const;                                // the scale that shows the whole system
     double scaleFor(double reach, double pitch, bool ball = false) const;
