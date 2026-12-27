@@ -35,6 +35,9 @@ if "--help" in sys.argv:
 if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
     if os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights\\nsurface-gravity")
     sys.exit(0 if os.path.exists("{folder}/sky") else 1)
+if "--control-stdin" in sys.argv:
+    assert os.environ.get("QT_FORCE_STDERR_LOGGING") == "1"
+    assert os.environ.get("QT_MESSAGE_PATTERN") == "%{{message}}"
 with open(here + ".pids", "a") as f: print(os.getpid(), file=f)
 with open(here + ".args", "w") as f: print(*sys.argv[1:], sep="\\n", file=f)
 if sys.argv[-1] == "no-such-scene":

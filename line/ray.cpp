@@ -188,6 +188,12 @@ void Ray::start() {
         runs(false);
     });
     if (!walking) walking = walks(program);
+    // Control replies include Qt warnings. Without a controlling terminal
+    // Qt can route them to journald, leaving the first-frame probe waiting.
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert("QT_FORCE_STDERR_LOGGING", "1");
+    env.insert("QT_MESSAGE_PATTERN", "%{message}");
+    process->setProcessEnvironment(env);
     process->start(program, QStringList{"--control-stdin"} << (*walking ? QStringList{"--walk"} : QStringList()) << scene);
     probe();
     said("Ray starts.");
