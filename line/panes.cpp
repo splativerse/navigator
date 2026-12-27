@@ -275,8 +275,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
         if (key == "at" || key == "seed") {
-            settle.stop();
-            moving = false;
+            if (key == "seed") endPan();
             page->close();
             page->ball.clearSelection();
             for (auto* menu : findChildren<QMenu*>()) menu->close();
@@ -611,7 +610,7 @@ void ValuesPane::active(bool is) { resting = !is, rest(title, resting), show(); 
 
 void ValuesPane::show() {
     const auto at = subject();
-    if (!requested.startsWith("why " + at + ".")) {
+    if (requested.section('.', 0, -2) != "why " + at) {
         requested.clear();
         explanation->hide();
     }

@@ -96,6 +96,7 @@ void Navigation::history(bool forward) {
 }
 
 void Navigation::enter(Frame next, bool restore, bool zoom) {
+    if (restoring) return;
     const bool same = next.local == current.local && next.atlas == current.atlas && next.level == current.level;
     if (!restore && !same && !current.local.isEmpty()) {
         past.append(capture());
@@ -104,8 +105,11 @@ void Navigation::enter(Frame next, bool restore, bool zoom) {
     }
     const bool scaleChanged = current.level != next.level;
     acceptFrame = false;
+    const bool crossing = current.local != next.local;
+    const double column = crossing ? 0. : link.now["from"].toDouble();
+    if (crossing || restore) v.drawing->endPan();
     current = next;
-    if (restore && next.column != link.now["from"].toDouble())
+    if (restore && next.column != column)
         link.send("pan " + QString::number(next.column, 'f', 2), "system");
     if (!current.atlas.isEmpty()) {
         v.diagram->display(current.atlas);

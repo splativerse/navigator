@@ -67,6 +67,7 @@ class FigurePane : public QWidget {
     void highlight(const QString& id);
     std::function<void(const QString&)> selected;
     double column() const;
+    void endPan() { settle.stop(); moving = false; }
     ~FigurePane() override;
     std::function<void(QMenu&)> more;              // for a menu beside a body
     std::function<void(const QSize&)> drawn;       // the size of a new figure
