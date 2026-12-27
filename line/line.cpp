@@ -548,7 +548,7 @@ void Line::follow() {
     if (!scene || shown.isEmpty()) return;
     const auto was = world;
     world = body(shown) ? scene(data(), shown, place) : Scene{{}, {}, {}, {}, "There is no " + shown + " any more."};
-    if (!ray || !ray->shows(was.file)) return;
+    if (!ray || !ray->follows(was.file)) return;
     if (!world.refused.isEmpty()) {
         const auto why = std::exchange(world.refused, {});
         world = was, world.refused = why; // Ray still shows it
@@ -673,7 +673,10 @@ QJsonObject Line::json() const {
 QJsonObject Line::everything() const {
     auto o = json();
     if (!graph.isEmpty()) o["graph"] = graph;
-    if (!systems.isEmpty()) o["systems"] = QJsonArray::fromStringList(kept().keys());
+    if (!systems.isEmpty()) {
+        o["systems"] = QJsonArray::fromStringList(kept().keys());
+        o["canFindKinds"] = !kinds().empty();
+    }
     if (ray) {
         o["canFly"] = Ray::knows("fly-to");
         o["canHud"] = Ray::knows("hud");

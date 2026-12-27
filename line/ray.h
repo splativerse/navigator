@@ -51,6 +51,9 @@ class Ray {
     // While Ray loads, only the last of several counts.
     void show(const QString& file, const Goal& to, bool stay);
     bool shows(const QString& file) const { return running() && !file.isEmpty() && (next.file.isEmpty() ? scene : next.file) == file; }
+    // An edit can retry a rejected refresh on the same ground. It cannot
+    // treat that rejected scene as a destination for travel.
+    bool follows(const QString& file) const { return shows(file) || (running() && !file.isEmpty() && retry == file); }
     // Nothing, or what it loads and for how many milliseconds: {"of": "p12", "for": 4000}. At the end
     // {"of": "p12", "done": "shows"}, or "refused", or in what way it ended. Several in a row are one.
     QJsonObject loading() const;
@@ -78,6 +81,7 @@ class Ray {
 
   private:
     std::optional<bool> walking;
+    QString retry;
     QString scene, was;     // was: the one that shows while another one loads by name
     QString trouble, last;  // the last error that it printed, and the last line before its scene came
     bool stays = false;     // it has refused the scene, and shows the one before

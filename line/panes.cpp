@@ -277,6 +277,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
+        if (key == "shown" || key == "loading" || key == "running") page->update();
         if (key == "at" || key == "seed") {
             if (key == "seed") endPan();
             page->close();

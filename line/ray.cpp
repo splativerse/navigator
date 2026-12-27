@@ -154,15 +154,21 @@ QJsonObject Ray::loading() const {
 }
 void Ray::begin(const QString& file) {
     if (!since.isValid()) since.start();
-    scene = file, was.clear(), stays = false;
+    // Keep the last accepted file while a replacement is being probed.
+    // A refusal leaves the renderer anchored to that previous scene.
+    if (!running()) was.clear();
+    else if (ready && !stays) was = scene;
+    retry.clear();
+    scene = file, stays = false;
     loads(loading());
 }
 void Ray::finish(const QString& how) {
     if (!since.isValid()) return;
     auto end = loading();
     end.remove("for"), end["done"] = how;
-    if (how == "refused" && !was.isEmpty()) scene = was; // it still shows that one
-    was.clear();
+    if (how != "refused") retry.clear();
+    if (how == "refused") scene = was; // it still shows that one
+    was.clear(), stays = false;
     since.invalidate();
     loads(end);
 }
@@ -172,6 +178,7 @@ void Ray::open(const QString& address) {
     const auto [file, to, stay] = std::exchange(next, {});
     locating = false, landing.reset();
     begin(file);
+    if (stay && !was.isEmpty()) retry = file;
     if (running()) write({"scene", scene}), probe();
     else start();
     address.isEmpty() ? arrive(to) : write({"goto", address});
@@ -208,9 +215,7 @@ QString Ray::run(const QString& typed) {
     const bool other = args[0] == "scene" && args.size() > 1;
     if (other) { // Ray itself knows its scenes by name, and says so if there is none
         next = {}, locating = false;
-        const auto before = running() ? scene : QString();
         begin(args[1].toString());
-        was = before;
         if (!running()) return start(), QString();
     }
     if (scene.isEmpty()) return "Ray is not here. scene NAME starts it.";
@@ -250,7 +255,7 @@ static QString addressOf(const Ray::Goal::Spot& at, double height) {
 }
 QString Ray::fly(const Goal::Spot& at) {
     if (!knows("fly-to")) return "This renderer supports a direct jump only. Omit fly.";
-    if (!running() || !ready || !next.file.isEmpty() || locating || landing)
+    if (!running() || !ready || since.isValid() || !next.file.isEmpty() || locating || landing)
         return "Wait for the current view to finish loading before flying.";
     // Keep the existing sky and lens. A viewpoint or ground probe would
     // teleport the camera before the flight had even begun.

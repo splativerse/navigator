@@ -892,6 +892,12 @@ def flights(folder):
         until(lambda: len(inside()) > before + 1, "no route to orbit")
         orbit = inside()[-1]
         assert orbit[0] == "fly-to" and len(orbit) == 2 and orbit[1].endswith(",5000000.00,0.00,-90.00"), orbit
+        (folder / "refuses").touch()
+        whole.type("go p4.m1 surface")
+        until(lambda: any(a["to"].get("done") == "refused" for a in one.heard() if a.get("changed") == "loading"), "no refusal")
+        whole.type("go p4.m1 32 N 89 W fly")
+        until(lambda: any("Open this planet" in a.get("refused", "") for a in one.heard()), "flight to a refused body")
+        assert len([a for a in inside() if a[0] == "fly-to"]) == 2
 
 
 def anywhere(folder):
