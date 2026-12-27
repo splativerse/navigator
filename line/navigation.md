@@ -266,6 +266,18 @@ The nearest visible centre wins. The input keeps accumulating independently,
 so fine scrolling can leave a stop. Alignment gives a ring and a name.
 It never sends a selection, opens a card or moves Ray.
 
+![A point marked on the left of the orbital grid as it aligns with p1](figures/orbit-plane.png)
+
+The radial grid in an atlas snapshot uses the same marker, pan and soft
+stops. Its centre is the focus frame's origin. A child's offset is measured
+in that frame. The atlas lays the disc along its first two axes. Spatial
+displays those offsets as X, Y, Z equal to the first, third and negative
+second components, respectively. A child without a measured position
+stays in the list and supplies no stop. The torus tracer has a separate
+surface gesture.
+
+![A measured galaxy frame aligned with an arm 2.114 thousand light years above the origin](figures/atlas-plane.png)
+
 ## Selection card proposal
 
 A click should answer three questions. What did I select, where does it

@@ -1,5 +1,6 @@
 #pragma once
 #include "panes.h"
+#include "spatial_frame.h"
 #include <QJsonArray>
 
 // System and Spatial receive the same snapshot. Gestures request a new
@@ -12,6 +13,7 @@ class ReferencePane : public QWidget {
     struct Target {
         QRectF box;
         QString id;
+        double radius = 0;
     };
     std::vector<Target> targets;
   public:
@@ -19,18 +21,26 @@ class ReferencePane : public QWidget {
         double yaw = .32, tilt = .98, zoom = 1.;
         QPointF pan;
         int scroll = 0;
+        orbits::Vec offset{};
+        orbits::Plane plane;
     };
     Camera camera() const { return view; }
     void restore(const Camera& saved) { view = saved; update(); }
   private:
     Camera view;
     QPointF centre;
-    QPointF last;
+    QPointF last, pressed;
+    bool dragged = false;
+    orbits::View projection;
+    orbits::Plane::Heights heights;
+    QRectF field, reset;
+    double radius = 0;
     double listStart = 0;
     bool turning = false, canScroll = false;
     QString hit(QPointF at) const;
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;

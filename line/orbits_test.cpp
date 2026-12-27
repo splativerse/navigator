@@ -2,6 +2,7 @@
 // them, without a display. A folder as second argument gets pictures.
 #include "letters.h"
 #include "orbits.h"
+#include "reference.h"
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -134,6 +135,40 @@ int main(int argc, char** argv) {
 
     // The pane.
     const Look dark{"dark", "#07090d", "#d6d6cc", "#8b939e", "#3d4653", "#ff6b4a"}, bright{"light", "#ffffff", "#1a1a1a", "#707070", "#cdcdcd", "#b0341e"};
+    {
+        ReferencePane atlas(dark,true);
+        const double u = letters::unit(dark.small,dark.scale);
+        atlas.resize(qRound(900*u),qRound(600*u));
+        atlas.display({{"focus", QJsonObject{{"id","spiral"},{"kind","galaxy"},{"span",1e21}}},
+                       {"childrenCount",2}, {"children", QJsonArray{
+                           QJsonObject{{"id","arm-a"},{"offset",QJsonArray{2e20,1e20,2e19}},{"span",1e20}},
+                           QJsonObject{{"id","arm-b"},{"offset",QJsonArray{-2e20,-1e20,-2e19}},{"span",1e20}}}}});
+        atlas.show();
+        app.processEvents();
+        const auto pointer = [&](QEvent::Type type, QPointF pos, Qt::KeyboardModifiers mods = {}) {
+            pos *= u;
+            QMouseEvent e(type,pos,atlas.mapToGlobal(pos),type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(&atlas,&e);
+        };
+        const QPointF blank(215,270);
+        pointer(QEvent::MouseButtonPress,blank);
+        pointer(QEvent::MouseButtonRelease,blank);
+        const auto mark = atlas.camera().plane.mark;
+        check(mark.has_value(),"mark the measured frame in the atlas");
+        QWheelEvent wheel(blank*u,atlas.mapToGlobal(blank*u),{},{0,120},Qt::NoButton,Qt::ShiftModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(&atlas,&wheel);
+        atlas.repaint();
+        check(atlas.camera().plane.aligned == "arm-a" && atlas.camera().zoom == 1., "atlas plane stops at a measured child");
+        if (argc > 2) atlas.grab().save(QString::fromLocal8Bit(argv[2]) + "/atlas-snap.png");
+        pointer(QEvent::MouseButtonPress,blank,Qt::ControlModifier);
+        pointer(QEvent::MouseMove,blank+QPointF(25,15),Qt::ControlModifier);
+        pointer(QEvent::MouseButtonRelease,blank+QPointF(25,15),Qt::ControlModifier);
+        check(length(atlas.camera().offset)>0 && atlas.camera().offset[1]==0, "atlas pan stays on X/Z");
+        pointer(QEvent::MouseButtonPress,{30,548});
+        pointer(QEvent::MouseButtonRelease,{30,548});
+        check(atlas.camera().plane.mark==mark, "atlas Y reset preserves X/Z after panning");
+    }
     Look look = dark;
     Link link;
     QJsonObject told;

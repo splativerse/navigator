@@ -64,12 +64,17 @@ void ReferencePane::display(const QJsonObject& result) {
     view.scroll = 0;
     view.zoom = 1.;
     view.pan = {};
+    view.offset = {};
+    view.plane = {};
+    turning = false;
     update();
 }
 void ReferencePane::highlight(const QString& id) { selected = id; update(); }
 
 void ReferencePane::paintEvent(QPaintEvent*) {
     targets.clear();
+    field = reset = {};
+    heights.clear();
     const QColor ink(look.ink), thin(look.thin), faint(look.faint), accent(look.accent), page(look.page);
     const QColor blue(look.mode == "light" ? "#145d85" : "#81bddc");
     QPainter g(this);
@@ -104,11 +109,19 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     const double base = h - 40;
     const double r = std::max(16., std::min(split*.414, (base-110)*.45));
     centre = QPointF(split*.50, (84+base)/2);
-    const QPointF c = centre + view.pan;
-    const double co = std::cos(view.yaw), si = std::sin(view.yaw), ct = std::cos(view.tilt), st = std::sin(view.tilt);
-    const auto project = [&](const QJsonArray& pos, double factor) {
-        const double x = pos.at(0).toDouble(), y = pos.at(1).toDouble(), z = pos.at(2).toDouble();
-        return factor * QPointF(co*x-si*y, -(si*x+co*y)*st-ct*z);
+    const double st = std::sin(view.tilt);
+    const double factor = span > 0 ? 2*r*view.zoom/span : 1.;
+    projection = {-view.yaw, view.tilt, view.offset, factor, 0, centre.x()*2, centre.y()*2};
+    const auto screen = [&](orbits::Vec point) { return *projection.project(point) + view.pan; };
+    const QPointF c = screen({});
+    // The atlas authors its disc in the first two axes, with the third
+    // pointing north. Rotate into the shared Y-up display frame once.
+    const auto axes = [](const QJsonArray& a) -> orbits::Vec {
+        return {a.at(0).toDouble(), a.at(2).toDouble(), -a.at(1).toDouble()};
+    };
+    const auto project = [&](const QJsonArray& pos, double scale) {
+        const auto v = axes(pos);
+        return scale * QPointF(orbits::dot(v,projection.right()),-orbits::dot(v,projection.up()));
     };
     const auto dot = [&](QPointF p, const QString& id, double size, QColor color) {
         if (selected == id) color = accent;
@@ -117,7 +130,9 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         g.drawEllipse(p, size, size);
         g.setBrush(Qt::NoBrush);
         if (size > 5.) g.drawEllipse(p, 2., 2.);
-        target({p.x()-10,p.y()-10,20,20}, id);
+        const double pick = std::max(10.,size);
+        target({p.x()-pick,p.y()-pick,2*pick,2*pick}, id);
+        targets.back().radius = pick*u;
     };
     g.save();
     g.setClipRect(QRectF(0,76,split,base-76));
@@ -135,15 +150,22 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         }
     }
     else if (spatial && span > 0) {
+        radius = span / 2;
+        field = QRectF(0, 76*u, split*u, (base-100)*u);
+        const auto raised = screen({0,view.plane.y,0});
+        g.setClipRect(QRectF(0,76,split,base-100));
         g.setPen(QPen(faint, 1.));
-        for (int k = 1; k <= 4; ++k) g.drawEllipse(c, k*r*view.zoom/4, k*r*view.zoom*std::abs(st)/4);
+        for (int k = 1; k <= 4; ++k) g.drawEllipse(raised, k*r*view.zoom/4, k*r*view.zoom*std::abs(st)/4);
         for (int i = 0; i < 12; ++i) {
             const double a = tau*i/12+view.yaw;
-            g.drawLine(c, c + r*view.zoom*QPointF(std::cos(a), std::sin(a)*st));
+            g.drawLine(raised, raised + r*view.zoom*QPointF(std::cos(a), std::sin(a)*st));
         }
         g.setPen(thin);
         g.drawLine(c-QPointF(5,0), c+QPointF(5,0));
         g.drawLine(c-QPointF(0,5), c+QPointF(0,5));
+        if (field.contains(c*u)) heights.emplace_back(idOf(focus), 0);
+        if (view.plane.aligned == idOf(focus)) g.setPen(accent), g.drawEllipse(c, 9., 9.);
+        if (view.plane.y) g.drawLine(c,raised);
     } else if (!spatial) {
         g.setPen(faint);
         for (int i = 1; i <= 3; ++i) g.drawEllipse(c, r*i*.32, r*i*.32);
@@ -158,10 +180,11 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         double radius = 4.;
         if (spatial) {
             if (span <= 0 || offset.size() != 3) continue;
-            const double factor = 2*r*view.zoom/span;
-            p = c + project(offset, factor);
-            if (p.x() < 0 || p.x() > split || p.y() < 84 || p.y() > base) continue;
-            const auto foot = c + project({offset.at(0), offset.at(1), 0}, factor);
+            const auto point = axes(offset);
+            p = screen(point);
+            if (!field.contains(p*u)) continue;
+            if (std::hypot(point[0],point[2]) <= span/2) heights.emplace_back(idOf(item),point[1]);
+            const auto foot = screen({point[0],view.plane.y,point[2]});
             g.setPen(thin);
             g.drawLine(p, foot);
             radius = std::clamp(item["span"].toDouble()*factor*.5, 3.5, r);
@@ -180,16 +203,39 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         }
         const auto id = idOf(item);
         dot(p,id,radius,blue);
+        if (spatial && view.plane.aligned == id) g.setPen(accent), g.drawEllipse(p,radius+4,radius+4);
         if (i < 10 || id == selected) {
-            QRectF label(std::clamp(p.x()-52, 4., split-108), p.y()+9, 104, 20);
+            const double below = p.y() + std::max(9.,radius+5);
+            const double top = spatial && below + 20 > base-24 ? p.y()-radius-25 : below;
+            QRectF label(std::clamp(p.x()-52, 4., split-108), top, 104, 20);
             g.fillRect(label, QColor::fromRgb(page.red(),page.green(),page.blue(),165));
             text(label, id, id == selected ? accent : ink, false, true);
             target(label, id);
         }
     }
+    if (spatial && view.plane.mark) {
+        const auto mark = *view.plane.mark;
+        const auto p = screen(mark);
+        g.setPen(QPen(accent, 1, Qt::DashLine));
+        g.drawLine(p,screen({mark[0],0,mark[2]}));
+        g.setPen(QPen(accent,1.5));
+        g.drawEllipse(p,5.,5.);
+        g.drawLine(p-QPointF(11,0),p+QPointF(11,0));
+        g.drawLine(p-QPointF(0,11),p+QPointF(0,11));
+    }
     g.restore();
-    if (spatial && span > 0)
-        text({12,base-23,split-22,22}, "Grid diameter   " + scope::distance(span/view.zoom), thin);
+    if (spatial && span > 0 && (view.plane.mark || view.plane.y || !view.plane.aligned.isEmpty())) {
+        reset = QRectF(10*u,(base-24)*u,62*u,24*u);
+        text({12,base-23,60,22}, "reset Y", thin);
+        const auto measure = [](double v) {
+            if (v == 0) return QString("0");
+            return (v < 0 ? "−" : "") + scope::distance(std::abs(v));
+        };
+        auto label = "Y " + measure(view.plane.y) + "  " + view.plane.aligned;
+        if (view.plane.mark) label += "   X " + measure((*view.plane.mark)[0]) + "   Z " + measure((*view.plane.mark)[2]);
+        text({80,base-23,split-85,22}, label, accent);
+    } else if (spatial && span > 0)
+        text({12,base-23,split-22,22}, "Grid diameter   " + scope::distance(span), thin);
     else if (!spatial)
         text({12,base-23,split-22,22}, "Schematic   /   " + role(focus), thin);
     double y = 86;
@@ -245,32 +291,54 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     }
     g.setPen(faint);
     g.drawLine(QPointF(14,base), QPointF(w-14,base));
-    text({14,base+5,w-28,29}, spatial ? "Drag to turn   /   Wheel on a marker to enter   /   Esc clears selection" :
+    text({14,base+5,w-28,29}, spatial ? "Drag to turn   /   Ctrl+drag X/Z   /   Shift+wheel Y   /   Wheel on a marker to enter" :
         "Select to highlight   /   Double-click to enter   /   Esc clears selection", thin);
 }
 
 QString ReferencePane::hit(QPointF at) const {
     for (auto i = targets.rbegin(); i != targets.rend(); ++i)
-        if (i->box.contains(at)) return i->id;
+        if (i->box.contains(at) && (!i->radius || QLineF(at,i->box.center()).length() <= i->radius)) return i->id;
     return {};
 }
 void ReferencePane::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
-    last = e->position();
+    pressed = last = e->position();
+    turning = dragged = false;
+    if (reset.contains(last)) return view.plane.reset(), update();
     const auto id = hit(last);
-    turning = spatial && id.isEmpty();
-    if (select) select(id);
+    turning = field.contains(last) && (id.isEmpty() || (e->modifiers() & Qt::ControlModifier));
+    if (!turning && select) select(id);
+}
+void ReferencePane::mouseReleaseEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton || !std::exchange(turning,false) || dragged || e->modifiers()) return;
+    if (!field.contains(e->position()) || !hit(e->position()).isEmpty()) return;
+    const auto at = e->position()/letters::unit(look.small,look.scale) - view.pan;
+    const auto mark = projection.onPlane(at,view.plane.y);
+    if (mark && std::hypot((*mark)[0],(*mark)[2]) <= radius) {
+        view.plane.mark = *mark;
+        (*view.plane.mark)[1] = view.plane.y;
+        update();
+    }
+    if (select) select({});
 }
 void ReferencePane::mouseMoveEvent(QMouseEvent* e) {
     if (turning && (e->buttons() & Qt::LeftButton)) {
-        const auto d = e->position() - last;
-        view.yaw += d.x()*.008;
-        view.tilt = std::clamp(view.tilt - d.y()*.008, -1.57, 1.57);
+        if (!dragged && (e->position()-pressed).manhattanLength() <= 4) return;
+        dragged = true;
+        const auto d = (e->position() - last)/letters::unit(look.small,look.scale);
+        if (e->modifiers() & Qt::ControlModifier) {
+            projection.target = view.offset;
+            projection.push(d.x(),d.y());
+            view.offset = projection.target;
+        } else {
+            view.yaw += d.x()*.008;
+            view.tilt = std::clamp(view.tilt - d.y()*.008, -1.57, 1.57);
+        }
         last = e->position();
         update();
     }
     const auto id = hit(e->position());
-    setCursor(!id.isEmpty() ? Qt::PointingHandCursor : spatial ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    setCursor(!id.isEmpty() || reset.contains(e->position()) ? Qt::PointingHandCursor : spatial ? Qt::OpenHandCursor : Qt::ArrowCursor);
     if (toolTip() != id) setToolTip(id);
 }
 void ReferencePane::mouseDoubleClickEvent(QMouseEvent* e) {
@@ -285,12 +353,19 @@ void ReferencePane::contextMenuEvent(QContextMenuEvent* e) {
     menu.exec(e->globalPos());
 }
 void ReferencePane::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Escape && selected.isEmpty() && view.plane.mark)
+        return view.plane.mark.reset(), update();
     if (e->key() == Qt::Key_Escape && select) return select({});
     if (e->key() == Qt::Key_Backspace && !parentId.isEmpty() && browse) return browse(parentId);
     if (e->key() == Qt::Key_Return && !selected.isEmpty() && browse) return browse(selected);
     QWidget::keyPressEvent(e);
 }
 void ReferencePane::wheelEvent(QWheelEvent* e) {
+    if (field.contains(e->position()) && (e->modifiers() & Qt::ShiftModifier)) {
+        const auto d = e->angleDelta();
+        if (!d.isNull()) view.plane.scroll((d.y() ? d.y() : d.x())/120.,radius/4,projection.scale,heights);
+        return update();
+    }
     const int dy = e->angleDelta().y();
     if (!dy) return;
     const auto id = hit(e->position());
