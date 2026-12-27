@@ -18,6 +18,7 @@ class QMenu;
 class QScrollArea;
 class Past;
 class QTreeWidget;
+class QTextEdit;
 struct Entry;
 
 // The colors of the figure (figure/painters.py).
@@ -65,6 +66,7 @@ class FigurePane : public QWidget {
     FigurePane(Link& link, const Look& look, const QString& program);
     void highlight(const QString& id);
     std::function<void(const QString&)> selected;
+    double column() const;
     ~FigurePane() override;
     std::function<void(QMenu&)> more;              // for a menu beside a body
     std::function<void(const QSize&)> drawn;       // the size of a new figure
@@ -144,7 +146,9 @@ class ValuesPane : public QWidget {
     const Look& look;
     QLabel* title;
     QTreeWidget* rows;
-    QString selected;
+    QTextEdit* explanation;
+    QString selected, requested;
+    void explain(const QString& property);
     QString subject() const { return selected.isEmpty() ? link.now["at"].toString() : selected; }
     bool resting = false;
     bool whole = false; // all of them, or only those that one asks for first

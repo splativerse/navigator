@@ -26,6 +26,7 @@ class Navigation {
     struct Frame {
         QString local, selection;
         int level = scope::local;
+        double column = 0;
         QJsonObject atlas;
         ReferencePane::Camera diagram, map;
         std::optional<OrbitsPane::Camera> camera;
@@ -34,8 +35,11 @@ class Navigation {
     Views v;
     Frame current;
     QList<Frame> past, future;
-    std::optional<Frame> restoring;
-    std::optional<int> comparison;
+    struct Pending {
+        bool forward;
+        Frame departure, destination;
+    };
+    std::optional<Pending> restoring;
     bool acceptFrame = true;
 
     Frame capture() const;

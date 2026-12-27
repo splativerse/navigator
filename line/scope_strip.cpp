@@ -103,7 +103,7 @@ void ScopeAxis::frame(const QJsonObject& snapshot, const QString& selection) {
         else marks.insert(m+1, Mark{n, name, id, {}, {}});
     }
     refresh();
-    mark(scope::local, false);
+    mark(scope::local);
 }
 
 void ScopeAxis::refresh() {
@@ -131,16 +131,14 @@ void ScopeAxis::arrange() {
 }
 
 bool ScopeAxis::active(const Mark& m) const {
-    if (measured) return m.power == power;
     if (browsing) return m.object == current;
-    if (!measured && power == scope::local)
+    if (power == scope::local)
         return current.isEmpty() ? m.power == scope::local : m.object == current;
     return m.power == power;
 }
 
-void ScopeAxis::mark(int exponent, bool comparison) {
+void ScopeAxis::mark(int exponent) {
     power = exponent;
-    measured = comparison;
     for (const auto& m : marks)
         if (active(m) && reveal) { reveal(int(m.tick.center().x())); break; }
     update();
@@ -159,7 +157,7 @@ void ScopeAxis::paintEvent(QPaintEvent*) {
         const auto& m = marks[i];
         const bool on = active(m);
         const double x = std::round(m.tick.center().x());
-        const bool selected = !measured && !picked.isEmpty() && picked == m.object;
+        const bool selected = !picked.isEmpty() && picked == m.object;
         g.setPen(on || selected ? accent : !enabled(m) ? faint : hovered == i || !m.object.isEmpty() ? ink : thin);
         g.drawText(m.label, Qt::AlignCenter, m.name);
         if (!m.name.isEmpty() || on || hovered == i || (m.power % 3 == 0 && m.tick.width() > 21*u))
@@ -176,14 +174,12 @@ int ScopeAxis::hit(QPointF at) const {
     return -1;
 }
 bool ScopeAxis::enabled(const Mark& m) const {
-    return measured || !m.object.isEmpty() || (!browsing && (m.power == scope::region || m.power == scope::reality));
+    return !m.object.isEmpty() || (!browsing && (m.power == scope::region || m.power == scope::reality));
 }
 
 void ScopeAxis::open(const Mark& m) {
     if (!enabled(m)) return;
-    if (measured) {
-        if (reference) reference(m.power);
-    } else if (browsing) {
+    if (browsing) {
         if (browse && current != m.object) browse(m.object);
     } else if (!m.object.isEmpty()) {
         if (activate) activate(m.object);
@@ -196,9 +192,10 @@ void ScopeAxis::mouseMoveEvent(QMouseEvent* e) {
     setCursor(i >= 0 && enabled(marks[i]) ? Qt::PointingHandCursor : Qt::ArrowCursor);
     if (i < 0) return setToolTip("Powers of ten in metres");
     const auto& m = marks[i];
-    if (!enabled(m)) return setToolTip("No object on this path. Choose Compare to explore widths.");
-    setToolTip(measured ? scope::distance(std::pow(10., m.power)) + " across" :
-        "Open " + (m.object.isEmpty() ? m.name : m.object));
+    const auto width = QString("10^%1 m   ·   ").arg(m.power) + scope::distance(std::pow(10., m.power));
+    if (!enabled(m)) return setToolTip(width + "\nNo measured object here on this path");
+    const auto name = m.object.isEmpty() ? m.name : m.object;
+    setToolTip((active(m) ? "Viewing " : "Open ") + name + "\n" + width);
 }
 void ScopeAxis::leaveEvent(QEvent*) { hovered = -1; update(); }
 void ScopeAxis::mousePressEvent(QMouseEvent* e) {
@@ -211,7 +208,6 @@ void ScopeAxis::wheelEvent(QWheelEvent* e) {
     const int steps = wheel / 120;
     wheel %= 120;
     if (!steps) return;
-    if (measured && reference) return reference(std::clamp(power + steps, scope::first, scope::reality));
     auto here = std::find_if(marks.begin(), marks.end(), [this](const Mark& m) { return active(m); });
     if (here == marks.end()) return;
     const int delta = steps > 0 ? 1 : -1;
@@ -247,7 +243,7 @@ void ScopeStrip::refresh() {
                                   "QToolButton {color:%3; background:%1; border:0; padding:%4px;}"
                                   "QToolButton:hover {color:%5; background:%2;} QMenu::item:disabled {color:%5;}")
                          .arg(look.page, look.faint, look.thin, QString::number(gap), look.ink));
-    controls->setStyleSheet(trail->styleSheet() + QString("QToolButton:disabled {color:%1;} QToolButton:checked {color:%2;}").arg(look.faint, look.accent));
+    controls->setStyleSheet(trail->styleSheet() + QString("QToolButton:disabled {color:%1;} QLabel {color:%2;}").arg(look.faint, look.accent));
     controls->setFont(axis->font());
     trail->setFont(axis->font());
     for (auto* button : trail->findChildren<QToolButton*>()) button->setFont(axis->font());

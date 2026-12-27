@@ -44,10 +44,6 @@ Navigation::Navigation(Link& source, Views views) : link(source), v(views) {
         next.local = current.local;
         enter(next);
     };
-    const auto compare = [this](int level) {
-        comparison = level;
-        show();
-    };
     for (auto* strip : {v.system, v.spatial}) {
         strip->axis->activate = strip->axis->browse = activate;
         strip->axis->select = [this](int level) {
@@ -56,7 +52,6 @@ Navigation::Navigation(Link& source, Views views) : link(source), v(views) {
             next.level = level;
             enter(next);
         };
-        strip->axis->reference = compare;
     }
     v.drawing->selected = v.space->selected = pick;
     v.facts->setTextFormat(Qt::PlainText);
@@ -65,20 +60,10 @@ Navigation::Navigation(Link& source, Views views) : link(source), v(views) {
         pane->back = local;
         pane->select = pick;
     }
-    for (auto* pane : {v.overview, v.comparison}) {
-        pane->selectedPower = compare;
-        pane->back = [this, local] {
-            if (!comparison) return local();
-            comparison.reset();
-            show();
-        };
-    }
-    v.comparison->reality->zoom = [this](QWheelEvent* e) {
-        if (comparison) v.comparison->step(e->angleDelta().y() / 120);
-        else QApplication::sendEvent(v.space, e);
-    };
+    v.overview->back = v.comparison->back = local;
+    v.comparison->reality->zoom = [this](QWheelEvent* e) { QApplication::sendEvent(v.space, e); };
     v.space->scopeChanged = [this](int level) {
-        if (!current.atlas.isEmpty() || comparison || current.level == level) return;
+        if (!current.atlas.isEmpty() || current.level == level) return;
         // Continuous zoom is a camera edit, not a series of history entries.
         current.level = level;
         current.selection.clear();
@@ -90,6 +75,7 @@ Navigation::Navigation(Link& source, Views views) : link(source), v(views) {
 
 Navigation::Frame Navigation::capture() const {
     Frame saved = current;
+    saved.column = v.drawing->column();
     saved.diagram = v.diagram->camera();
     saved.map = v.map->camera();
     saved.camera = v.space->camera();
@@ -101,11 +87,12 @@ void Navigation::history(bool forward) {
     auto& from = forward ? future : past;
     if (restoring || from.isEmpty()) return;
     acceptFrame = false;
+    if (from.last().local != current.local) {
+        restoring = Pending{forward, capture(), from.last()};
+        return link.send("at " + restoring->destination.local, "system");
+    }
     (forward ? past : future).append(capture());
-    auto next = from.takeLast();
-    if (next.local == current.local) return enter(next, true);
-    restoring = next;
-    link.send("at " + next.local, "system");
+    enter(from.takeLast(), true);
 }
 
 void Navigation::enter(Frame next, bool restore, bool zoom) {
@@ -117,8 +104,9 @@ void Navigation::enter(Frame next, bool restore, bool zoom) {
     }
     const bool scaleChanged = current.level != next.level;
     acceptFrame = false;
-    comparison.reset();
     current = next;
+    if (restore && next.column != link.now["from"].toDouble())
+        link.send("pan " + QString::number(next.column, 'f', 2), "system");
     if (!current.atlas.isEmpty()) {
         v.diagram->display(current.atlas);
         v.map->display(current.atlas);
@@ -149,6 +137,12 @@ void Navigation::open(const QString& id) {
 
 void Navigation::event(const QJsonObject& change) {
     const auto key = change["changed"].toString();
+    if (restoring) {
+        const auto entry = change["entry"].toObject();
+        if (entry["done"].toBool() && entry["by"] == "system" &&
+            entry["command"] == "at " + restoring->destination.local)
+            restoring.reset(); // Completed without an at change, leave both stacks alone.
+    }
     const bool initial = change.contains("now");
     if (initial || key == "seed" || key == "bodies") {
         past.clear();
@@ -156,7 +150,6 @@ void Navigation::event(const QJsonObject& change) {
         restoring.reset();
         if (initial || key == "seed") {
             current = {};
-            comparison.reset();
             acceptFrame = initial;
         }
         current.local = link.now["at"].toString();
@@ -167,7 +160,11 @@ void Navigation::event(const QJsonObject& change) {
         Frame next;
         next.local = link.now["at"].toString();
         const auto target = std::exchange(restoring, {});
-        if (target && target->local == next.local) return enter(*target, true);
+        if (target && target->destination.local == next.local) {
+            (target->forward ? future : past).removeLast();
+            (target->forward ? past : future).append(target->departure);
+            return enter(target->destination, true);
+        }
         return enter(next);
     }
     if (!initial && key != "graph") return;
@@ -185,13 +182,13 @@ void Navigation::event(const QJsonObject& change) {
 }
 
 void Navigation::show() {
-    const auto level = comparison.value_or(current.level);
-    const bool atlas = !current.atlas.isEmpty() && !comparison;
+    const auto level = current.level;
+    const bool atlas = !current.atlas.isEmpty();
     if (atlas) {
         present(v.summary, v.diagram);
         present(v.projection, v.map);
     } else {
-        if (!comparison && level == scope::local) {
+        if (level == scope::local) {
             const bool hidden = v.summary->currentWidget() != v.drawing;
             present(v.summary, v.drawing);
             if (hidden) v.drawing->draw();
@@ -199,7 +196,7 @@ void Navigation::show() {
             v.overview->showScope(level);
             present(v.summary, v.overview);
         }
-        if (comparison || level == scope::reality) {
+        if (level == scope::reality) {
             v.comparison->showScope(level);
             present(v.projection, v.comparison);
         } else present(v.projection, v.space);
@@ -221,7 +218,7 @@ void Navigation::select(const QString& id) {
     }
     for (auto* strip : {v.system, v.spatial}) {
         strip->frame(current.atlas, id);
-        strip->axis->mark(comparison.value_or(current.level), comparison.has_value());
+        strip->axis->mark(current.level);
     }
     controls();
 }
@@ -251,20 +248,29 @@ void Navigation::controls() {
             bar->removeAction(item);
             item->deleteLater();
         }
-        if (comparison) {
-            bar->addAction("Done", bar, [this] { comparison.reset(); show(); });
-            auto* width = bar->addAction("Compare widths   /   " + scope::distance(std::pow(10., *comparison)));
-            width->setCheckable(true);
-            width->setChecked(true);
-            continue;
-        }
         bar->addAction("‹ Back", bar, [this] { history(false); })->setEnabled(!past.isEmpty());
         bar->addAction("Forward ›", bar, [this] { history(true); })->setEnabled(!future.isEmpty());
         bar->addSeparator();
-        if (atlas) bar->addAction("Local system", bar, [this] { v.diagram->back(); });
-        else if (link.now.value("graph").toObject()["profile"] == "atlas")
-            bar->addAction("Atlas", bar, [this] { link.send("graph near any 0 0 0", "system"); })->setToolTip("Browse the example atlas from its origin");
-        bar->addAction("Compare", bar, [this] { comparison = 0; show(); });
+        const auto systems = link.now.value("systems").toArray();
+        const bool hasAtlas = link.now.value("graph").toObject()["profile"] == "atlas";
+        if (atlas || hasAtlas || !systems.isEmpty()) {
+            auto* explore = new QToolButton;
+            explore->setText("Explore");
+            explore->setPopupMode(QToolButton::InstantPopup);
+            auto* menu = new QMenu(explore);
+            if (atlas) menu->addAction("Return to local system", menu, [this] { v.diagram->back(); });
+            else if (hasAtlas) menu->addAction("Example atlas", menu, [this] { link.send("graph near any 0 0 0", "system"); });
+            if (!systems.isEmpty()) menu->addSection("Load system");
+            for (const auto& system : systems) {
+                const auto name = system.toString();
+                static const QRegularExpression token("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\\z");
+                if (!token.match(name).hasMatch()) continue;
+                const auto title = name == "kinds" ? "Planet types" : name == "sun" ? "Solar system" : name;
+                menu->addAction(title, menu, [this, name] { link.send("load " + name, "system"); });
+            }
+            explore->setMenu(menu);
+            bar->addWidget(explore);
+        }
         bar->addSeparator();
         if (wide) {
             bar->addAction("Return to " + current.local, bar, [this] { open(current.local); });
@@ -272,21 +278,23 @@ void Navigation::controls() {
                 if (level.power == current.level) bar->addAction(level.name)->setEnabled(false);
             continue;
         }
-        if (ids.size() > 1)
-            bar->addAction("↑ Up", bar, [this, ids] { open(ids.at(ids.size()-2)); })->setToolTip("Open " + ids.at(ids.size()-2));
         for (int i = 0; i < ids.size(); ++i) {
             const auto id = ids.at(i);
             const bool last = i == ids.size()-1;
-            const auto label = (i ? "›  " : atlas ? "Atlas  /  " : "Local  /  ") + id;
-            auto* crumb = bar->addAction(label);
+            auto system = QFileInfo(link.now["seed"].toString()).completeBaseName();
+            if (system.startsWith("kept-")) system.remove(0, 5);
+            if (system == "kinds") system = "Planet types";
+            if (system.isEmpty() || system.front().isDigit()) system = "Local";
+            const auto label = (i ? QString("›  ") : (atlas ? QString("Atlas") : system) + "  /  ") + id;
             if (last) {
-                crumb->setCheckable(true);
-                crumb->setChecked(true);
-                QObject::connect(crumb, &QAction::triggered, bar, [crumb] { crumb->setChecked(true); });
-            } else QObject::connect(crumb, &QAction::triggered, bar, [this, id] { open(id); });
-            crumb->setToolTip(last ? "Current focus" : "Open " + id);
+                auto* focus = new QLabel(label);
+                focus->setTextFormat(Qt::PlainText);
+                focus->setFont(bar->font());
+                focus->setMargin(4);
+                bar->addWidget(focus);
+            } else bar->addAction(label, bar, [this, id] { open(id); })->setToolTip("Open " + id);
         }
-        if (!current.selection.isEmpty() && current.selection != current.local) {
+        if (atlas && !current.selection.isEmpty() && current.selection != ids.value(ids.size()-1)) {
             bar->addSeparator();
             bar->addAction("Open " + current.selection, bar, [this] { open(current.selection); });
         }

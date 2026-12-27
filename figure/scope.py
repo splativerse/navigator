@@ -340,8 +340,11 @@ class Scope:
                         room = self.column - 16 if there else self.column / 2 - 4
                         self.scale = min(self.scale, room / (wide[i] + there))
 
-        self.heading()
-        y = 74
+        # The live window owns the path. A standalone export needs its own.
+        self.embedded = turning
+        if not self.embedded:
+            self.heading()
+        y = 18 if self.embedded else 74
         if above:
             y = self.squares(y + 6) + 14
         y = self.lines(y) + 10
@@ -470,7 +473,8 @@ class Scope:
         if self.majors:
             self.distances(y, line)
 
-        self.way_up(line)
+        if not self.embedded:
+            self.way_up(line)
         if self.turning:
             self.ball(line)
         else:

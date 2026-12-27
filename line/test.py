@@ -746,7 +746,7 @@ def two_navigators(folder):
             # What the filter holds back steps back in both, but never the body at the left.
             whole.type("up")
             whole.type("filter class=rock")
-            one.follows("p4", back=4), two.follows("p4", back=4)  # three moons, and the star on the way back
+            one.follows("p4", back=3), two.follows("p4", back=3)  # three moons. The star is in the window breadcrumb.
             whole.type("filter")
             one.follows("p4", back=0), two.follows("p4", back=0)
             whole.type("at p4.m1")

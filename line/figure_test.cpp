@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     };
     // Where the figure has a body: the first point that opens its card.
     const auto find = [&](const QString& id) {
-        for (int y = 200; y < 300; y += 8)
+        for (int y = 144; y < 244; y += 8)
             for (int x = 40; x < page->width(); x += 8) {
                 click(QPointF(x, y));
                 const bool found = card["card"] == id;

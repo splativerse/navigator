@@ -5,7 +5,7 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
-// Each name and its exponent are one target. Compare enables all widths.
+// A name and its exponent are a single target.
 class ScopeAxis : public QWidget {
     struct Mark {
         int power;
@@ -20,7 +20,6 @@ class ScopeAxis : public QWidget {
     QJsonArray route, spans;
     bool browsing = false;
     int power = scope::local, hovered = -1, wheel = 0;
-    bool measured = false;
     void follow(bool reset);
     void arrange();
     bool enabled(const Mark& mark) const;
@@ -36,9 +35,9 @@ class ScopeAxis : public QWidget {
 
   public:
     ScopeAxis(Link& source, const Look& look);
-    std::function<void(int)> select, reference;
+    std::function<void(int)> select;
     std::function<void(int)> reveal;
-    void mark(int exponent, bool comparison);
+    void mark(int exponent);
     std::function<void(const QString&)> browse;
     std::function<void(const QString&)> activate;
     void frame(const QJsonObject& snapshot, const QString& selection = {});

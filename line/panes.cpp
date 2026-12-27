@@ -21,6 +21,7 @@
 #include <QStyle>
 #include <QToolTip>
 #include <QTreeWidget>
+#include <QTextEdit>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -274,6 +275,8 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
         if (key == "at" || key == "seed") {
+            settle.stop();
+            moving = false;
             page->close();
             page->ball.clearSelection();
             for (auto* menu : findChildren<QMenu*>()) menu->close();
@@ -284,6 +287,10 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
 }
 
 FigurePane::~FigurePane() { figure::end(drawing); }
+
+double FigurePane::column() const {
+    return moving ? from : link.now["from"].toDouble();
+}
 
 void FigurePane::highlight(const QString& id) {
     if (id == page->open) return;
@@ -529,17 +536,26 @@ void LinePane::paste(const QString& file, const QString& of) {
 
 // ---- The values
 
-ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), title(new QLabel), rows(new QTreeWidget) {
+ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), title(new QLabel), rows(new QTreeWidget), explanation(new QTextEdit) {
+    explanation->setReadOnly(true);
+    explanation->setAccessibleName("Property explanation");
+    explanation->setFrameShape(QFrame::NoFrame);
+    explanation->hide();
+    title->setTextFormat(Qt::PlainText);
     setFocusProxy(rows);
     resized();
     rows->setColumnCount(3), rows->setHeaderHidden(true), rows->setRootIsDecorated(false), rows->setIndentation(0);
     rows->setFrameShape(QFrame::NoFrame), rows->setFocusPolicy(Qt::NoFocus), rows->setSelectionMode(QAbstractItemView::NoSelection), rows->setContextMenuPolicy(Qt::CustomContextMenu);
     rows->header()->setStretchLastSection(false), rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents), rows->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* all = new QVBoxLayout(this);
-    all->setContentsMargins(0, 0, 0, 0), all->setSpacing(0), all->addWidget(title), all->addWidget(rows, 1);
+    all->setContentsMargins(0, 0, 0, 0), all->setSpacing(0), all->addWidget(title), all->addWidget(rows, 3);
+    all->addWidget(explanation, 2);
+    rows->setCursor(Qt::PointingHandCursor);
+    rows->setHeaderHidden(false);
+    rows->setHeaderLabels({"Explain", "Value", "Unit"});
     connect(rows, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* row) {
         if (row->data(0, Qt::UserRole).toBool()) return whole = !whole, QTimer::singleShot(0, this, [this] { show(); });
-        this->link.send("why " + subject() + "." + row->text(0), "values");
+        explain(row->text(0));
     });
     connect(rows, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& at) {
         const auto* row = rows->itemAt(at);
@@ -548,16 +564,44 @@ ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), t
         QMenu menu(this);
         menu.addSection(name);
         menu.addAction("State it", [this, name] { this->link.send("state " + name, "values"); if (this->link.typing) this->link.typing(); });
-        menu.addAction("Why", [this, name] { this->link.send("why " + name, "values"); });
         menu.exec(rows->viewport()->mapToGlobal(at));
     });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
-        if (o.contains("now") || key == "at" || key == "bodies") show();
+        if (o.contains("now") || key == "at" || key == "bodies") {
+            requested.clear();
+            explanation->hide();
+            show();
+        }
+        const auto e = o["entry"].toObject();
+        if (requested.isEmpty() || !e["done"].toBool() || e["by"] != "values" || e["command"] != requested) return;
+        const auto text = e["details"].toObject()["text"].toString();
+        auto answer = e["summary"].toString();
+        if (!text.isEmpty()) answer += "\n" + text;
+        if (e.contains("refused")) answer = e["refused"].toString();
+        explanation->setPlainText(answer.trimmed());
     });
 }
 
+void ValuesPane::explain(const QString& property) {
+    const auto query = "why " + subject() + "." + property;
+    if (requested == query) {
+        requested.clear();
+        return explanation->hide();
+    }
+    requested = query;
+    explanation->setPlainText("Reading " + property + "…");
+    explanation->show();
+    link.send(query, "values");
+}
+
 void ValuesPane::resized() {
+    explanation->setFont(letters::font(look.small, look.scale));
+    explanation->setStyleSheet(QString("QTextEdit {background:%1; color:%2; border-top:1px solid %3; padding:4px;}")
+                                  .arg(look.page, look.ink, look.faint));
+    rows->header()->setFont(explanation->font());
+    rows->header()->setStyleSheet(QString("QHeaderView::section {background:%1; color:%2; border:0; padding:3px;}")
+                                      .arg(look.page, look.thin));
     title->setFont(letters::font(look.large, look.scale)), title->setContentsMargins(8, 8, 8, 4);
     rows->setFont(letters::font(look.small, look.scale)), rows->setMinimumWidth(0);
     show();
@@ -567,6 +611,10 @@ void ValuesPane::active(bool is) { resting = !is, rest(title, resting), show(); 
 
 void ValuesPane::show() {
     const auto at = subject();
+    if (!requested.startsWith("why " + at + ".")) {
+        requested.clear();
+        explanation->hide();
+    }
     title->setText((selected.isEmpty() ? "Focus   " : "Selected   ") + at);
     rows->clear();
     for (const auto& b : link.now["bodies"].toArray()) {
@@ -582,7 +630,8 @@ void ValuesPane::show() {
             const auto value = none ? "-" : v["value"].isString() ? v["value"].toString() : QString::number(v["value"].toDouble(), 'g', 5);
             // The signs of the figure.
             auto* row = new QTreeWidgetItem(rows, {name, (none ? "" : origin == "drawn" ? "*" : origin == "follows" ? "=" : "") + value, v["unit"].toString()});
-            row->setToolTip(1, none ? v["none"].toString() : origin);
+            for (int column = 0; column < 3; ++column)
+                row->setToolTip(column, "Why " + name + "?  " + (none ? v["none"].toString() : origin));
         }
         auto* more = new QTreeWidgetItem(rows, {whole ? "fewer" : "more", whole ? QString() : QString::number(left)});
         more->setData(0, Qt::UserRole, true), more->setForeground(0, QColor(resting ? look.thin : look.accent)), more->setForeground(1, more->foreground(0));

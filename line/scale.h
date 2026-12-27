@@ -2,26 +2,23 @@
 #include "reality.h"
 #include <optional>
 
-// A local ruler. Neither zoom nor choosing a reference changes the session.
+// System summary for stellar distances and the interactive periodic view.
 class ScalePane : public QWidget {
   public:
     ScalePane(Link &link, const Look &look, bool spatial = false);
     RealityPane* reality;
     std::function<void(QMenu &)> more;
-    double metres() const;
-    void choose(int exponent);
     void showScope(int exponent);
-    void step(int delta);
-    std::function<void(int)> selectedPower;
     std::function<void()> back;
-    std::optional<double> subjectDiameter() const;
 
   private:
     const Link &link;
     const Look &look;
-    int power = 0, wheel = 0;
+    int power = 18;
+    struct Sample { QPointF point; QString description; };
+    std::vector<Sample> samples;
+    void mouseMoveEvent(QMouseEvent*) override;
     void paintEvent(QPaintEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
-    void wheelEvent(QWheelEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
 };

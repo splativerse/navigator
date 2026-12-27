@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
     for (const auto* id : {"b1", "b2"}) {
         s.say("at", id), s.wait(1300);
         check(s.belt(id)["dots"].toInt() == 600, QString("%1 shows %2 of 600 dots").arg(id).arg(s.belt(id)["dots"].toInt()));
-        check(s.told["stands"] == "star" && s.spot("path", id).x() > 0, QString("the view does not stand at the star of ") + id);
+        check(s.told["stands"] == "star" && s.told["orbits"] == id, QString("the view does not stand at the star of ") + id);
         const double share = au(id, "outer") / most * s.told["scale"].toDouble() / 500;
         check(share > .6 && share < .9, QString("%1 reaches %2 of the way to the edge").arg(id).arg(share));
         int inside = 0, near = 0;

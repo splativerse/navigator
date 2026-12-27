@@ -166,7 +166,7 @@ OrbitsPane::OrbitsPane(Link& link, const Look& look) : link(link), look(look) {
     moving.callOnTimeout(this, [this] { step(); });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
-        if (key == "seed") fresh = true;
+        if (key == "seed") fresh = true, requestedLevel.reset(), moving.stop();
         if (key == "at" || key == "seed") highlight({});
         if (o.contains("now") || key == "at" || key == "bodies" || key == "seed" || key == "neighborhood") soon.start();
         if (key == "passing" || key == "settings") update();
@@ -697,15 +697,13 @@ void OrbitsPane::controls(QPainter& g) {
         spots.push_back({id, word, {}, {}, 0, box.adjusted(-6, -5, 6, 7)});
         return box.right();
     };
-    QStringList path;
-    if (beltAt(at)) path << at;
-    for (QString id = beltAt(at) ? beltAt(at)->parent : at; index.contains(id) && path.size() < 8; id = bodies[index[id]].parent) path.prepend(id);
     double x = 24;
-    for (const auto& id : path) {
-        if (x > 24) g.setPen(faint), g.drawText(QPointF(x, 7 + std::round(17 * big)), ">"), x += std::round(16 * big);
-        x = write(x, 7 + std::round(17 * big), id, id, {}, id == at) + std::round(10 * big);
+    // The window owns the path. This line identifies the camera anchor
+    // after a free zoom has moved it away from the browser's focus.
+    if (!stand.isEmpty() && stand != at) {
+        g.setPen(thin);
+        g.drawText(QPointF(x, 7 + std::round(17 * big)), "Centred on " + stand);
     }
-    x = 24;
     const auto& goal = moving.isActive() ? to : now;
     for (const auto& side : sides) {
         const bool on = std::abs(std::remainder(goal.view.yaw - side.yaw, 2 * pi)) < 1e-6 && std::abs(goal.view.pitch - side.pitch) < 1e-6;
@@ -1068,7 +1066,8 @@ void OrbitsPane::mouseReleaseEvent(QMouseEvent* e) {
     // The line says nothing if it is there already, but the view may be somewhere else.
     if (one.line == "at " + at || (one.word.isEmpty() && one.id == at)) pick({}), visit(at);
     else if (!one.line.isEmpty()) {
-        if (!one.line.startsWith("at ")) pick({});
+        if (one.line.startsWith("at ")) highlight({});
+        else pick({});
         send(one.line);
     }
     else if (!one.word.isEmpty()) act(one.word);

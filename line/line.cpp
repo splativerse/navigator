@@ -660,6 +660,7 @@ QJsonObject Line::json() const {
 QJsonObject Line::everything() const {
     auto o = json();
     if (!graph.isEmpty()) o["graph"] = graph;
+    if (!systems.isEmpty()) o["systems"] = QJsonArray::fromStringList(kept().keys());
     o["history"] = QJsonArray::fromStringList(history);
     o["prompt"] = question, o["asks"] = asked.kind, o["options"] = QJsonArray::fromStringList(asked.options);
     o["running"] = ray && ray->running(), o["loading"] = ray ? ray->loading() : QJsonObject(), o["shown"] = told, o["plates"] = plates, o["settings"] = remembered(), o["entries"] = entries.all(), o["mappings"] = mappings.json();
@@ -893,7 +894,7 @@ bool Line::finish(const QStringList& all, const QString& from, const QString& pa
         else if (kind == "set") answer.summary = said.section('\n', 0, 0), answer.notes = said.section('\n', 1).split('\n', Qt::SkipEmptyParts) + answer.notes;
         else {
             answer.read(said);
-            if (kind == "help" || kind == "why" || kind == "show") answer.open = true;
+            if (kind == "help" || (kind == "why" && pane != "values") || kind == "show") answer.open = true;
         }
         if (kind == "pan") {
             QMap<double, QString> around;

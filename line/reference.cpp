@@ -96,11 +96,6 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     const double split = w > 570 ? w - std::clamp(.33*w, 244., 350.) : w*.56;
     text({16,8,split-28,35}, idOf(focus) + "  /  " + focus["kind"].toString(), ink, true);
     text({16,44,split-28,22}, across(span) + (snapshot["reason"] == "nearest" ? "   ·   nearest" : ""), blue);
-    if (!parentId.isEmpty()) {
-        QRectF up(split+10,10,w-split-20,30);
-        text(up, "Up   /   " + parentId, selected == parentId ? accent : ink);
-        target(up, parentId);
-    }
     const int count = snapshot["childrenCount"].toInt();
     text({split+10,44,w-split-20,22}, QString("Children  %1    Peers  %2").arg(count).arg(snapshot["siblingsCount"].toInt()), thin);
     g.setPen(faint);
@@ -263,7 +258,6 @@ void ReferencePane::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
     last = e->position();
     const auto id = hit(last);
-    if (!parentId.isEmpty() && id == parentId && browse) return browse(id);
     turning = spatial && id.isEmpty();
     if (select) select(id);
 }
@@ -287,7 +281,6 @@ void ReferencePane::contextMenuEvent(QContextMenuEvent* e) {
     const auto id = hit(e->pos());
     QMenu menu;
     if (!id.isEmpty()) menu.addAction("Open " + id, this, [this,id] { browse(id); });
-    if (!parentId.isEmpty()) menu.addAction("Up to " + parentId, this, [this] { browse(parentId); });
     menu.addAction("Return to local system", this, [this] { back(); });
     menu.exec(e->globalPos());
 }
