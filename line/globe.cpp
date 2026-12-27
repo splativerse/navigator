@@ -1,5 +1,6 @@
 #include "globe.h"
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -274,6 +275,25 @@ void Globe::draw(QPainter& g, const Colors& c, QPointF middle, double radius, do
     g.restore();
 }
 
+bool Globe::Light::below(QPointF p) const {
+    const double lon = p.x()*degree, lat = p.y()*degree;
+    return std::cos(lat)*(x*std::sin(lon) + z*std::cos(lon)) + y*std::sin(lat) < -1e-12;
+}
+
+void Globe::illumination(const QJsonArray& sources) {
+    const auto key = QJsonDocument(sources).toJson(QJsonDocument::Compact);
+    if (key == sourcesKey) return;
+    sourcesKey = key;
+    made.clear();
+    stars.clear();
+    for (const auto& source : sources) {
+        const auto o = source.toObject();
+        const auto d = o["toward"].toArray();
+        if (d.size() == 3 && d[0].isDouble() && d[1].isDouble() && d[2].isDouble())
+            stars.push_back({o["id"].toString(),d[0].toDouble(),d[1].toDouble(),d[2].toDouble()});
+    }
+}
+
 void Globe::map(QPainter& g, const Colors& c, const QRectF& in, double line, bool smooth) {
     g.save();
     g.setRenderHint(QPainter::Antialiasing, smooth);
@@ -289,11 +309,19 @@ void Globe::map(QPainter& g, const Colors& c, const QRectF& in, double line, boo
     std::vector<QRgb> paints;
     for (const auto& r : surface.regions) paints.push_back(tint(c, &r).rgb());
     const QRgb plain = tint(c, nullptr).rgb();
+    const int gap = std::max(4,int(std::round(7*fine)));
     for (int y = 0; y < all.height(); ++y) {
         auto* row = reinterpret_cast<QRgb*>(all.scanLine(y));
         for (int x = 0; x < all.width(); ++x) {
             const auto p = unflat({(x + .5) * 2 / all.width() - 1, height * (1 - (y + .5) * 2 / all.height())});
             row[x] = !p ? 0 : surface.cells.empty() ? plain : paints[size_t(surface.at(*p) - surface.regions.data())];
+            if (!p) continue;
+            for (size_t i = 0; i < stars.size(); ++i) {
+                // One physical pixel, opposite slopes for a pair of stars.
+                const int rise = (i%2 ? -1 : 1)*(1+int(i/2));
+                if ((x + rise*y + int(i)) % gap == 0 && stars[i].below(*p))
+                    row[x] = mixed(QColor::fromRgb(row[x]),c.ink,.42).rgb();
+            }
         }
     }
     all.setDevicePixelRatio(fine), atlas = all;

@@ -142,6 +142,8 @@ Line::Line() {
              }
              if (fly) return {}; // The displayed scene and its lighting stay in place.
              shown = w[1], world = next, place = to;
+             if (tell) tell({{"changed","illumination"},{"to",json()["illumination"]}});
+        tell({{"changed","canStandpoint"},{"to",hasStandpoint()}});
              explain();
              if (ray->shows(world.file)) return ray->go(goal());
              if (ray->running() && !(watched && watched())) news << "Ray loads " + shown + ".";
@@ -242,6 +244,7 @@ Line::Line() {
              answer.setting = {w[1], was, is};
              said = Settings::text(w[1], is);
              if (const auto lacks = Ray::lacks(w[1], is); !lacks.isEmpty()) said += "\n" + lacks;
+             if (w[1] == "sync" && is == "on") pickBody(controls.selection,false,controls.spot);
              if (w[1] == "exposure" && ray) ray->expose(true);
              return {};
          },
@@ -375,14 +378,46 @@ Line::Line() {
              said = (way.isEmpty() ? "/" : way) + "   " + state.at + ", " + what(*body(state.at)) + (state.file.isEmpty() ? ", seed " : ", ") + state.seed.section('/', -1);
              return {};
          }},
-        {"values", "values [BODY]", "All values of a body, and where each comes from.", none,
-         [this](const QStringList& w, QString& said) { return allValues(w.value(1, state.at), said); },
+        {"values", "values [BODY [PROPERTY]]", "All values of a body, and where each comes from.", none,
+         [this](const QStringList& w, QString& said) -> QString {
+             const auto id = w.value(1,state.at);
+             if (w.size() > 2) {
+                 const auto* of = body(id);
+                 if (!of) return "There is no body " + id + ".";
+                 auto value = controls.property(id,of->data,w[2]);
+                 if (value.isUndefined()) return "Unknown property " + w[2] + ".";
+                 said = value.isObject() ? text(*of,w[2]) : value.toVariant().toString();
+                 return {};
+             }
+             const auto why = allValues(id,said);
+             if (id == controls.selection && !controls.spot.isEmpty()) said.prepend(controls.spot + "\n");
+             return why;
+         },
          [this](const QStringList& w, const QString&) { return w.size() < 2 ? idsFromHere() : QStringList(); }},
+        {"keys", "keys", "Show session shortcuts.", none,
+         [this](const QStringList&, QString& said) { said = controls.listing(); return QString(); }},
+        {"bind", "bind KEY COMMAND", "Bind a shortcut to a session command until restart.", none,
+         [this](const QStringList& w, QString& said) -> QString {
+             if (w.size() < 3) return "Use bind KEY COMMAND.";
+             if (auto why = controls.bind(w[1],w.mid(2).join(' ')); !why.isEmpty()) return why;
+             if (tell) tell({{"changed","bindings"},{"to",controls.bindings}});
+             said = controls.listing();
+             return {};
+         }},
+        {"unbind", "unbind KEY", "Remove a session shortcut until restart.", none,
+         [this](const QStringList& w, QString& said) -> QString {
+             if (w.size() != 2) return "Use unbind KEY.";
+             if (auto why = controls.bind(w[1],{}); !why.isEmpty()) return why;
+             if (tell) tell({{"changed","bindings"},{"to",controls.bindings}});
+             said = controls.listing();
+             return {};
+         }},
         {"navigator", "navigator", "Open a window with the figure. There can be several.", none,
          [this](const QStringList&, QString&) { return openNavigator ? openNavigator() : "There is no display here."; }},
         {"ray", "ray COMMAND", "A command of Ray, whatever its word. A word that is not one of these goes there by itself.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"ray which command?", "", Ray::words()} : Ask{}; },
-         [this](const QStringList& w, QString&) -> QString {
+         [this](const QStringList& w, QString& said) -> QString {
+             if (w[1] == "keys") said = controls.listing();
              if (!Ray::knows(w[1]) && Ray::silent().isEmpty()) return "Ray has no word " + w[1] + ". help ray lists them.";
              return ray ? ray->run(w.mid(1).join(' ')) : "Ray is not here.";
          }},
@@ -506,11 +541,13 @@ QString Line::change(const State& wanted, QString& said) {
     if (next.at != state.at || next.seed != state.seed) from = 0;
     // The same name is another body in another system. Ray goes on showing the old one.
     if (next.seed != state.seed && !bodies.empty()) {
+        controls.clear();
         if (ray && ray->shows(world.file)) news << "Ray still shows " + shown + " of the system before.";
         shown.clear(), world = {};
         showing();
     }
     state = next, bodies = std::move(made), about = speaks;
+    if (!body(controls.selection)) controls.clear();
     if (state.stated.isEmpty() && !first.contains(state.seed))
         for (const auto& b : bodies) first[state.seed][b.id] = b.data;
     // A star that a file states is a real one, and nobody makes up its neighbors.
@@ -539,9 +576,31 @@ void Line::explain() {
 Ray::Goal Line::goal() const { return world.spot ? *world.spot : Ray::Goal{world.places.contains(place) ? place : world.places.value(0)}; }
 
 // The body that Ray shows or loads, since somebody may look at another one.
+void Line::pickBody(const QString& id, bool fromRay, const QString& spot) {
+    const auto point = Coordinates::read(spot);
+    if (!spot.isEmpty() && (id.isEmpty() || !point)) return;
+    if (!id.isEmpty() && !body(id)) return;
+    const bool sync = settings && settings->value("sync") == "on";
+    const bool same = ray && ray->shows(world.file) && world.refused.isEmpty();
+    if (fromRay && !same) return;
+    controls.selection = id;
+    controls.spot = point ? point->text() : QString();
+    if (sync && !fromRay && same) ray->highlight(id);
+    if (tell) tell({{"changed","selection"},{"to",id},{"spot",controls.spot},{"origin",fromRay ? "ray" : "navigator"},{"sync",sync}});
+}
+
+bool Line::hasStandpoint() const {
+    return !shown.isEmpty() && ray && ray->shows(world.file) && QFile::exists(world.file + ".standpoint.json");
+}
+
 void Line::showing() {
     const auto is = ray && ray->shows(world.file) ? shown : QString();
-    if (std::exchange(told, is) != is && tell) tell({{"changed", "shown"}, {"to", is}});
+    if (std::exchange(told, is) != is && tell) {
+        tell({{"changed", "shown"}, {"to", is}});
+        tell({{"changed","illumination"},{"to",json()["illumination"]}});
+        tell({{"changed","canStandpoint"},{"to",hasStandpoint()}});
+    }
+    if (!is.isEmpty() && settings && settings->value("sync") == "on") ray->highlight(controls.selection);
 }
 
 void Line::follow() {
@@ -668,7 +727,9 @@ QStringList Line::causes(const QString& id, const QString& property) const {
 QJsonObject Line::json() const {
     QJsonObject stated;
     for (auto it = state.stated.begin(); it != state.stated.end(); ++it) stated[it.key()] = it.value();
-    return {{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", data()}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
+    auto lights = illumination;
+    if (!shown.isEmpty() && !world.lights.isEmpty() && ray && ray->shows(world.file)) lights[shown] = world.lights;
+    return {{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", data()}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
 }
 QJsonObject Line::everything() const {
     auto o = json();
@@ -680,6 +741,7 @@ QJsonObject Line::everything() const {
     if (ray) {
         o["canFly"] = Ray::knows("fly-to");
         o["canHud"] = Ray::knows("hud");
+        o["canStandpoint"] = hasStandpoint();
     }
     o["history"] = QJsonArray::fromStringList(history);
     o["prompt"] = question, o["asks"] = asked.kind, o["options"] = QJsonArray::fromStringList(asked.options);
@@ -842,6 +904,13 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
     } else if (all.isEmpty()) {
         if (last.isEmpty()) return true;
         text = last, all = split(last);
+    }
+    if (all.mid(0,3) == QStringList{"ray","hud","overlay"}) all.removeAt(1);
+    const auto* selected = body(controls.selection);
+    const auto choices = worlds.value(controls.selection).toVariant().toStringList();
+    if (const auto why = controls.expand(all,selected ? selected->data : QJsonObject{},choices); !why.isEmpty()) {
+        if (tell) tell({{"refused",why},{"from",from}});
+        return false;
     }
     unalias(all);
     // A bare yes could come from another window answering a different question.

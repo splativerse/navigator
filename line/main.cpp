@@ -114,6 +114,7 @@ int main(int argc, char** argv) {
     line.shown = options.value("shown");
     Settings settings(options.value("settings"));
     line.settings = &settings;
+    line.controls.load(settings.folder());
     line.systems = options.value("systems");
     line.keepMappings(settings.folder() + "/mappings");
     line.readMappings = [&] { return Mappings(QStringLiteral(NAVIGATOR_ROOT "/line/mappings"), settings.folder() + "/mappings"); };
@@ -247,8 +248,13 @@ int main(int argc, char** argv) {
     };
     line.places = [&, looks](const QJsonArray& bodies) {
         QJsonObject all;
-        for (const auto& row : looks(bodies, {"--quick"}).out.split('\n'))
-            if (const auto o = QJsonDocument::fromJson(row).object(); !o["places"].toArray().isEmpty()) all[o["id"].toString()] = o["places"];
+        line.illumination = {};
+        for (const auto& row : looks(bodies, {"--quick"}).out.split('\n')) {
+            const auto o = QJsonDocument::fromJson(row).object();
+            const auto id = o["id"].toString();
+            if (!o["places"].toArray().isEmpty()) all[id] = o["places"];
+            if (o.contains("illumination")) line.illumination[id] = o["illumination"];
+        }
         return all;
     };
     int made = 0;
@@ -265,6 +271,19 @@ int main(int argc, char** argv) {
         if (const auto why = o["refused"].toString(); !why.isEmpty()) return refuse(why);
         const auto list = [&](const char* key) { return o[key].toVariant().toStringList(); };
         auto files = o["files"].toObject();
+        // Surface guides share the same provider and spherical coordinates
+        // as the map. A space portrait has a different coordinate frame.
+        if (o["scene"].toString().contains("(planet ") && !o["scene"].toString().contains("(ground off)") &&
+            Ray::knows("overlay")) {
+            QByteArray rows;
+            for (const auto& b : bodies) rows += json(b.toObject());
+            const auto surface = QJsonDocument::fromJson(ran(options.value("regions"),{of},rows).out).object();
+            QJsonArray paths;
+            for (const auto* kind : {"outlines","coasts"})
+                for (const auto& edge : surface[kind].toObject()["fine"].toArray())
+                    paths.append(edge.toObject()["points"]);
+            if (!paths.isEmpty()) files[of + ".scene.standpoint.json"] = QString::fromUtf8(QJsonDocument(QJsonObject{{"paths",paths},{"lights",o["illumination"]}}).toJson(QJsonDocument::Compact));
+        }
         files[of + ".scene"] = o["scene"];
         auto& file = written[json(files)];
         if (file.isEmpty()) {
@@ -278,7 +297,7 @@ int main(int argc, char** argv) {
             }
             file = to.filePath(of + ".scene");
         }
-        Line::Scene out{file, o["ground"].toString(), list("places"), list("said"), {}};
+        Line::Scene out{file, o["ground"].toString(), list("places"), list("said"), {},o["illumination"].toArray()};
         if (const auto s = o["stand"].toObject(); !s.isEmpty())
             out.spot = Ray::Goal{"there", Ray::Goal::Spot{s["planet"].toString(), s["latitude"].toDouble(), s["longitude"].toDouble(), s["heading"].toDouble(), s["pitch"].toDouble(), s.contains("height") ? std::optional(s["height"].toDouble()) : std::nullopt}};
         return out;
@@ -397,6 +416,8 @@ int main(int argc, char** argv) {
     Ray ray;
     line.ray = &ray;
     ray.program = options.value("ray"), ray.scenes = scenes;
+    ray.profile = settings.folder();
+    ray.picked = [&](const QString& id) { line.pickBody(id,true); };
     ray.exposure = [&] { return settings.value("exposure"); };
     const auto alone = [&] { // when the last window goes, and nobody can type
         const auto open = [](const auto& p) { return p && p->state() != QProcess::NotRunning; };
@@ -477,6 +498,7 @@ int main(int argc, char** argv) {
         if (options.isSet("socket") || options.isSet("watch-socket") || options.isSet("navigator")) return 1;
     }
 
+    ray.endpoint = sockets.endpoint();
     line.remember(settings.read());
     if (const auto why = line.begin(options.positionalArguments().value(0, "1")); !why.isEmpty()) return fprintf(stderr, "%s\n", qPrintable(why)), 1;
 

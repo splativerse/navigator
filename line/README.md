@@ -1,6 +1,7 @@
 # A command line over a generated system
 
 [WALK.md](WALK.md) leads through it in seven steps.
+See [selection, surface lighting and shared shortcuts](navigation.md#inspect-a-surface-in-both-windows).
 
 `ray_line` is the program. It holds a system that [`system`](https://github.com/splativerse/bodies/blob/main/system/README.md) has generated, and everybody talks to it in lines of text: somebody at a terminal, a script, the navigator's window, another program.
 

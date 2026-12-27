@@ -446,6 +446,21 @@ def by_socket(folder):
         late = Visitor(folder / "s", "late")
         now = until(lambda: late.heard(), "nothing for somebody who comes late")[0]["now"]
         assert now["at"] == "p4" and now["stated"] == {"p12.mass": "2"} and now["history"] == ["state p12.mass 2", "at p4"], now["history"]
+        # A hotkey is resolved against the selection at execution time, in
+        # either window. A clicked location stays attached to that body.
+        one.send("bind F8 cat $selection.latitude")
+        until(lambda: any(a.get("changed") == "bindings" and a["to"].get("F8") == "cat $selection.latitude"
+                          for a in two.heard()), "binding did not reach the second window")
+        two.send("@selection p12 7.5 S 179.9 E")
+        two.send("@key F8")
+        until(lambda: any(a.get("said") == "-7.5" for a in one.heard()), "bound command lost the selected latitude")
+        two.send("ray goto $selection")
+        until(lambda: any(a.get("line") == "go p12 7.5 S 179.9 E" for a in one.heard()), "travel lost the point")
+        two.send("unbind F8")
+        until(lambda: any(a.get("changed") == "bindings" and "F8" not in a["to"] for a in one.heard()), "unbind")
+        two.send("@selection")
+        two.send("cat $selection")
+        until(lambda: any("Select a body" in a.get("refused","") for a in one.heard()), "stale selection")
         one.link.close()
         two.send("up")
         until(lambda: {"changed": "at", "to": "star"} in late.heard(), "one who leaves takes the others along")
@@ -464,7 +479,7 @@ def completes(folder):
             assert answer["of"] == text, answer
             return answer["completed"], answer["offers"]
 
-        assert tab("set ") == ("set ", ["mode", "size", "lines", "atlas", "atlas-with-others", "exposure", "mapping"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("set ") == ("set ", ["mode", "size", "lines", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping"]) and tab("set ex") == ("set exposure ", [])
         assert tab("set exposure c") == ("set exposure camera", []) and "vegetation" in tab("set mapping ")[1]
         # Kept systems have short names, and any other file goes folder by folder.
         assert tab("load ") == ("load ", ["1797", "190", "278", "kinds", "sun"]) and tab("load 17") == ("load 1797", [])
@@ -539,7 +554,7 @@ def lists(folder):
         for what, asks in {"places": "go p12 ", "systems": "load ", "settings": "set ", "mappings": "set mapping ", "scenes": "scene ", "commands": "help "}.items():
             assert names("list " + what) == tab(asks) != [], f"list {what} and Tab differ"
         # A setting says what holds, also if nobody has chosen it.
-        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)"]
+        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)"]
         answer("set mode dark")
         assert answer("list settings")["details"]["rows"][0][1] == "dark" and answer("set mode none")["summary"] == "Mode: desktop"
         answer("set size 2")
@@ -1059,7 +1074,14 @@ import json, sys
 bodies = [json.loads(line) for line in sys.stdin]
 if sys.argv[1] == "--map":
     with open("{folder}/maps", "a") as f: print(*sys.argv[2:], *(b["id"] for b in bodies), file=f)
-    print(sys.argv[2:], bodies[-1]["radius"]["value"], end="")
+    # The adapter validates both format and dimensions before caching a plate.
+    import struct, zlib
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    w = int(sys.argv[3])
+    header = struct.pack(">IIBBBBB", w, w//2, 8, 0, 0, 0, 0)
+    pixels = zlib.compress(bytes((w+1)*(w//2)))
+    sys.stdout.buffer.write(bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b""))
 """)
     plate.chmod(0o755)
     with Whole(folder, "--plate", plate) as whole:
@@ -1077,7 +1099,7 @@ if sys.argv[1] == "--map":
         maps = lambda: [line.split() for line in whole.read("maps").splitlines()]
         assert [m[:2] for m in maps()] == [["p4", "2048"], ["p4.m2", "512"]] and maps()[0][2:] == ["star", "p4"], maps()
         face = Path(re.search(r'"p4" [^\n]*\(picture "(.*?)"\)', day)[1])
-        assert face.read_text().startswith("['p4', '2048']") and re.search(r'"p6" [^\n]*\(color ', day), day[-3000:]
+        assert struct.unpack(">II", face.read_bytes()[16:24]) == (2048, 1024) and re.search(r'"p6" [^\n]*\(color ', day), day[-3000:]
         stars = Path(whole.read("ray.args").splitlines()[-1]).with_name("sky.lights").read_text().splitlines()
         assert '(far-lights "sky.lights")' in day and len(stars) > 5000 and len(stars[1].split()) == 7
         until(lambda: '["viewpoint","surface"]\n' in whole.read("ray.in"), "no surface")

@@ -39,6 +39,9 @@ class Ray {
     std::function<void(bool)> runs;                                       // it has started or ended
     std::function<void(const QJsonObject&)> loads;                        // it begins to load a scene, or that is over
 
+    QString endpoint, profile;
+    std::function<void(const QString&)> picked;
+    void highlight(const QString& id);
     ~Ray();
     bool running() const { return process && process->state() != QProcess::NotRunning; }
     bool requestFrame(const QString& file);

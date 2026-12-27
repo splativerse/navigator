@@ -235,7 +235,10 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
         if (selected) selected(id);
     };
     page->ball.send = [this](const QString& line) { this->link.send(line, "system"); };
-    page->ball.chosen = page->kept;
+    page->ball.chosen = [this](const QString& id) {
+        if (!surfacePick || this->link.now["asks"].toString() == "body") return page->kept(id);
+        surfacePick(id,page->ball.spot(id));
+    };
     page->goes = [this](const QString& line) { this->link.send(line, "system"); };
     page->draws = [this](QPainter& g, const QString& id, const QRectF& at) {
         for (const auto& b : this->link.now["bodies"].toArray()) {
@@ -277,6 +280,12 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
+        if (o.contains("now") || key == "at" || key == "illumination" || key == "settings") {
+            const auto& now = this->link.now;
+            const auto sources = now["illumination"].toObject()[now["at"].toString()].toArray();
+            page->ball.illumination(now["settings"].toObject()["night"] == "on" ? sources : QJsonArray{});
+            page->update();
+        }
         if (key == "shown" || key == "loading" || key == "running") page->update();
         if (key == "at" || key == "seed") {
             if (key == "seed") endPan();

@@ -5,6 +5,7 @@
 #include "mapping.h"
 #include "ray.h"
 #include "settings.h"
+#include "session_controls.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
@@ -36,6 +37,10 @@ class Line {
     void keepMappings(const QString& folder) { edits.folder = folder, news << edits.load(); } // where the user's own ones stand
     std::function<void()> keep;                         // the settings have changed
     std::function<bool()> watched;                      // whether a window says that Ray loads
+    SessionControls controls;
+    QJsonObject illumination;
+    void pickBody(const QString& id, bool fromRay, const QString& spot = {});
+    bool hasStandpoint() const;
     void showing();                                     // Ray shows something else, or nothing
     QString systems;                                    // the folder with the kept ones, for load
     QString shown;                                      // the body that Ray shows, or will show first
@@ -44,6 +49,7 @@ class Line {
         QString file, ground; // ground: is the same as long as somebody can stay where they stand
         QStringList places, said;
         QString refused; // why there is nothing to see
+        QJsonArray lights = {};
         std::optional<Ray::Goal> spot = {}; // if the place is not one of these
     };
     std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place)> scene; // the hour can depend on the place

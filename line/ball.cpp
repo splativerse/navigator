@@ -78,7 +78,10 @@ std::optional<QPointF> Ball::place(QPointF p) const {
 
 QString Ball::words(QPointF p) const {
     const auto* region = globe.surface.at(p);
-    return globe::written(p) + (region ? "  " + named(*region) : QString());
+    auto text = globe::written(p) + (region ? "  " + named(*region) : QString());
+    for (const auto& star : globe.stars)
+        text += "  " + star.id + (star.below(p) ? " below horizon" : " above horizon");
+    return text;
 }
 
 bool Ball::press(QPointF p) {

@@ -16,6 +16,11 @@ int main(int argc, char** argv) {
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
 
+    const Globe::Light east{"one",1,0,0}, north{"two",0,1,0};
+    check(east.below({-90,15}) && !east.below({90,15}), "a star above east leaves west dark");
+    check(!east.below({-180,0}) && !east.below({180,0}), "the terminator meets both map edges");
+    check(north.below({90,-45}) && !east.below({90,-45}), "each companion has its own night");
+
     // The map and back, and its known measures: the poles are lines of .59 of the equator.
     double off = 0;
     for (double e = -175; e <= 175; e += 25) for (double n = -88; n <= 88; n += 8) off = std::max(off, apart({e, n}, unflat(flat({e, n}, 40), 40).value_or(QPointF(0, 90))));

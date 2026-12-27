@@ -43,7 +43,9 @@ class Link {
     bool open(const QString& path);
     // pane: the name of the one that sends it, since nobody typed it.
     std::function<void()> finishPan;
-    void send(const QString& text, const QString& pane = {}) {
+    void send(QString text, const QString& pane = {}) {
+        // QLineEdit displays embedded line breaks as spaces. Send one record.
+        text.replace('\r',' ').replace('\n',' ');
         if (finishPan && (text.startsWith("at ") || text.startsWith("cd ") || text == "up")) finishPan();
         socket.write(((pane.isEmpty() ? pane : "@" + pane + " ") + text).toUtf8() + "\n");
     }
@@ -70,6 +72,7 @@ class FigurePane : public QWidget {
     FigurePane(Link& link, const Look& look, const QString& program);
     void highlight(const QString& id);
     std::function<void(const QString&)> selected;
+    std::function<void(const QString&, const QString&)> surfacePick;
     double column() const;
     void endPan() { settle.stop(); moving = false; }
     ~FigurePane() override;
