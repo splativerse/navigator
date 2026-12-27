@@ -265,3 +265,34 @@ pixels at the camera target. A stop within 55% of a step attracts the plane.
 The nearest visible centre wins. The input keeps accumulating independently,
 so fine scrolling can leave a stop. Alignment gives a ring and a name.
 It never sends a selection, opens a card or moves Ray.
+
+## Selection card proposal
+
+A click should answer three questions. What did I select, where does it
+belong, and what can I do next? For a body in a generated system a pinned
+card could look like this.
+
+```text
+p8    Ice and rock                         ↳ star
+Radius  2,557 km        Orbit  18.6 au
+Water   Frozen
+
+Open             Inspect              Travel ▾
+```
+
+The heading and parent establish identity. The provider supplies two or
+three distinguishing facts and their units. A moon may show its parent
+and distance, a cluster its extent and population. Omit unavailable facts.
+
+| Action | Effect |
+| --- | --- |
+| Open | Enter the selected scope in Navigator. Back returns to the previous view. |
+| Inspect | Show Values for this selection. Keep it closed on a fresh layout. Reuse it for subsequent inspections. |
+| Travel | Offer the places exposed by this entity. Say which view uses substitute terrain before committing a move. |
+
+Hide actions with no valid target. Only choosing a destination changes
+the observer. Keep the same actions and order in the context menu.
+A preview belongs inside Inspect when it explains the representation.
+A cached Ray view should name its source and camera. The current
+`picture` command draws a separate illustrative portrait in Bodies.
+The proposal leaves it available to the console.
