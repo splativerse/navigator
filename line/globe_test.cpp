@@ -101,8 +101,14 @@ int main(int argc, char** argv) {
     const auto rows = ball.rows("p");
     check(rows.size() == 1 && rows[0].first == "here" && ball.rows("q").empty(), "the card says where one clicked");
     check(QRegularExpression("^[\\d.]+ [NS] [\\d.]+ [EW]$").match(ball.spot("p")).hasMatch() && ball.spot("q").isEmpty(), "and go takes that place: " + ball.spot("p"));
+    const auto point = ball.destination({600, 197});
+    check(point.first == "p" && point.second.contains('.') && ball.destination({405, 105}).first.isEmpty(), "map hit requires a valid surface point");
     check(ball.press({600, 197}) && ball.release({600, 197}) && chosen == "p", "a click on the map asks for the card");
+    check(point.second == ball.spot("p"), "card and context menu agree");
     check(ball.press({150, 250}) && !ball.release({150, 250}) && ball.rows("p")[0].second.startsWith("0."), "turns the ball there: " + ball.rows("p")[0].second);
+    check(ball.rows("p")[0].second == ball.spot("p"), "the displayed location is the travel target");
+    ball.clearSelection();
+    check(ball.spot("p").isEmpty(), "a reused id must not retain its old destination");
     check(!ball.press({350, 250}) && !ball.press({405, 105}), "beside the two nothing is held");
     check(ball.press({830, 200}) && ball.release({830, 200}) && sent == "set atlas-with-others closed", "the handle sends: " + sent);
     if (!bad) printf("The ball turns, and shows the same places as its map.\n");

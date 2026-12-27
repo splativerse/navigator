@@ -11,6 +11,7 @@
 // Show only relationships actually returned by the inspection service.
 class GraphTrail : public QToolBar {
     Link& link;
+    bool pinned = false;
 
     void inspect(QAction* item, const QJsonObject& node, const QString& asset) {
         auto* popup = new QMenu(this);
@@ -26,6 +27,8 @@ class GraphTrail : public QToolBar {
         // command tokens to the line, never a file or the asset string.
         static const QRegularExpression token("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\\z");
         if (token.match(id).hasMatch()) {
+            if (link.now.value("graph").toObject()["profile"] == "atlas")
+                popup->addAction("Browse here", this, [this, id] { link.send("graph browse " + id, "system"); });
             popup->addAction("Inspect path", this, [this, id] { link.send("graph path " + id, "system"); });
             if (kind == "scene")
                 popup->addAction("Resolve scene", this, [this, id] { link.send("graph resolve " + id, "system"); });
@@ -63,11 +66,18 @@ class GraphTrail : public QToolBar {
     }
 
   public:
+    void pin(bool enabled) {
+        pinned = enabled;
+        if (enabled) display(link.now.value("graph").toObject());
+        else hide();
+    }
     explicit GraphTrail(Link& session) : link(session) {
         setMovable(false);
         hide();
         link.listeners.push_back([this](const QJsonObject& event) {
-            if (event.contains("now") || event["changed"] == "graph") display(link.now["graph"].toObject());
+            if (pinned || (!event.contains("now") && event["changed"] != "graph")) return;
+            const auto graph = link.now.value("graph").toObject();
+            if (!graph["result"].toObject().contains("focus")) display(graph);
         });
     }
 };

@@ -17,15 +17,6 @@ namespace {
 constexpr int first = -3, last = 27;
 constexpr double earthDiameter = 12742000., au = card::kilometers * 1000;
 constexpr double tau = std::numbers::pi * 2;
-// Reference widths, never a size inferred from a graph kind.
-struct Stop {
-    int power;
-    const char *name;
-};
-constexpr Stop scopes[] = {{-3, "grain"}, {0, "metre"},    {1, "room"},          {3, "settlement"},    {5, "region"},
-                           {7, "planet"}, {9, "star"},     {12, "system"},       {scope::region, "nearby stars"}, {21, "galaxy"},
-                           {22, "group"}, {23, "cluster"}, {24, "supercluster"}, {27, "reality"}};
-
 using scope::distance;
 QJsonObject selected(const Link &link) {
     for (const auto &item : link.now["bodies"].toArray())
@@ -91,34 +82,13 @@ void person(QPainter &g, double pixels, QColor ink, QColor page, QColor trim) {
     g.restore();
 }
 
-// Icons for scales outside the loaded system. The gridded torus denotes periodicity.
+// Icons for scales outside the loaded system.
 void symbol(QPainter &g, int power, double size, QColor ink, QColor faint) {
     const auto point = [](double a, double r) { return QPointF(std::cos(a) * r, std::sin(a) * r); };
     g.save();
     g.scale(size, size);
     g.setPen(QPen(ink, 0));
-    if (power >= 26) {
-        const auto surface = [](double a, double b) {
-            const double r = .31 + .144 * std::cos(b);
-            return QPointF(r * std::cos(a), .55 * r * std::sin(a) - .12 * std::sin(b));
-        };
-        g.rotate(-17);
-        for (int k = 0; k < 48; ++k) {
-            const double a = tau * k / 48;
-            QPolygonF line;
-            for (int i = 0; i <= 64; ++i)
-                line << surface(a, tau * i / 64);
-            g.setPen(QPen(k % 3 ? faint : ink, 0));
-            g.drawPolyline(line);
-        }
-        for (int k = 0; k < 16; ++k) {
-            QPolygonF line;
-            for (int i = 0; i <= 96; ++i)
-                line << surface(tau * i / 96, tau * k / 16);
-            g.setPen(QPen(k % 4 ? faint : ink, 0));
-            g.drawPolyline(line);
-        }
-    } else if (power >= 15) {
+    if (power >= 15) {
         g.rotate(-22);
         g.scale(1, .67);
         for (int i = 1; i <= 1800; ++i) {
@@ -149,7 +119,11 @@ void symbol(QPainter &g, int power, double size, QColor ink, QColor faint) {
 }
 } // namespace
 
-ScalePane::ScalePane(Link &source, const Look &style) : link(source), look(style) {
+ScalePane::ScalePane(Link &source, const Look &style, bool spatial) : reality(new RealityPane(source, style, spatial, this)), link(source), look(style) {
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(reality);
+    reality->hide();
     setMinimumSize(240, 180);
     setFocusPolicy(Qt::ClickFocus);
     setAccessibleName("Powers of ten");
@@ -168,20 +142,17 @@ std::optional<double> ScalePane::subjectDiameter() const {
 }
 
 void ScalePane::choose(int exponent) {
-    if (selectedPower) return selectedPower(exponent);
+    if (selectedPower) return selectedPower(std::clamp(exponent, first, last));
     showScope(exponent);
 }
 void ScalePane::showScope(int exponent) {
     power = std::clamp(exponent, first, last);
+    reality->setVisible(power == last);
     update();
 }
 void ScalePane::step(int delta) {
     if (!delta) return;
-    if (!selectedPower) return choose(power + delta);
-    constexpr int count = std::size(scope::levels);
-    int i = 0;
-    while (i < count - 1 && scope::levels[i].power < power) ++i;
-    choose(scope::levels[std::clamp(i + delta, 0, count - 1)].power);
+    choose(power + delta);
 }
 void ScalePane::keyPressEvent(QKeyEvent *e) {
     if (e->key() == Qt::Key_Escape && back) return back();
@@ -208,22 +179,14 @@ void ScalePane::wheelEvent(QWheelEvent *e) {
     wheel %= 120;
     e->accept();
 }
-void ScalePane::mousePressEvent(QMouseEvent *e) {
-    if (e->button() == Qt::LeftButton)
-        for (const auto &[box, n] : stops)
-            if (box.contains(e->position())) return choose(n);
-    QWidget::mousePressEvent(e);
-}
 void ScalePane::contextMenuEvent(QContextMenuEvent *e) {
     QMenu menu;
-    menu.addAction("One metre", this, [this] { choose(0); });
-    menu.addAction("Two-metre explorer", this, [this] { choose(1); });
     if (more) more(menu);
     menu.exec(e->globalPos());
 }
 
 void ScalePane::paintEvent(QPaintEvent *) {
-    stops.clear();
+    if (power == last) return;
     QPainter g(this);
     const QColor ink(look.ink), thin(look.thin), faint(look.faint), accent(look.accent);
     const bool light = look.mode == "light";
@@ -246,7 +209,6 @@ void ScalePane::paintEvent(QPaintEvent *) {
         g.setPen(QPen(c, 0));
         g.drawLine(a, b);
     };
-    const auto button = [&](QRectF r, int n) { stops.emplace_back(QRectF(r.topLeft() * u, r.size() * u), n); };
     const auto subject = selected(link);
     const auto id = subject["id"].toString();
     const auto diameter = subjectDiameter();
@@ -271,20 +233,20 @@ void ScalePane::paintEvent(QPaintEvent *) {
         word(w / 2, h / 2 + 16, equivalent + " across", accent, Qt::AlignCenter);
         return;
     }
-    const bool list = w >= 565 && h >= 365;
+    const bool list = power >= 16 && w >= 565 && h >= 365;
     const double left = 18, right = w - 18, bound = right - (list ? 183 : 0);
-    const double frame = std::min(h - 151, bound - left - 12), cx = (left + bound) / 2, cy = (h - 25) / 2;
+    const double frame = std::min(h - 101, bound - left - 12), cx = (left + bound) / 2, cy = (h + 12) / 2;
     const QRectF field(cx - frame / 2, cy - frame / 2, frame, frame);
     word(left, 26, heading, ink, Qt::AlignLeft, w >= 410);
     word(bound, 26, equivalent + " across", accent, Qt::AlignRight, w >= 565);
     stroke({left, 38}, {bound, 38}, faint);
     const auto volume = link.now["neighborhood"].toObject();
     const auto stars = volume["unit"] == "pc" ? volume["points"].toArray() : QJsonArray{};
-    const bool regional = selectedPower && power == scope::region;
-    if (list && selectedPower) {
+    const bool regional = power >= 16 && power < 20;
+    if (list) {
         const double x = bound + 27;
         for (const auto &stop : scope::levels)
-            if (power == stop.power) word(x, 26, stop.name, ink);
+            if (scope::level(span) == stop.power) word(x, 26, stop.name, ink);
         stroke({x, 38}, {right, 38}, faint);
         word(x, 67, regional && !stars.empty() ? "Generated positions" : "Scale illustration", accent);
         word(x, 98, "Loaded system", thin);
@@ -301,20 +263,6 @@ void ScalePane::paintEvent(QPaintEvent *) {
                 word(x, 220, "To galaxy centre", thin);
                 word(x, 238, distance(sign["distance"].toDouble() * scope::parsec), ink);
             }
-        }
-    } else if (list) {
-        const double x = bound + 27;
-        word(x, 26, "Approximate scopes", ink);
-        stroke({x, 38}, {right, 38}, faint);
-        const double step = (h - 114) / std::size(scopes);
-        int i = 0;
-        for (const auto &s : scopes) {
-            const double y = 48 + step * (i++ + .5);
-            const bool here = power == s.power;
-            word(x, y + 3, QString("10^%1").arg(s.power), here ? accent : thin);
-            word(x + 53, y + 3, s.name, here ? accent : ink);
-            if (here) stroke({x - 10, y}, {x - 4, y}, accent);
-            button({x - 12, y - step * .5, right - x + 12, step}, s.power);
         }
     }
 
@@ -395,8 +343,7 @@ void ScalePane::paintEvent(QPaintEvent *) {
         caption = count ? "Planet orbit radii  /  semi-major axes" : "No planet orbits in range";
     } else {
         symbol(g, power, frame, blue, thin);
-        caption = power >= 26   ? "Periodic space  /  diagram"
-                  : power >= 24 ? "Supercluster  /  sketch"
+        caption = power >= 24 ? "Supercluster  /  sketch"
                   : power == 23 ? "Galaxy cluster  /  sketch"
                   : power == 22 ? "Galaxy group  /  sketch"
                   : power >= 19 ? "Spiral galaxy  /  sketch"
@@ -429,26 +376,14 @@ void ScalePane::paintEvent(QPaintEvent *) {
     if (field.left() - left > 128 && frame >= 180) {
         word(left, field.top() + 10, "Grid interval", thin);
         word(left, field.top() + 27, distance(span / 10), ink);
-        if (!selectedPower && diameter) {
+        if (power < 16 && diameter) {
             word(left, cy, id + " diameter", thin);
             word(left, cy + 17, distance(*diameter), ink);
         }
-        if (const auto orbit = measure(subject, "orbit", "au"); !selectedPower && orbit > 0) {
+        if (const auto orbit = measure(subject, "orbit", "au"); power < 16 && orbit > 0) {
             word(left, cy + 48, "Semi-major axis", thin);
             word(left, cy + 65, distance(orbit * au), ink);
         }
     }
     if (h > 210) word(cx, y + 22, caption, ink, Qt::AlignCenter);
-    const double gap = (right - left) / (last - first);
-    stroke({left, h - 44}, {right, h - 44}, thin);
-    for (int n = first; n <= last; ++n) {
-        const double x = left + gap * (n - first);
-        const bool tick = n % 3 == 0 && (gap >= 12 || n % 6 == 0);
-        stroke({x, h - 44}, {x, h - 44 - (n == power ? 13 : tick ? 7 : 4)}, n == power ? accent : thin);
-        if (tick) word(x, h - 31, QString::number(n), n == power ? accent : thin, Qt::AlignCenter);
-        if (n == power) g.fillRect(QRectF(x - 3, h - 47, 6, 6), accent);
-        button({x - gap / 2, h - 59, gap, 34}, n);
-    }
-    word(left, h - 10, "10^n m", thin);
-    word(right, h - 10, selectedPower ? "Arrows  /  Esc system" : w >= 440 ? "Wheel or arrows  /  0 one metre  /  End reality" : "Arrows  /  0 one metre", thin, Qt::AlignRight);
 }

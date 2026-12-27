@@ -23,7 +23,7 @@ GraphQuery::GraphQuery(Line& session, const QString& host, const QString& profil
         if (active()) return "A graph query is already running.";
         const auto action = args.value(0);
         QStringList command{"graph", "--profile", profile, "--" + action};
-        if (action != "schema") command << args[1];
+        command << args.mid(1);
         line.graph = {{"profile", profile}, {"query", args.join(' ')}, {"pending", true}};
         if (line.tell) line.tell({{"changed", "graph"}, {"to", line.graph}});
         deadline.start(20000);
@@ -49,7 +49,12 @@ void GraphQuery::report(const QString& error) {
         message["refused"] = line.graph["error"];
     } else {
         line.graph["result"] = QJsonValue::fromVariant(data.toVariant());
-        message["said"] = QString::fromUtf8(data.toJson(QJsonDocument::Compact));
+        const auto result = data.object();
+        if (result["focus"].isObject() && result.contains("childrenCount")) {
+            const auto focus = result["focus"].toObject();
+            message["said"] = QString("%1  /  %2  /  children %3  /  peers %4").arg(focus["id"].toString(),
+                focus["kind"].toString()).arg(result["childrenCount"].toInt()).arg(result["siblingsCount"].toInt());
+        } else message["said"] = QString::fromUtf8(data.toJson(QJsonDocument::Compact));
     }
     if (line.tell) {
         line.tell({{"changed", "graph"}, {"to", line.graph}});

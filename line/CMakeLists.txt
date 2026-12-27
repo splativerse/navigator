@@ -1,7 +1,7 @@
 add_executable(ray_line main.cpp session_sockets.cpp graph_query.cpp line.cpp lists.cpp find.cpp entries.cpp filter.cpp mapping.cpp edits.cpp settings.cpp ray.cpp ray_words.cpp screen.cpp prompt.cpp)
 target_compile_definitions(ray_line PRIVATE NAVIGATOR_ROOT="${PROJECT_SOURCE_DIR}")
 target_link_libraries(ray_line PRIVATE Qt6::Gui Qt6::Network)
-add_executable(ray_navigator window.cpp scale.cpp active.cpp card.cpp globe.cpp ball.cpp panes.cpp past.cpp light.cpp loading.cpp orbits.cpp)
+add_executable(ray_navigator window.cpp reference.cpp scale.cpp reality.cpp scope_strip.cpp active.cpp card.cpp globe.cpp ball.cpp panes.cpp past.cpp light.cpp loading.cpp orbits.cpp)
 target_link_libraries(ray_navigator PRIVATE Qt6::Widgets Qt6::Network)
 add_dependencies(ray_line ray_navigator)
 
@@ -59,6 +59,6 @@ if(Python3_FOUND)
     add_test(NAME scene-resource COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/test_play.py)
 endif()
 
-add_executable(scale_test scale_test.cpp scale.cpp)
+add_executable(scale_test scale_test.cpp scale.cpp reality.cpp scope_strip.cpp)
 target_link_libraries(scale_test PRIVATE Qt6::Widgets Qt6::Network Qt6::Test)
 add_test(NAME scale COMMAND scale_test)

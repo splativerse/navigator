@@ -10,9 +10,10 @@
 // relationships, never merely because it fits a particular width.
 namespace scope {
 constexpr double parsec = 3.085677581491367e16, lightYear = 9460730472580800.;
-constexpr int local = 12, region = 18, reality = 27;
+constexpr int first = -3, local = 12, region = 18, reality = 27;
 struct Stop { int power; const char* name; };
-constexpr Stop levels[] = {{local, "System"}, {region, "Nearby stars"}, {21, "Galaxy"}, {22, "Galaxy group"},
+constexpr Stop levels[] = {{-3, "mm"}, {0, "1 m"}, {1, "Room"}, {3, "Town"}, {5, "Region"}, {7, "Planet"}, {9, "Star"},
+                           {local, "System"}, {region, "Nearby stars"}, {21, "Galaxy"}, {22, "Galaxy group"},
                            {23, "Cluster"}, {24, "Supercluster"}, {reality, "Reality"}};
 inline int level(double width) {
     if (width < 1e16) return local;

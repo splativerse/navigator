@@ -68,18 +68,23 @@ Line::Line() {
              return tree(rest.value(0, state.at), all, said);
          },
          [this](const QStringList& w, const QString& start) { return w.size() < 2 ? (start.startsWith('-') ? QStringList{"-a"} : idsFromHere()) : w.size() == 2 && w[1] == "-a" ? idsFromHere() : QStringList(); }},
-        {"graph", "graph ACTION [ID]", "Read the session profile. Use schema, path ID, resolve ID or inspect ID.PROPERTY.", none,
+        {"graph", "graph ACTION [ID]", "Read schema, path ID, resolve ID or inspect ID.PROPERTY. In an atlas use browse ID or near KIND X Y Z.", none,
          [this](const QStringList& w, QString& said) -> QString {
              if (!query) return "Start the session through splat to query a graph.";
              const auto action = w.value(1);
+             const auto axis = [](const QString& part) {
+                 static const QRegularExpression number(R"(^(-?[0-9]+:)?-?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$)");
+                 return number.match(part).hasMatch();
+             };
              if (!(action == "schema" && w.size() == 2) &&
-                 !((action == "path" || action == "resolve" || action == "inspect") && w.size() == 3 && !w[2].startsWith('-')))
-                 return "Use graph schema, graph path ID, graph resolve ID or graph inspect ID.PROPERTY.";
+                 !(action == "near" && w.size() == 6 && !w[2].startsWith('-') && axis(w[3]) && axis(w[4]) && axis(w[5])) &&
+                 !((action == "path" || action == "resolve" || action == "inspect" || action == "browse") && w.size() == 3 && !w[2].startsWith('-')))
+                 return "Use graph schema, graph path ID, graph resolve ID, graph inspect ID.PROPERTY, graph browse ID or graph near KIND X Y Z.";
              const auto error = query(w.mid(1));
              if (error.isEmpty()) said = "Reading " + graph["profile"].toString() + ".";
              return error;
          },
-         [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"schema", "path", "resolve", "inspect"} : QStringList(); }},
+         [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"schema", "path", "resolve", "inspect", "browse", "near"} : QStringList(); }},
         {"grep", "grep TEXT", "Find bodies by a part of their name, kind or class, or by what they have: ice, moon, water, ring, belt, liquid. It hides nothing, filter does that.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"grep for what?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) { return search(w.mid(1).join(' '), said); }},
