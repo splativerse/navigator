@@ -431,7 +431,10 @@ void LinePane::hear(const QJsonObject& o) {
     if (o.contains("entry")) past->entry(o["entry"].toObject()), inside = !o["entry"].toObject()["done"].toBool();
     for (const char* key : {"said", "refused"}) // the entry says it, unless no command did
         if (!inside && o.contains(key)) note(o[key].toString());
-    if (o.contains("picture")) o["plate"].toBool() ? paste(o["picture"].toString(), o["of"].toString()) : put(o["of"].toString());
+    if (o.contains("picture")) {
+        if (o["plate"].toBool() || o["rendered"].toBool()) paste(o["picture"].toString(), o["of"].toString());
+        else put(o["of"].toString());
+    }
     if (o.contains("completed")) entry->answer(o["of"].toString(), o["completed"].toString(), o["offers"].toVariant().toStringList());
 }
 

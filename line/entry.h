@@ -52,7 +52,8 @@ struct Entry : QLineEdit {
   protected:
     bool focusNextPrevChild(bool) override { return false; } // Tab completes
     void keyPressEvent(QKeyEvent* e) override {
-        if (e->key() == Qt::Key_Escape) return clear(), back = 0, escape();
+        if (e->key() == Qt::Key_Escape || (e->matches(QKeySequence::Copy) && !hasSelectedText()))
+            return clear(), back = 0, escape();
         if (e->key() == Qt::Key_L && e->modifiers() & Qt::ControlModifier) return tidy();
         if (e->key() == Qt::Key_Tab) {
             if (const auto more = rest(); !more.isEmpty()) return setText(text() + more), offer({});

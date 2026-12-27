@@ -41,6 +41,7 @@ class Ray {
 
     ~Ray();
     bool running() const { return process && process->state() != QProcess::NotRunning; }
+    bool requestFrame(const QString& file);
     // Both start it if it does not run, and return a reason or nothing.
     QString run(const QString& typed);
     QString go(const Goal& to);

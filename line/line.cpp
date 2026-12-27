@@ -130,6 +130,11 @@ Line::Line() {
              if (const auto s = Coordinates::read(so); s && !s->orbit && w.size() == 6) all << "orbit";
              return all;
          }},
+        {"frame", "frame", "Show the current Ray view here. The temporary image lasts for four captures.", none,
+         [this](const QStringList& w, QString&) -> QString {
+             if (w.size() != 1) return "frame takes no arguments.";
+             return frame ? frame() : QString("No renderer here.");
+         }},
         {"snapshot", "snapshot [BODY] [> FILE]", "Put the figure of a body into the history, as things are now. It stays as it was. > FILE keeps the picture.", none,
          [this](const QStringList& w, QString&) -> QString {
              auto rest = w.mid(1);
@@ -360,7 +365,7 @@ Line::Line() {
              answer.open = true;
              return said.isEmpty() ? w.size() > 1 ? "There is no answer " + w[1] + "." : "No answer has more to say." : QString();
          }},
-        {"quit", "quit", "End the program and its windows.", none,
+        {"quit", "quit yes", "Confirm with quit yes to end the session and its windows.", none,
          [this](const QStringList&, QString&) { return quit ? quit(), QString() : "Nothing here can end."; }},
         {"help", "help [WORD]", "All words, or one of them. help ray lists those of Ray.", none,
          [this](const QStringList& w, QString& said) -> QString {
@@ -777,7 +782,7 @@ void Line::cancel(const QString& from) {
     ask({});
 }
 
-bool Line::take(const QString& line, const QString& from, const QString& pane) {
+bool Line::take(const QString& line, const QString& from, const QString& pane, bool script) {
     auto text = line.simplified(); // as somebody typed it, if it is a whole command
     auto all = split(text);
     if (!waiting.isEmpty()) {
@@ -796,6 +801,14 @@ bool Line::take(const QString& line, const QString& from, const QString& pane) {
         text = last, all = split(last);
     }
     unalias(all);
+    // A bare yes could come from another window answering a different question.
+    // Only a complete command can confirm closing the shared session.
+    if (all[0] == "quit" && !(script && all.size() == 1) && all.mid(1) != QStringList{"yes"}) {
+        cancel(from);
+        last.clear();
+        if (tell) tell({{"said", "Type quit yes to close the session and its windows."}, {"confirm", true}, {"from", from}});
+        return true;
+    }
     const auto trouble = whole(all);
     if (const auto* word = find(all[0]); word && trouble.isEmpty())
         if (const auto next = word->missing(all); !next.question.isEmpty()) {

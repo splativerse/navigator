@@ -87,7 +87,7 @@ The navigator is still open beside it, and everything you did stands in its hist
 
 *Why:* everything comes from the table and what you have stated, so both windows always show the same system.
 
-`quit` ends all of it.
+`quit yes` ends the session and closes its windows. A bare `quit` in the terminal or window reminds you how to confirm.
 
 ## If you want more
 

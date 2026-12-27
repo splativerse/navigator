@@ -133,6 +133,12 @@ void Ray::hear(const QString& text) {
 void Ray::tell(const QJsonArray& command) { process->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n"); }
 void Ray::write(const QStringList& words) { tell(QJsonArray::fromStringList(words)); }
 
+bool Ray::requestFrame(const QString& file) {
+    if (!running() || !ready || since.isValid()) return false;
+    write({"save-image", file});
+    return true;
+}
+
 void Ray::show(const QString& file, const Goal& to, bool stay) {
     // Once it is lost where somebody stands, it stays lost.
     next = {file, to, stay && !landing && (next.file.isEmpty() || next.stay)};

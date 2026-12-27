@@ -12,10 +12,12 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QFileSystemWatcher>
 #include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSocketNotifier>
@@ -81,7 +83,9 @@ int main(int argc, char** argv) {
                         {"settings", "The folder with what lasts from one time to the next: the file navigator, and mappings.", "folder", Settings::usual()},
                         {"plate", "The program that draws a picture of a body that has none (plate of splativerse/bodies).", "file"},
                         {"socket", "Where other programs can connect.", "file"},
+                        {"watch-socket", "Offer local session events and frame requests without command access.", "file"},
                         {"json", "Print the lines that go to the socket, and not those for people."},
+                        {"log", "Write session events as JSON lines to a new file.", "file"},
                         {"draw", "The program that draws the figure.", "file", QStringLiteral(NAVIGATOR_ROOT "/figure/navigator.py")},
                         {"letters", "How large the letters in the navigator's history and line are.", "small,large", "1,2"},
                         {"window", "The program of the navigator's window.", "file", beside + "ray_navigator"},
@@ -90,6 +94,11 @@ int main(int argc, char** argv) {
                         {"scenes", "The folder scenes of Ray. Without it, the one beside the folder of --ray.", "folder"}});
     options.process(app);
 
+    QFile log(options.value("log"));
+    if (options.isSet("log") && !log.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFile::ReadOwner | QFile::WriteOwner)) {
+        fprintf(stderr, "Cannot create log %s: %s\n", qPrintable(log.fileName()), qPrintable(log.errorString()));
+        return 1;
+    }
     Screen screen;
     Line line;
     const bool plain = options.isSet("json");
@@ -297,8 +306,8 @@ int main(int argc, char** argv) {
     };
 
     // Everybody on the socket gets all of it now, and each change later.
-    QLocalServer server;
     std::vector<QLocalSocket*> listeners;
+    QLocalServer server, watch;
     const auto amount = [&] { return settings.value("lines").isEmpty() ? QString("summary") : settings.value("lines"); };
     // What a pane does shows once the hand rests, since a line that stands here stays.
     QTimer rests;
@@ -314,7 +323,7 @@ int main(int argc, char** argv) {
         if (!faulty && e.contains("details") && !e["open"].toBool() && amount() != "all") text += QString("   show %1").arg(e["id"].toInt());
         if (!by.isEmpty()) text = by + ": " + text;
         for (const auto& n : e["notes"].toArray()) text += (text.isEmpty() ? "" : "\n") + n.toString();
-        if (!text.isEmpty()) screen.say(text);
+        if (!text.isEmpty()) screen.say(text, faulty);
     };
     rests.callOnTimeout([&] { print(std::exchange(moving, {})); });
     const auto answers = [&](const QJsonObject& e) {
@@ -324,8 +333,23 @@ int main(int argc, char** argv) {
         moving = e, rests.start();
     };
     const auto hear = [&](const QJsonObject& change) {
-        for (auto* one : listeners) one->write(json(change));
-        if (plain) printf("%s", json(change).constData()), fflush(stdout);
+        if (!listeners.empty() || plain || log.isOpen()) {
+            const auto event = json(change);
+            for (auto* one : listeners) {
+                // A slow observer can reconnect for a fresh snapshot. Disconnect
+                // after this loop because disconnected removes the listener.
+                if (one->property("observer").toBool() && one->bytesToWrite() + event.size() > 8 * 1024 * 1024) {
+                    QTimer::singleShot(0, one, &QLocalSocket::abort);
+                    continue;
+                }
+                one->write(event);
+            }
+            if (plain) printf("%s", event.constData()), fflush(stdout);
+            if (log.isOpen() && (log.write(event) != event.size() || !log.flush())) {
+                screen.say("Logging stopped: " + log.errorString(), true);
+                log.close();
+            }
+        }
         if (change.contains("refused")) refused = true;
         if (change["changed"] == "at" || change["changed"] == "bodies") screen.where = line.here(); // before all that is printed below
         if (plain) return;
@@ -337,12 +361,12 @@ int main(int argc, char** argv) {
             inside = e["done"].toBool() ? QString() : e["by"].toString().isEmpty() ? "typed" : "pane";
             return answers(e);
         }
-        if (screen.typing && (change.contains("said") || change.contains("refused")) && (!inside.isEmpty() || (amount() == "quiet" && !change.contains("refused")))) return;
+        if (screen.typing && (change.contains("said") || change.contains("refused")) && (!inside.isEmpty() || (amount() == "quiet" && !change.contains("refused") && !change["confirm"].toBool()))) return;
         if (screen.typing && change.contains("line") && inside == "pane") return;
         if (change.contains("line") && (from != "terminal" || !screen.typing)) screen.say("> " + change["line"].toString() + (from == "terminal" ? QString() : "   (" + from + ")"));
         else if (change.contains("line")) screen.say("> " + (wrote.isEmpty() ? change["line"].toString() : wrote));
-        for (const char* key : {"said", "refused"})
-            if (change.contains(key)) screen.say(change[key].toString());
+        if (change.contains("said")) screen.say(change["said"].toString());
+        if (change.contains("refused")) screen.say(change["refused"].toString(), true);
         if (change.contains("picture")) {
             const auto png = change["picture"].toString();
             if (screen.pictures) screen.show(png);
@@ -371,6 +395,45 @@ int main(int argc, char** argv) {
     ray.runs = [&](bool now) { hear({{"changed", "running"}, {"to", now}}), line.showing(); };
     line.watched = [&] { return std::any_of(listeners.begin(), listeners.end(), [](const auto* one) { return one->property("name") == "navigator"; }); };
     line.quit = [&] { QTimer::singleShot(0, &app, &QCoreApplication::quit); }; // once everybody has heard of it
+
+    // Ray publishes PNGs by atomic rename. Keep the input loop free while the
+    // renderer reads back a frame. Only the session chooses a capture path.
+    QTimer capture;
+    QElapsedTimer requested;
+    QPointer<QLocalSocket> recipient;
+    QString pending;
+    QStringList recent;
+    int serial = 0;
+    bool local = false;
+    const auto request = [&](QLocalSocket* client) -> QString {
+        if (!own.isValid()) return "No temporary folder for a frame.";
+        if (capture.isActive() || (requested.isValid() && requested.elapsed() < 1000)) return "Frame capture busy.";
+        const auto file = own.filePath(QString("frame-%1.png").arg(++serial));
+        if (!ray.requestFrame(file)) return "Ray has no view ready.";
+        requested.start();
+        pending = file;
+        recipient = client;
+        local = !client;
+        capture.start(50);
+        return {};
+    };
+    capture.callOnTimeout([&] {
+        const bool saved = QFileInfo::exists(pending);
+        if (!saved && ray.running() && requested.elapsed() < 10000) return;
+        capture.stop();
+        if (saved) {
+            recent.append(pending);
+            if (recent.size() > 4) QFile::remove(recent.takeFirst());
+        }
+        const QString failure = "Ray did not return a frame.";
+        if (local) {
+            if (saved) hear({{"picture", pending}, {"of", "Ray frame"}, {"text", "Ray frame"}, {"rendered", true}, {"from", "ray"}});
+            else hear({{"refused", failure}, {"from", "ray"}});
+        } else if (recipient) {
+            recipient->write(json(saved ? QJsonObject{{"frame", pending}} : QJsonObject{{"frameError", failure}}));
+        }
+    });
+    line.frame = [&] { return request(nullptr); };
     line.openNavigator = [&]() -> QString {
         if (!server.isListening()) return "There is no socket for it: " + server.errorString();
         windows.push_back(child({}, [&](const QString& how) { hear({{"said", "The navigator " + how}, {"from", "navigator"}}), done(); }));
@@ -391,13 +454,35 @@ int main(int argc, char** argv) {
     const auto name = options.isSet("socket") ? options.value("socket") : folder + QString("/ray-line-%1").arg(QCoreApplication::applicationPid());
     server.setSocketOptions(QLocalServer::UserAccessOption);
     if (!server.listen(name)) fprintf(stderr, "Nobody can connect to %s: %s\n", qPrintable(name), qPrintable(server.errorString()));
+    watch.setSocketOptions(QLocalServer::UserAccessOption);
+    if (options.isSet("watch-socket") && !watch.listen(options.value("watch-socket"))) {
+        fprintf(stderr, "Cannot open observation socket: %s\n", qPrintable(watch.errorString()));
+        return 1;
+    }
+    const auto subscribe = [&](QLocalSocket* one) {
+        listeners.push_back(one);
+        one->write(json(line.everything()));
+        QObject::connect(one, &QLocalSocket::disconnected, &app, [&, one] { std::erase(listeners, one), one->deleteLater(); });
+    };
+    QObject::connect(&watch, &QLocalServer::newConnection, [&] {
+        while (auto* one = watch.nextPendingConnection()) {
+            one->setProperty("observer", true);
+            one->setReadBufferSize(16);
+            subscribe(one);
+            QObject::connect(one, &QLocalSocket::readyRead, one, [&, one] {
+                while (one->canReadLine()) {
+                    if (one->readLine() != "frame\n" || one->bytesToWrite() > 8 * 1024 * 1024) return one->abort();
+                    if (const auto error = request(one); !error.isEmpty()) one->write(json({{"frameError", error}}));
+                }
+                if (one->bytesAvailable() >= 6) one->abort();
+            });
+        }
+    });
     int visitors = 0;
     QObject::connect(&server, &QLocalServer::newConnection, [&] {
         while (auto* one = server.nextPendingConnection()) {
             one->setProperty("name", QString("visitor %1").arg(++visitors));
-            listeners.push_back(one);
-            one->write(json(line.everything()));
-            QObject::connect(one, &QLocalSocket::disconnected, [&, one] { std::erase(listeners, one), one->deleteLater(); });
+            subscribe(one);
             QObject::connect(one, &QLocalSocket::readyRead, [&, one] {
                 while (one->canReadLine()) {
                     const auto raw = QString::fromUtf8(one->readLine());
@@ -429,18 +514,21 @@ int main(int argc, char** argv) {
     QByteArray typed;
     QSocketNotifier keyboard(STDIN_FILENO, QSocketNotifier::Read);
     screen.prompt.complete = [&](const std::string& text) { return line.complete(text); };
+    screen.prompt.interrupt = [&] { line.cancel("terminal"), screen.say("^C"); };
+    const bool script = !isatty(STDIN_FILENO);
     const auto one = [&](const QString& text) {
-        if (!text.trimmed().startsWith('#')) line.take(text, "terminal");
+        if (!text.trimmed().startsWith('#')) line.take(text, "terminal", {}, script);
     };
     QObject::connect(&keyboard, &QSocketNotifier::activated, [&] {
         char bytes[4096];
         const auto n = read(STDIN_FILENO, bytes, sizeof bytes);
-        if (n <= 0 || (screen.typing && n == 1 && bytes[0] == 4)) { // the end, or Ctrl+D
+        if (n <= 0) {
             keyboard.setEnabled(false), over = true;
             if (screen.typing || alone()) app.quit();
             return;
         }
         if (screen.typing) {
+            if (n == 1 && bytes[0] == 4) return screen.say("Type quit yes to close the session and its windows.");
             if (n == 1 && bytes[0] == 27) return line.cancel("terminal");
             if (n == 1 && bytes[0] == 12) return printf("\x1b[H\x1b[2J"), screen.draw(); // Ctrl+L
             for (const auto& text : screen.prompt.type({bytes, size_t(n)})) one(QString::fromStdString(text));

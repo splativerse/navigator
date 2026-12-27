@@ -16,7 +16,7 @@ class Screen {
     QString where;          // stands before the sign of the prompt
     QByteArray early;       // what was typed while the terminal answered
 
-    void say(QString text);
+    void say(QString text, bool diagnostic = false);
     void draw(); // the line at the bottom
     void show(const QString& png);
     // Pixels for a figure as wide as the terminal, before each becomes `scale`

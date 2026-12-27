@@ -57,6 +57,11 @@ std::vector<std::string> Prompt::type(const std::string& bytes) {
     std::vector<std::string> done;
     offers.clear();
     for (const char c : bytes) {
+        if (c == 3) {
+            escape.clear(), line.clear(), draft.clear(), offers.clear(), at = back = 0;
+            if (interrupt) interrupt();
+            continue;
+        }
         if (!escape.empty()) {
             const bool begun = escape.size() > 1;
             if (begun || c == '[' || c == 'O') {

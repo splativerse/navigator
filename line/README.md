@@ -15,6 +15,8 @@ ctest --test-dir build
 
 It needs Qt 6 with Network and Widgets. The navigator also needs what [its figures](../figure/README.md) need. The [first page](../README.md#the-other-programs) says where it looks for the other programs, and which options name them.
 
+The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
+
 ## Words
 
 | Word | What it does |
@@ -40,7 +42,8 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 | `ray COMMAND` | a command of Ray |
 | `where` | the body one looks at, with the way to it: `/p4/m1` |
 | `values [BODY]` | all values of a body, and where each comes from |
-| `help [WORD]`, `quit` | |
+| `frame` | Ask a running Ray for the current view. Show it in the Line pane and compatible terminals such as Kitty. Other terminals get the temporary file path. |
+| `help [WORD]`, `quit yes` | Show command help or explicitly close the whole session. |
 
 - **A word that lacks something asks for it.** `state` asks for the body, the property and the value, and the first letters are enough for an answer. A click on a body answers as well. An empty line or Escape ends the question.
 - **An empty line repeats** the last command. Tab completes words, bodies, places, properties, settings, conditions of a filter, and files folder by folder. If there are several, it shows them. In the window, the rest of a word stands in gray behind the cursor as soon as only one fits, and Tab takes it. There, the answers to a question can be clicked.
@@ -57,6 +60,7 @@ It needs Qt 6 with Network and Widgets. The navigator also needs what [its figur
 - **Filter and position belong to the view.** Everybody sees the same, and `undo` leaves them alone.
 - **A snapshot stays as it was.** `snapshot p4`, `state p4.mass 30`, `snapshot p4` leaves before and after below each other. The picture stands between the lines in a terminal that knows [kitty's graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), which the program asks for at its start. Elsewhere come a table and the path of the file. The files last as long as the program, unless `> FILE.png` keeps one.
 - **A script** ends with code 1 if anything in it was refused.
+- **Interrupting input** with Ctrl+C clears the line and cancels a pending question. In the Navigator entry Ctrl+C still copies selected text. An interactive `quit`, `exit` or terminal Ctrl+D gives a reminder. Type `quit yes` to close the session. Scripts piped to standard input retain bare `quit` and `exit`.
 
 ## Who holds what
 
@@ -181,6 +185,14 @@ Each command is an entry in the history. A long answer is a summary there, such 
 | `all` | also how the view moved, and in a terminal every answer whole |
 
 A script, or `--json`, gets every answer whole in any case.
+
+## Observe a session
+
+With `--watch-socket FILE`, a local client receives the same initial `now` snapshot and subsequent events as the command socket below. Read the snapshot first. Its `at` is the browser selection. Ray's actual view can change independently. The stream may include history, typed commands and local paths. Share it only with trusted clients on the same account.
+
+The only request on this socket is the six bytes `frame\n`. Wait for a JSON line with `frame` containing a temporary PNG path or `frameError` containing a reason. Other events can arrive first. The reply goes only to the requester. A capture reads the current renderer image, which can differ from the window decorations or overlays. It never opens Ray or changes the camera. Readback can stall the GPU, so the session allows one outstanding capture and at most one start per second. Copy needed images promptly. Only the four most recent captures are kept until the session ends.
+
+Other input disconnects the observer. Reconnect for a fresh snapshot after falling behind. The command socket remains a separate, fully interactive endpoint for the local user. An observation socket restricts the commands on that connection and provides no isolation from other programs running as that user.
 
 ## Over the socket
 

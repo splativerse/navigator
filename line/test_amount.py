@@ -41,7 +41,7 @@ class Terminal:
         os.write(self.screen, text.encode() + b"\r")
 
     def end(self):
-        self.type("quit")
+        self.type("quit yes")
         until(lambda: self.has("\0") or os.waitpid(self.pid, os.WNOHANG)[0], "it does not end")
         os.close(self.screen)
 

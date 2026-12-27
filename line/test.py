@@ -387,6 +387,28 @@ def alive(pid):
         return False
 
 
+def observing(folder):
+    with Whole(folder, "--watch-socket", folder / "watch") as whole:
+        until((folder / "watch").exists, "no observation socket")
+        with socket.socket(socket.AF_UNIX) as watch:
+            watch.settimeout(5)
+            watch.connect(str(folder / "watch"))
+            with watch.makefile("rb") as events:
+                assert json.loads(events.readline())["now"]["at"] == "star"
+                watch.sendall(b"frame\n")
+                assert "no view" in json.loads(events.readline())["frameError"]
+                whole.type("at p12")
+                while json.loads(events.readline()).get("to") != "p12":
+                    pass
+                watch.sendall(b"quit\n")
+                try:
+                    events.read()  # the server closes rather than executing input
+                except ConnectionResetError:
+                    pass
+        late = Visitor(folder / "s", "late")
+        assert until(late.heard, "session ended")[0]["now"]["at"] == "p12"
+
+
 def by_socket(folder):
     with Whole(folder) as whole:
         one, two = Visitor(folder / "s", "one"), Visitor(folder / "s", "two")
@@ -651,7 +673,9 @@ def with_windows(folder):
         whole.type("navigator")
         until(lambda: len(whole.pids("window")) == 2, "no new window")
 
-        click.send("exit")  # typed into a window, it ends all of it
+        click.send("exit")
+        until(lambda: any("quit yes" in a.get("said", "") for a in click.heard()), "exit needs confirmation")
+        click.send("quit yes")
         whole.run.wait(10)
         until(lambda: not any(alive(p) for p in whole.pids("ray") + whole.pids("window")), "something stays behind")
 
@@ -1095,11 +1119,30 @@ def in_a_terminal(pictures):
     os.write(screen, b"\x1b")
     shows(b"nothing changed", "Escape does not end the question")
     os.write(screen, b"quit\r")
+    shows(b"quit yes", "quit needs explicit confirmation")
+    os.write(screen, b"state\r")
+    shows(b"state which body?", "no question after quit")
+    os.write(screen, b"p12\x03")
+    shows(b"nothing changed", "Ctrl+C does not cancel the question")
+    os.write(screen, b"quit yes\r")
     assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0
     os.close(screen)
 
 
+def session_output(folder):
+    log = folder / "events.jsonl"
+    run = subprocess.run(line("--log", log), input="at p4\nlist nothing\n", text=True, capture_output=True, timeout=20)
+    assert run.returncode == 1 and "no list of nothing" in run.stderr, run.stderr
+    assert "no list of nothing" not in run.stdout and "p4" in run.stdout, run.stdout
+    events = [json.loads(row) for row in log.read_text().splitlines()]
+    assert "p4" in changed(events, "at") and "no list of nothing" in all_of(events, "refused")[-1]
+    other = folder / "other.jsonl"
+    assert script("at p12\n", "--log", other) == [json.loads(row) for row in other.read_text().splitlines()]
+
+
 def main():
+    with tempfile.TemporaryDirectory() as folder:
+        session_output(Path(folder))
     by_text()
     without_the_others()
     names_from_here()
@@ -1107,7 +1150,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (by_socket, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, anywhere, draws_what_is_missing, sky, killed):
+    for part in (by_socket, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

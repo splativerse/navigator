@@ -10,6 +10,7 @@ class Prompt {
   public:
     // What Tab makes of the line, and names to show if there are several.
     std::function<std::pair<std::string, std::vector<std::string>>(const std::string&)> complete;
+    std::function<void()> interrupt;
     // Returns the lines that Enter ended.
     std::vector<std::string> type(const std::string& bytes);
     std::vector<std::string> offers; // from the last Tab
