@@ -24,6 +24,7 @@ class Line {
     Ray* ray = nullptr;                                 // without it, its words are refused
     std::function<void()> quit;                         // ends all
     std::function<QString()> openNavigator;             // the same for another window
+    std::function<QString()> frame;                     // request a picture from a running Ray
     std::function<void(const QJsonObject&)> tell;       // one change
     // What lies beyond the system of an invented star, by its seed: names, directions, distances.
     std::function<QJsonArray(quint64 seed)> beyond;
@@ -57,7 +58,7 @@ class Line {
     Line();
     QString begin(const QString& system); // a seed or a file. Returns a reason, or nothing
     // A line from somebody. True unless it was refused. pane: which one sent it, if nobody typed it.
-    bool take(const QString& text, const QString& from, const QString& pane = {});
+    bool take(const QString& text, const QString& from, const QString& pane = {}, bool script = false);
     void cancel(const QString& from); // the command that waits for an answer
     void aside(const QString& text) { if (runs) asides << text; } // what Ray says while a command runs belongs to its entry
     QString here() const { return bodies.empty() || state.at == bodies[0].id ? QString() : state.at; } // where one is, but for the star

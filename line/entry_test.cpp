@@ -73,6 +73,19 @@ int main(int argc, char** argv) {
     };
     entry.cursor = [&] { return QColor(entry.resting ? "#102030" : "#ff6b4a"); };
     check(count("#ff6b4a") > 5, "the cursor has not its color");
+    int cancelled = 0;
+    entry.escape = [&] { ++cancelled; };
+    entry.setText("quit");
+    entry.selectAll();
+    const auto controlC = [&] {
+        QKeyEvent key(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier);
+        QApplication::sendEvent(&entry, &key);
+    };
+    controlC();
+    check(entry.text() == "quit" && !cancelled, "Ctrl+C must preserve selected text");
+    entry.deselect();
+    controlC();
+    check(entry.text().isEmpty() && cancelled == 1, "Ctrl+C must cancel an unselected line");
     entry.resting = true, check(count("#102030") > 5 && !count("#ff6b4a"), "a cursor without the keys looks as if it had them");
     press(Qt::Key_Escape), check(entry.text().isEmpty() && entry.rest().isEmpty(), "Escape leaves something behind");
     // Ctrl+L empties the view and leaves the line alone, also when a click has gone into the history.

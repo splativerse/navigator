@@ -22,6 +22,8 @@ Screen::Screen() {
     if (!typing) return;
     auto now = usual;
     now.c_lflag &= ~tcflag_t(ICANON | ECHO);
+    // Let the editor handle Ctrl+C. SIGINT would reach every foreground child.
+    now.c_cc[VINTR] = _POSIX_VDISABLE;
     tcsetattr(STDIN_FILENO, TCSANOW, &now);
     // Ask for one pixel without showing it, and then what every terminal
     // answers. If only the second answer comes, there are no pictures.
@@ -48,9 +50,10 @@ Screen::~Screen() {
     if (typing) printf("\r\x1b[J"), fflush(stdout), tcsetattr(STDIN_FILENO, TCSANOW, &usual);
 }
 
-void Screen::say(QString text) {
+void Screen::say(QString text, bool diagnostic) {
     while (text.endsWith('\n')) text.chop(1);
-    printf("%s%s\n", typing ? "\r\x1b[J" : "", qPrintable(text));
+    if (typing) printf("\r\x1b[J"), fflush(stdout);
+    fprintf(diagnostic ? stderr : stdout, "%s\n", qPrintable(text));
     draw();
 }
 
