@@ -1247,6 +1247,27 @@ def session_output(folder):
     assert script("at p12\n", "--log", other) == [json.loads(row) for row in other.read_text().splitlines()]
 
 
+def spectral_profiles(folder):
+    files = folder / "mappings"
+    files.mkdir()
+    (files / "manual.mapping").write_text(
+        '(mapping manual "Manual" (band (at 720) (width 30) (falloff 5) (to 600)))')
+    (files / "broken.mapping").write_text('(mapping broken')
+    events = script("""set mapping vegetation
+mapping copy vegetation forest
+mapping forest band 1 at 860
+mapping save forest
+mapping forest band 1 at 870
+set mapping manual
+set mapping eye
+""", "--settings", folder)
+    saved = changed(events, "spectralProfile")
+    assert [m["name"] for m in saved] == ["eye", "vegetation", "forest", "manual", "eye"], saved
+    assert saved[2]["bands"][0]["at"] == 860 and saved[3]["bands"][0]["at"] == 720
+    assert all("file" not in m and "unsaved" not in m for m in saved)
+    assert "broken" not in [m["name"] for m in changed(events, "mappings")[-1]]
+
+
 def programs(folder):
     def run(commands, text="", code=0, *extra):
         (folder / "trip.splat").write_text(commands)
@@ -1278,7 +1299,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

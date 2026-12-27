@@ -1,0 +1,22 @@
+# Working on Navigator
+
+Read [interaction design](line/navigation.md), [session commands](line/README.md)
+and the [programming guide](https://github.com/splativerse/splativerse/blob/main/programs/README.md).
+
+- Keep selection, current scope and Ray's observer distinct. System explains
+  an object, Spatial shows relationships, Light edits spectral profiles.
+  Preserve focus across views. Up opens the parent. Back restores history.
+  Check the return trip, with Follow Ray off and on, after navigation changes.
+- Keep local analyses attached to a selected point and its footprint. A
+  future analysis toolbox should call the same registered operations as the
+  prompt. Keep physical calculations in providers and standalone diagnostics.
+- Terminal, Navigator and Ray's palette share commands. Automation owns
+  ordering, waits and cleanup. SessionPrograms connects completions to it.
+  Add commands through the dispatcher and update help, completion, tests
+  and the programming guide together. Keep observation sockets read-only.
+- Preview drafts in Light. Publish only saved, validated profiles to the
+  viewer. Expose the difference between requested and rendered mappings.
+- Build with cmake --build build --target ray_line after configuring as in
+  README.md. Choose focused CTest names such as line, service, light,
+  mapping, globe, orbits or scale. Use the sibling Bodies build for session
+  checks. For a UI change inspect the actual interaction on a display.

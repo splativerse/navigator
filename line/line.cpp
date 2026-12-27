@@ -236,6 +236,7 @@ Line::Line() {
              if (const auto why = settings->set(w[1], to == "none" ? QString() : to); !why.isEmpty()) return why;
              const auto is = settings->value(w[1]);
              if (is == was) return {};
+             if (w[1] == "mapping") publishMapping();
              if (keep) keep();
              if (tell) tell({{"changed", "settings"}, {"to", remembered()}});
              if (Settings::find(w[1])->quiet) return {};
@@ -717,13 +718,40 @@ void Line::findPlates() {
 }
 void Line::findMappings() {
     const auto was = mappings;
-    if (readMappings) mappings = readMappings(), edits.over(mappings);
+    if (readMappings) {
+        savedMappings = readMappings();
+        mappings = savedMappings;
+        edits.over(mappings);
+        publishMapping();
+    }
     if (mappings.json() != was.json() && tell) tell({{"changed", "mappings"}, {"to", mappings.json()}});
     for (const auto& f : mappings.faults)
         if (!was.faults.contains(f)) news << f;
 }
+// A draft is a Light editor preview. Only publish a validated file, even
+// when a draft with the same name shadows its last saved version.
+void Line::publishMapping() {
+    const auto selected = settings ? settings->value("mapping") : QString();
+    auto saved = savedMappings.find(selected);
+    if (!saved) {
+        const auto preview = mappings.find(selected);
+        if (preview && preview->unsaved) saved = savedMappings.find(spectralProfile.value("name").toString());
+    }
+    if (!saved) saved = savedMappings.find("eye");
+    QJsonObject next;
+    if (saved) {
+        Mappings one;
+        one.all.push_back(*saved);
+        next = one.json().first().toObject();
+        next.remove("file");
+        next.remove("unsaved");
+    }
+    if (std::exchange(spectralProfile,next)!=next && tell)
+        tell({{"changed","spectralProfile"},{"to",next}});
+}
 void Line::choose(const QString& mapping) {
     if (settings->value("mapping") == mapping || !settings->set("mapping", mapping).isEmpty()) return;
+    publishMapping();
     if (keep) keep();
     if (tell) tell({{"changed", "settings"}, {"to", remembered()}});
 }
@@ -795,6 +823,7 @@ QJsonObject Line::everything() const {
         o["canStandpoint"] = hasStandpoint();
     }
     o["observer"] = observer;
+    o["spectralProfile"] = spectralProfile;
     o["history"] = QJsonArray::fromStringList(history);
     o["prompt"] = question, o["asks"] = asked.kind, o["options"] = QJsonArray::fromStringList(asked.options);
     o["running"] = ray && ray->running(), o["loading"] = ray ? ray->loading() : QJsonObject(), o["shown"] = told, o["plates"] = plates, o["settings"] = remembered(), o["entries"] = entries.all(), o["mappings"] = mappings.json();

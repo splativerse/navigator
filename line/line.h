@@ -144,6 +144,9 @@ class Line {
     QMap<QString, QStringList> been; // by seed and body: the spots that somebody went to, the last one first
     Mappings mappings; // also those that are not saved
     MappingEdits edits;
+    Mappings savedMappings;
+    QJsonObject spectralProfile;
+    void publishMapping();
     void choose(const QString& mapping);
     void findMappings();
     QStringList explained; // what was said about it

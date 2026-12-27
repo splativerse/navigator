@@ -205,3 +205,24 @@ Use a single portable Qt key sequence per entry. The actions
 session default. The session publishes changes over its local control
 socket. A window sends a chord and the session runs its current command.
 The observation socket stays read-only.
+
+## Inspecting a possible destination
+
+The current observer, the item being inspected and a possible destination
+can all differ. Picking a point on Standpoint changes the candidate. Esc
+dismisses it. **Jump here** commits travel. The observer marker follows
+reports from Ray. Keep it independent of the selection and treat missing
+telemetry during loading as pending. The [recorded Standpoint journey](https://github.com/splativerse/splativerse/tree/main/programs#drive-and-record-navigator)
+checks this interaction through actual pointer and key input.
+
+Two extensions follow the same rule.
+
+- A Spatial signpost with a resolved target should offer the same selection
+  and opening actions as that parent or peer. Back should restore the
+  departure view. Keep directions without a destination informational.
+- A regional analysis should keep the same System focus and show the
+  selected footprint. For wind fetch, compare the upwind rays and two
+  speeds at one site. Call the same registered operation as the terminal.
+  Let Back restore the point and viewing angle. Request travel separately.
+
+Both extensions are planned. The standalone wind-fetch report works today.

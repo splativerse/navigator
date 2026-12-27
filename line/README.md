@@ -154,6 +154,22 @@ A mapping says which light becomes which color, in nanometers. It is a file `NAM
 
 Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `titan` and `h-alpha`. Nothing writes over them. One in one's own folder with the same name stands before them. A file with a fault is left out, and the line names the file, the line and the word. The windows get all of them as data. **They are to look at:** Ray cannot draw other light yet.
 
+The Light editor can preview a draft while the session publishes the
+last saved profile to Ray. Try these commands in order.
+
+```text
+set mapping vegetation
+mapping copy vegetation forest
+mapping forest band 1 at 860
+mapping save forest
+set mapping eye
+```
+
+The requested profile remains `vegetation` until the save. The session
+publishes the validated definition under `spectralProfile` without local
+paths. Ray shows the active mapping as `eye` and labels differing requests
+separately. See [recording and comparing profiles](https://github.com/splativerse/splativerse/tree/main/programs#compare-camera-and-spectral-settings).
+
 The word `mapping` changes them:
 
 | Word | What it does |
