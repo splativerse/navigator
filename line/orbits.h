@@ -44,11 +44,20 @@ struct View {
     double width = 1, height = 1, above = 0, below = 0; // above, below: pixels that are not for the drawing
     Vec right() const, up() const, toward() const;
     std::optional<QPointF> project(const Vec& p) const; // nothing for what lies behind the eye
+    std::optional<Vec> onPlane(QPointF at, double level) const;
     View from(const Vec& p) const;                      // how the eye sees a small thing at this place
     void spin(double x, double y);                 // by a move of the mouse in pixels, as all of these
     void zoom(double by, QPointF at);              // what lies at this point of the picture stays there
     void slide(double x, double y);                // in the plane of the picture
     void push(double x, double y);                 // to the side, and away or closer, along the plane of reference
+};
+// All offsets are relative to the scope origin, in the current display scale.
+struct Plane {
+    double y = 0, requested = 0;
+    std::optional<Vec> mark;
+    QString aligned;
+    void move(double by, double tolerance, const std::vector<std::pair<QString, double>>& heights);
+    void reset() { y = requested = 0; aligned.clear(); if (mark) (*mark)[1] = 0; }
 };
 struct Side { const char* name; double yaw, pitch; };
 extern const std::array<Side, 7> sides;
@@ -95,6 +104,7 @@ class OrbitsPane : public QWidget {
         Step shows;
         bool fitted;
         int level;
+        orbits::Plane plane;
     };
     std::optional<Camera> camera() const;
     void restore(const Camera& camera);
@@ -145,6 +155,15 @@ class OrbitsPane : public QWidget {
     std::vector<Neighbor> stars;
     double metresAcross() const;
     void reportScope();
+    orbits::Plane plane;
+    struct Grid {
+        orbits::Vec origin, middle;
+        double cell, extent;
+        std::vector<std::pair<QString, double>> heights;
+        bool contains(orbits::Vec p) const;
+    } grid{};
+    void drawPlaneTools(QPainter& g);
+    void markPlane(QPointF at);
     void controls(QPainter& g);
     void outerView(QPainter& g, double span);
     void read();   // the bodies, from what the line says

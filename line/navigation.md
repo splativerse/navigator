@@ -31,6 +31,7 @@ This example shows an open body in the generated system with the optional atlas 
 | Scale | How big is this, and what else is within reach? | Place measured children and visited descendants along a common metre axis. A square marks focus and a hollow circle marks selection. Hover reveals the width. An unavailable scope cannot invent an object. |
 | Diagram or spatial canvas | Which object interests me? | Click to select. Open or double-click to enter. Rotation changes the camera and leaves the selection intact. A prompt asking for a body accepts one click as its answer. |
 | Globe and surface map | Where is this point relative to the whole body? | The globe preserves local shape. The projection exposes the far side. A point on the map turns the globe. The context menu scopes travel to the point and separates saved places on the body. |
+| Spatial grid | Where is this point relative to the focus? | Mark a point with a click. Ctrl+drag moves the view across X/Z. Shift+wheel moves the reference plane through visible objects. Reset Y returns to the focus plane. |
 | Values | Which properties explain what I see? | The heading names the selection or focus. The values stay visible across camera motion. In the generated system a row can explain its derivation. |
 | Session | What actually happened? | Commands and failures remain inspectable after leaving a view. The terminal can drive the same session while this window is closed. |
 
@@ -242,3 +243,25 @@ fetch, compare the upwind rays and two speeds at one site. Call the same
 registered operation as the terminal. Let Back restore the point and
 viewing angle. Request travel separately. The standalone wind-fetch report
 works today.
+
+
+## Working in three dimensions
+
+A click on the visible grid intersects the viewing ray with the plane in both
+ortho and perspective. A drag, a hit on an object or a click beyond the grid
+doesn't place a point. A dashed line joins a lifted marker to its original
+height. Esc clears a marker after a pinned selection has been dismissed.
+
+The reference is the Spatial focus, independent of selection and camera pan.
+At neighbourhood scale the current system defines zero. The view uses the
+position supplied by the provider for its root. A multiple-star provider
+should place that root at the barycentre. True scale reports physical lengths.
+Even scale reports offsets in current grid cells since orbital distances are
+compressed. Changing the focus or distance scale starts a fresh plane.
+Back restores the plane with the camera.
+
+Shift+wheel advances by a fifth of a cell at most, capped at nine display
+pixels at the camera target. A stop within 55% of a step attracts the plane.
+The nearest visible centre wins. The input keeps accumulating independently,
+so fine scrolling can leave a stop. Alignment gives a ring and a name.
+It never sends a selection, opens a card or moves Ray.

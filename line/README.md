@@ -225,6 +225,9 @@ The Spatial pane ([orbits.h](orbits.h)) shows the system in space, with the axes
 | With the mouse | What happens |
 | --- | --- |
 | drag | the view spins |
+| click open grid | mark a point on the displayed plane. Esc clears the mark |
+| Shift and wheel | raise or lower the grid and mark. A ring indicates an alignment with a visible object. Keep scrolling to move past it |
+| reset Y | return the plane to the focus height, keeping the marked X and Z |
 | wheel | it zooms toward the pointer and back out, beyond the system in true scale |
 | Shift and drag | it moves in the plane of the picture |
 | Ctrl and drag | it moves along the plane of reference, x and z |

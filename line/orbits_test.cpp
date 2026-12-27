@@ -116,6 +116,22 @@ int main(int argc, char** argv) {
     const auto beside = wide.from({1, 0, 0}).toward();
     check(near(beside[0] / beside[2], -1 / eyes) && near(wide.from({}).toward()[2], 1), "perspective does not turn the bands");
 
+    for (double depth : {0., .5, 1.}) {
+        View camera{.5, .6, {.2, -.3, .4}, 90, depth, 810, 530, 65, 20};
+        const Vec point{1, .4, -.7};
+        const auto picked = camera.onPlane(*camera.project(point), point[1]);
+        check(picked && length(*picked - point) < 1e-9, "the grid picks the projected point");
+    }
+    check(!wide.onPlane({200,150}, 0) && !wide.onPlane({200,20}, -1), "parallel and behind-eye grid intersections are rejected");
+    Plane plane;
+    const std::vector<std::pair<QString,double>> stops{{"a", .28}, {"b", .26}};
+    plane.move(.2, .11, stops);
+    check(plane.aligned == "b" && near(plane.y, .26), "the closest stop wins");
+    for (int i = 0; i < 20; ++i) plane.move(.01, .11, stops);
+    check(plane.aligned.isEmpty() && near(plane.y, .4), "fine scrolling leaves a snap");
+    plane.move(-.35, .11, stops);
+    check(plane.y == 0, "the origin is also a stop");
+
     // The pane.
     const Look dark{"dark", "#07090d", "#d6d6cc", "#8b939e", "#3d4653", "#ff6b4a"}, bright{"light", "#ffffff", "#1a1a1a", "#707070", "#cdcdcd", "#b0341e"};
     Look look = dark;
@@ -181,6 +197,41 @@ int main(int argc, char** argv) {
         check(near(told["scale"].toDouble(), initial->state.view.scale) && told["stands"] == initial->stand, "restore camera after changing scope");
     }
     escape();
+    if (initial) {
+        click(place("word", "slanted")), wait(400);
+        const QPointF blank(195, 444);
+        click(blank), pane.repaint();
+        const auto before = pane.camera()->plane.mark;
+        check(before.has_value(), "empty space marks the grid");
+        const auto shiftWheel = [&](int dy) {
+            QWheelEvent wheel(blank, pane.mapToGlobal(blank), {}, {0,dy}, Qt::NoButton, Qt::ShiftModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(&pane, &wheel);
+            pane.repaint();
+        };
+        const double scale = pane.camera()->state.view.scale;
+        shiftWheel(120);
+        const auto lifted = pane.camera()->plane;
+        check(lifted.mark && lifted.y > 0 && near(lifted.y, (*lifted.mark)[1]) &&
+              near(scale, pane.camera()->state.view.scale), "Shift wheel lifts the marker without zoom");
+        keep("lifted");
+        for (int i = 0; i < 4 && pane.camera()->plane.aligned.isEmpty(); ++i) shiftWheel(120);
+        check(!pane.camera()->plane.aligned.isEmpty() && pane.camera()->plane.aligned != "star", "snap to a visible planet above the origin");
+        keep("planet-snap");
+        click(place("word", "reset Y")), pane.repaint();
+        shiftWheel(-120);
+        shiftWheel(120);
+        check(pane.camera()->plane.y == 0 && !pane.camera()->plane.aligned.isEmpty() &&
+              told["held"].toString().isEmpty(), "snap to the visible star without selection");
+        keep("aligned");
+        shiftWheel(-120);
+        click(place("word", "reset Y")), pane.repaint();
+        check(pane.camera()->plane.mark == before, "reset preserves the marked X and Z");
+        escape();
+        drag({-30, 20}, Qt::ControlModifier);
+        const auto moved = pane.camera()->state.away;
+        check(!pane.camera()->plane.mark && near(moved[1], 0) && length(moved) > 0, "Ctrl drag pans X/Z without marking");
+        pane.restore(*initial), pane.repaint();
+    }
     // Under all six views a click on a body means that body, or one that covers it.
     int hits = 0;
     for (const auto& side : sides) {
