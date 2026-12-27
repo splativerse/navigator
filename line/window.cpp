@@ -55,7 +55,12 @@ int main(int argc, char** argv) {
         look.small = was.small, look.large = was.large, look.scale = was.scale;
         const QPalette rest{QColor(look.page)}; // scroll bars and menus
         app.setPalette(rest);
+        app.setFont(letters::font(look.small,look.scale),"QMenu");
         const auto sheet = QString("QMainWindow, QDockWidget, QScrollArea, QLineEdit, Past, QTreeWidget, QLabel, FigurePane, LightPane, OrbitsPane, LinePane, ValuesPane { background: %1; color: %2; border: 0 }"
+                                  "QMenu { background:%1; color:%2; border:1px solid %4; padding:%6px }"
+                                  "QMenu::item { padding:%6px %8px; border-bottom:1px solid transparent }"
+                                  "QMenu::item:selected { background:%4; color:%2; border-bottom-color:%5 }"
+                                  "QMenu::item:disabled { color:%3 } QMenu::separator { height:1px; background:%4; margin:%6px }"
                                   "QLineEdit { placeholder-text-color: %3 } QLabel { color: %5 } QMainWindow::separator { background: %4; width: 1px; height: 1px }"
                                   "QTreeWidget::item:hover { background: %4; color: %2 } QDockWidget::title { background: %4; padding: 3px }"
                                   // The names of panes that lie behind each other, as the figure underlines the body one looks at.
@@ -78,7 +83,7 @@ int main(int argc, char** argv) {
         const auto* screen = shown && shown->windowHandle() ? shown->windowHandle()->screen() : QGuiApplication::primaryScreen();
         const bool fine = screen->devicePixelRatio() < 1.1 && (screen->physicalDotsPerInch() >= 130 || screen->size().height() >= 2000);
         const double size = wanted.isEmpty() ? fine ? 1.5 : 1 : wanted.toDouble();
-        for (const char* of : {"QMenu", "QTabBar", "QToolTip"}) {
+        for (const char* of : {"QTabBar", "QToolTip"}) {
             auto font = menus;
             font.pointSizeF() > 0 ? font.setPointSizeF(menus.pointSizeF() * size) : font.setPixelSize(int(menus.pixelSize() * size));
             app.setFont(font, of);
@@ -317,7 +322,8 @@ int main(int argc, char** argv) {
                 link.send("set " + setting + (on ? " on" : " off"),"window");
             });
         };
-        toggle("sync","Sync selection with Ray");
+        toggle("follow","Follow Ray");
+        toggle("sync","Sync selection both ways");
         if (!link.now["illumination"].toObject()[link.now["at"].toString()].toArray().isEmpty())
             toggle("night","Hatch night on map");
         if (link.now["running"].toBool() && link.now["canHud"].toBool()) {

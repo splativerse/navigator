@@ -37,24 +37,24 @@ void ScalePane::keyPressEvent(QKeyEvent* e) {
 }
 
 void ScalePane::mouseMoveEvent(QMouseEvent* e) {
-    const Sample* nearest = nullptr;
-    double limit = 8 * letters::unit(look.small, look.scale);
-    for (const auto& sample : samples) {
-        const double d = QLineF(e->position(), sample.point).length();
-        if (d < limit) nearest = &sample, limit = d;
-    }
-    if (!nearest) return QToolTip::hideText();
-    QToolTip::showText(e->globalPosition().toPoint(), nearest->description, this);
+    nearby.hover(this,e);
+}
+void ScalePane::mouseReleaseEvent(QMouseEvent* e) {
+    if (e->button() == Qt::LeftButton) nearby.pick(e->position(),false);
+}
+void ScalePane::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (e->button() == Qt::LeftButton) nearby.pick(e->position(),true);
 }
 
 void ScalePane::contextMenuEvent(QContextMenuEvent *e) {
     QMenu menu;
+    nearby.menu(menu,e->pos());
     if (more) more(menu);
     menu.exec(e->globalPos());
 }
 
 void ScalePane::paintEvent(QPaintEvent *) {
-    samples.clear();
+    nearby.dots.clear();
     if (power == scope::reality) return;
     QPainter g(this);
     const QColor ink(look.ink), thin(look.thin), faint(look.faint), accent(look.accent);
@@ -142,9 +142,9 @@ void ScalePane::paintEvent(QPaintEvent *) {
             if (std::abs(point.x()) > r || std::abs(point.y()) > r) continue;
             points << point;
             const double metres = scope::parsec * std::hypot(x, y, z);
-            const auto label = metres > 0 ? distance(metres) + " from this system" : "Current system";
-            samples.push_back({(point + field.center())*u, label + QString("\nX %1   Y %2   Z %3 pc").arg(x,0,'g',4).arg(y,0,'g',4).arg(z,0,'g',4)});
+            nearby.dots.push_back({(point + field.center())*u,star[0].toString(),metres});
         }
+        nearby.dots.push_back({field.center()*u,volume["current"].toString("home"),0});
         g.setPen(QPen(blue, 1.5, Qt::SolidLine, Qt::RoundCap));
         g.drawPoints(points);
         g.setPen(QPen(accent, 1.5));
@@ -169,4 +169,6 @@ void ScalePane::paintEvent(QPaintEvent *) {
         stroke({x, y}, {x, y + (i % 5 ? 3 : 6)}, thin);
     }
     if (h > 210) word(cx, y + 22, caption, ink, Qt::AlignCenter);
+    g.resetTransform();
+    nearby.paint(g,accent);
 }

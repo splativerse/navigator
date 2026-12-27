@@ -51,9 +51,26 @@ int main(int argc, char** argv) {
     // The place under the hand goes with it.
     view = {{40, 10}, 79};
     const auto held = *view.place({0, 0});
-    view.turn({.05, .03});
+    view.turn({}, {.05, .03});
     const auto now = view.seen(held);
     check(std::hypot(now[0] - .05, now[1] - .03) < .003, "the ball goes with the hand");
+    for (double sign : {-1.,1.}) {
+        view = {{20,sign*80},0};
+        const auto start = view.seen({72,42});
+        const auto pole = QPointF(0,-sign*std::sin(10*M_PI/180));
+        view.turn({},pole);
+        check(std::abs(view.at.y()-sign*90) < 1e-8, "can centre a pole");
+        view.turn(pole,2*pole);
+        check(view.seen({20,sign*90})[1]*sign < 0, "can drag through a pole");
+        view.turn(2*pole,pole);
+        view.turn(pole,{});
+        const auto back = view.seen({72,42});
+        check(std::hypot(back[0]-start[0],back[1]-start[1]) < 1e-8, "crossing back restores roll");
+    }
+    const auto coast = *view.place({.55,.24});
+    view.turn({.55,.24},{.14,-.36});
+    const auto moved = view.seen(coast);
+    check(std::hypot(moved[0]-.14,moved[1]+.36)<1e-8, "an off-centre grab stays under the hand");
 
     // Rings: one before the ball, the ball before the other half, and a gap that lets one through.
     Globe ringed;

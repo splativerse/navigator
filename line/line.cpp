@@ -242,6 +242,7 @@ Line::Line() {
              answer.setting = {w[1], was, is};
              said = Settings::text(w[1], is);
              if (const auto lacks = Ray::lacks(w[1], is); !lacks.isEmpty()) said += "\n" + lacks;
+             if (w[1] == "follow" && is != "on") observe({});
              if (w[1] == "sync" && is == "on") pickBody(controls.selection,false,controls.spot);
              if (w[1] == "exposure" && ray) ray->expose(true);
              return {};
@@ -264,6 +265,8 @@ Line::Line() {
              before.push_back({state, step});
              return {};
          }},
+        {"near", "near STAR [BODY]", "Open a sampled neighboring system, or near home to return.", none,
+         [this](const QStringList& w, QString& said) { return visitNeighbor(w,said); }},
         {"seed", "seed NUMBER [BODY]", "Make another system, and look at a body in it. What was stated about the old one is gone, and undo brings it back.",
          [this](const QStringList& w) { return w.size() < 2 ? Ask{"seed, now " + state.seed + "?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
@@ -551,8 +554,12 @@ QString Line::change(const State& wanted, QString& said) {
         for (const auto& b : bodies) first[state.seed][b.id] = b.data;
     // A star that a file states is a real one, and nobody makes up its neighbors.
     const auto star = first[state.seed].value(bodies[0].id, bodies[0].data);
-    const auto seed = star["seed"].isDouble() && (state.file.isEmpty() || star["mass"].toObject()["origin"] != "stated") ? std::optional(star["seed"].toVariant().toULongLong()) : std::nullopt;
-    if (std::exchange(signsOf, seed) != seed) neighborhood = seed && beyond ? beyond(*seed) : Neighborhood{};
+    const auto seed = state.home ? state.catalogue : star["seed"].isDouble() && (state.file.isEmpty() || star["mass"].toObject()["origin"] != "stated") ? std::optional(star["seed"].toVariant().toULongLong()) : std::nullopt;
+    const bool newCatalogue = std::exchange(signsOf, seed) != seed;
+    if (newCatalogue) catalogue = seed && beyond ? beyond(*seed) : Neighborhood{};
+    const bool switchHost = !newCatalogue && neighborhood.sample.value("current").toString("home") !=
+        (state.home ? state.nearby : QString("home"));
+    if (newCatalogue || switchHost) centerNeighborhood();
     worlds = places ? places(data()) : QJsonObject();
     findPlates();
     letThrough();
@@ -560,8 +567,14 @@ QString Line::change(const State& wanted, QString& said) {
     follow();
     // One line for each thing that is not as it was.
     const auto is = json();
+    if (switchHost && tell) tell({{"switching",true}});
     for (const auto& key : is.keys())
-        if (is[key] != was[key] && tell) tell({{"changed", key}, {"to", is[key]}});
+        if (is[key] != was[key] && tell) {
+            QJsonObject event{{"changed", key}, {"to", is[key]}};
+            if (switchHost) event["switchHost"] = true;
+            tell(event);
+        }
+    if (switchHost && tell) tell({{"switching",false}});
     if (const auto remarks = QString::fromUtf8(ran.error).trimmed(); !remarks.isEmpty()) said += "\n" + remarks;
     return {};
 }
@@ -579,13 +592,35 @@ void Line::pickBody(const QString& id, bool fromRay, const QString& spot) {
     const auto point = Coordinates::read(spot);
     if (!spot.isEmpty() && (id.isEmpty() || !point)) return;
     if (!id.isEmpty() && !body(id)) return;
-    const bool sync = settings && settings->value("sync") == "on";
+    const bool sync = settings && (settings->value("sync") == "on" || (fromRay && settings->value("follow") == "on"));
     const bool same = ray && ray->shows(world.file) && world.refused.isEmpty();
     if (fromRay && !same) return;
     controls.selection = id;
     controls.spot = point ? point->text() : QString();
     if (sync && !fromRay && same) ray->highlight(id);
     if (tell) tell({{"changed","selection"},{"to",id},{"spot",controls.spot},{"origin",fromRay ? "ray" : "navigator"},{"sync",sync}});
+}
+
+void Line::observe(const QJsonObject& pose) {
+    QJsonObject next;
+    if (!pose.isEmpty()) {
+        if (!settings || settings->value("follow") != "on" || !ray || !ray->shows(world.file) ||
+            shown.isEmpty() || pose["scene"] != world.file) return;
+        next["body"] = shown;
+        for (const auto* key : {"latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg"})
+            if (pose[key].isDouble()) next[key] = pose[key];
+        if (observer.value("body") != shown && state.at != shown && body(shown)) {
+            // Change the diagram once per scene. Never send travel back
+            // or rebuild the world when the camera simply moves.
+            state.at = shown;
+            from = 0;
+            if (tell) {
+                tell({{"changed","at"},{"to",shown}});
+                tell({{"changed","from"},{"to",0}});
+            }
+        }
+    }
+    if (std::exchange(observer,next) != next && tell) tell({{"changed","observer"},{"to",next}});
 }
 
 bool Line::hasStandpoint() const {
@@ -597,6 +632,7 @@ void Line::showing() {
     if (std::exchange(told, is) != is && tell) tell({{"changed", "shown"}, {"to", is}});
     const auto file = is.isEmpty() ? QString() : world.file;
     if (std::exchange(toldFile, file) != file && tell) {
+        observe({});
         tell({{"changed","illumination"},{"to",json()["illumination"]}});
         tell({{"changed","canStandpoint"},{"to",hasStandpoint()}});
     }
@@ -625,7 +661,11 @@ void Line::follow() {
 
 QJsonArray Line::data() const {
     QJsonArray all;
-    for (const auto& b : bodies) all << b.data;
+    for (const auto& b : bodies) {
+        auto item = b.data;
+        if (!state.frame.isEmpty() && b.parent.isEmpty()) item["neighborhood"] = state.frame;
+        all << item;
+    }
     return all;
 }
 
@@ -729,7 +769,16 @@ QJsonObject Line::json() const {
     for (auto it = state.stated.begin(); it != state.stated.end(); ++it) stated[it.key()] = it.value();
     auto lights = illumination;
     if (!shown.isEmpty() && !world.lights.isEmpty() && ray && ray->shows(world.file)) lights[shown] = world.lights;
-    return {{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", data()}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
+    QJsonObject actions;
+    static const QRegularExpression token("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\\z");
+    for (const auto& b : bodies) {
+        if (!token.match(b.id).hasMatch()) continue;
+        QJsonArray available{QJsonObject{{"label","Open in Navigator"},{"command","at " + b.id}}};
+        if (worlds[b.id].toArray().contains("orbit"))
+            available.append(QJsonObject{{"label","Orbit " + b.id},{"command","go " + b.id + " orbit"}});
+        actions[b.id] = available;
+    }
+    return {{"guideActions",actions},{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", data()}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
 }
 QJsonObject Line::everything() const {
     auto o = json();
@@ -743,6 +792,7 @@ QJsonObject Line::everything() const {
         o["canHud"] = Ray::knows("hud");
         o["canStandpoint"] = hasStandpoint();
     }
+    o["observer"] = observer;
     o["history"] = QJsonArray::fromStringList(history);
     o["prompt"] = question, o["asks"] = asked.kind, o["options"] = QJsonArray::fromStringList(asked.options);
     o["running"] = ray && ray->running(), o["loading"] = ray ? ray->loading() : QJsonObject(), o["shown"] = told, o["plates"] = plates, o["settings"] = remembered(), o["entries"] = entries.all(), o["mappings"] = mappings.json();

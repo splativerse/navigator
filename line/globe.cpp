@@ -3,7 +3,6 @@
 #include <QJsonDocument>
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <utility>
 
 namespace globe {
@@ -44,78 +43,44 @@ std::optional<QPointF> View::place(QPointF p) const {
     return QPointF(around(at.x() + std::atan2(x, z * std::cos(m) - y * std::sin(m)) / degree), std::asin(std::clamp(y * std::cos(m) + z * std::sin(m), -1., 1.)) / degree);
 }
 
-void View::turn(QPointF by) {
-    const double l = lean * degree, x = by.x() * std::cos(l) - by.y() * std::sin(l), y = by.y() * std::cos(l) + by.x() * std::sin(l);
-    // Near a pole the same way of the hand is a longer way around it.
-    at = {around(at.x() - x / degree / std::max(.2, std::cos(at.y() * degree))), std::clamp(at.y() - y / degree, -90., 90.)};
+void View::turn(QPointF from, QPointF to) {
+    // Roll the entire frame along the shortest arc under the hand. Beyond
+    // the limb keep turning at one radian per additional radius of travel.
+    using V = std::array<double,3>;
+    const auto lift = [](QPointF p) -> V {
+        const double r = std::hypot(p.x(),p.y());
+        if (r <= 1) return {p.x(),p.y(),std::sqrt(1-r*r)};
+        const double scale = std::cos(r-1)/r;
+        return {scale*p.x(),scale*p.y(),-std::sin(r-1)};
+    };
+    const auto cross = [](V a, V b) -> V {
+        return {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
+    };
+    const auto a = lift(from), b = lift(to), axis = cross(a,b);
+    const double d = 1+a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    if (d < 1e-8) {
+        const auto mid = (from+to)*.5;
+        turn(from,mid);
+        return turn(mid,to);
+    }
+    const auto rotate = [&](V v) {
+        const auto s = cross(axis,v), t = cross(axis,s);
+        for (int j=0; j<3; ++j) v[j] += s[j]+t[j]/d;
+        return v;
+    };
+    // Recover the centre from the rotated axes and the roll from local
+    // east. At a pole longitude is arbitrary, so keep the last meridian.
+    const auto x = rotate(seen({90,0})), y = rotate(seen({0,90})), z = rotate(seen({0,0}));
+    const double h = std::hypot(x[2],z[2]);
+    const double lon = h < 1e-12 ? at.x()*degree : std::atan2(x[2],z[2]);
+    at = {lon/degree,std::atan2(y[2],h)/degree};
+    const auto east = [&](int j) { return x[j]*std::cos(lon)-z[j]*std::sin(lon); };
+    lean = std::atan2(-east(1),east(0))/degree;
 }
 
 QString written(QPointF p) {
     const auto one = [](double v, char plus, char minus) { return QString::number(std::abs(v), 'f', 1) + " " + (v < 0 ? minus : plus); };
     return one(p.y(), 'N', 'S') + ", " + one(p.x(), 'E', 'W');
-}
-
-// ---- What is known of a surface
-
-Surface Surface::read(const QJsonObject& o, bool fine) {
-    Surface out;
-    const char* set = fine ? "fine" : "coarse";
-    for (const auto& [name, to] : {std::pair{"coasts", &out.coasts}, {"outlines", &out.borders}, {"snow", &out.snow}})
-        for (const auto& v : o[name].toObject()[set].toArray()) {
-            const auto l = v.toObject();
-            Line line{l["left"].toString(), l["right"].toString(), {}};
-            for (const auto& p : l["points"].toArray()) line.points.push_back({p.toArray()[0].toDouble(), p.toArray()[1].toDouble()});
-            to->push_back(line);
-        }
-    std::map<QString, short> number;
-    for (const auto& v : o["classes"].toArray()) {
-        const auto c = v.toObject();
-        number[c["letters"].toString()] = short(out.regions.size());
-        out.regions.push_back({c["letters"].toString(), c["words"].toString(), c["share"].toDouble(), c.contains("warmth") ? std::optional(c["warmth"].toDouble()) : std::nullopt});
-    }
-    for (const auto& s : o["says"].toArray()) out.says << s.toString();
-    if (!out.known()) return out;
-    // Up along each meridian from the south pole: every line it crosses says what comes next. With north
-    // above, that is what lies on the left of a line that runs east, and on the right of one that runs west.
-    struct Crossing { double north; short below, above; };
-    std::vector<std::vector<Crossing>> crossed(wide);
-    for (const auto* lines : {&out.coasts, &out.borders})
-        for (const auto& l : *lines)
-            for (size_t k = 1; k < l.points.size(); ++k) {
-                const auto a = l.points[k - 1], b = l.points[k];
-                const double from = std::min(a.x(), b.x()), to = std::max(a.x(), b.x());
-                for (int i = std::max(0, int(std::ceil((from + 180) * wide / 360 - .5))); i < wide && (i + .5) * 360 / wide - 180 < to; ++i)
-                    crossed[i].push_back({a.y() + (b.y() - a.y()) * ((i + .5) * 360 / wide - 180 - a.x()) / (b.x() - a.x()), number[b.x() > a.x() ? l.right : l.left], number[b.x() > a.x() ? l.left : l.right]});
-            }
-    out.cells.resize(size_t(wide) * high);
-    const short south = number[o["poles"].toObject()[set].toObject()["south"].toString()];
-    for (int i = 0; i < wide; ++i) {
-        auto& c = crossed[i];
-        std::sort(c.begin(), c.end(), [](const auto& a, const auto& b) { return a.north < b.north; });
-        // The lines are simpler than the cells they come from, so two that run close may cross. Then the
-        // next one is the one that begins with what is here, or a whole meridian gets the wrong region.
-        short here = south;
-        for (size_t k = 0; k < c.size(); here = c[k++].above)
-            for (size_t n = k; n < c.size() && c[n].north < c[k].north + 3; ++n)
-                if (c[n].below == here) {
-                    std::rotate(c.begin() + k, c.begin() + n, c.begin() + n + 1);
-                    break;
-                }
-        for (size_t k = 1; k < c.size(); ++k) c[k].north = std::max(c[k].north, c[k - 1].north);
-        here = south;
-        size_t k = 0;
-        for (int j = 0; j < high; ++j) {
-            while (k < c.size() && c[k].north <= (j + .5) * 180 / high - 90) here = c[k++].above;
-            out.cells[size_t(j) * wide + i] = here;
-        }
-    }
-    return out;
-}
-
-const Region* Surface::at(QPointF p) const {
-    if (cells.empty()) return nullptr;
-    const int i = std::clamp(int((p.x() + 180) * wide / 360), 0, wide - 1), j = std::clamp(int((p.y() + 90) * high / 180), 0, high - 1);
-    return &regions[cells[size_t(j) * wide + i]];
 }
 
 // ---- Drawing
@@ -154,10 +119,7 @@ std::vector<std::vector<QPointF>> grid(int step, bool bands) { // bands take the
 QColor Globe::tint(const Colors& c, const Region* r) const {
     const bool dark = c.page.lightness() < 128;
     if (!r) return mixed(c.page, c.body, dark ? .2 : .14);
-    // From cold to warm there are two hues with gray between them, on both pages. So the sea cannot be blue: it
-    // steps back toward the page, and only land has a color.
-    if (!r->warmth) return dark ? "#131c28" : "#eaf0f6";
-    return mixed(dark ? "#3f4246" : "#cdccc8", *r->warmth < 0 ? (dark ? "#30639c" : "#82aee8") : (dark ? "#a05c37" : "#f0a67c"), std::abs(*r->warmth));
+    return regionColor(dark,*r);
 }
 
 std::optional<QPointF> Globe::onBall(QPointF p, QPointF middle, double radius) const { return view.place({(p.x() - middle.x()) / radius, (middle.y() - p.y()) / radius}); }

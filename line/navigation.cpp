@@ -56,6 +56,7 @@ Navigation::Navigation(Link& source, Views views) : link(source), v(views) {
             enter(next);
         };
     }
+    v.overview->nearby.choose = v.space->nearby.choose = [this](const QString& id,bool open) { nearby(id,open); };
     v.drawing->selected = v.space->selected = pick;
     v.drawing->surfacePick = [this](const QString& id, const QString& spot) {
         select(id);
@@ -94,6 +95,10 @@ void Navigation::history(bool forward) {
     auto& from = forward ? future : past;
     if (restoring || from.isEmpty()) return;
     acceptFrame = false;
+    if (from.last().system != current.system) {
+        restoring = Pending{forward,capture(),from.last()};
+        return link.send("near " + from.last().system + " " + from.last().local,"system");
+    }
     if (from.last().local != current.local) {
         restoring = Pending{forward, capture(), from.last()};
         return link.send("at " + restoring->destination.local, "system");
@@ -104,17 +109,19 @@ void Navigation::history(bool forward) {
 
 void Navigation::enter(Frame next, bool restore, bool zoom) {
     if (restoring) return;
-    const bool same = next.local == current.local && next.atlas == current.atlas && next.level == current.level;
+    if (next.system.isEmpty()) next.system = current.system;
+    const bool same = next.system == current.system && next.local == current.local && next.atlas == current.atlas && next.level == current.level;
     if (!restore && !same && !current.local.isEmpty()) {
-        past.append(capture());
+        past.append(leaving ? *leaving : capture());
         if (past.size() > 64) past.removeFirst();
         future.clear();
     }
     const bool scaleChanged = current.level != next.level;
     acceptFrame = false;
-    const bool crossing = current.local != next.local;
+    const bool crossing = current.system != next.system || current.local != next.local;
     const double column = crossing ? 0. : link.now["from"].toDouble();
     if (crossing || restore) v.drawing->endPan();
+    leaving.reset();
     current = next;
     if (restore && next.column != column)
         link.send("pan " + QString::number(next.column, 'f', 2), "system");
@@ -146,14 +153,69 @@ void Navigation::open(const QString& id) {
     }
 }
 
+void Navigation::nearby(const QString& id, bool activate) {
+    if (restoring) return;
+    const auto field = link.now["neighborhood"].toObject();
+    const auto host = field["hosts"].toObject()[id].toObject();
+    if (activate) {
+        if (id == current.system) return open(path().value(0));
+        if (id == "home" || !host.isEmpty()) link.send("near " + id,"system");
+        return;
+    }
+    current.neighbor = id;
+    v.overview->nearby.selected = v.space->nearby.selected = id;
+    v.space->update();
+    v.overview->update();
+    if (id.isEmpty()) {
+        present(v.details,v.values);
+    } else {
+        QStringList rows{"Selected system",id == "home" ? "Home" : id,""};
+        if (id == current.system) rows << "Current system";
+        if (!host.isEmpty()) {
+            rows << "Star" << host["class"].toString() + (host["giant"].toBool() ? " giant" : "")
+                 << QString::number(host["temperature"].toDouble(),'f',0) + " K";
+        }
+        for (const auto& point : field["points"].toArray()) {
+            const auto a = point.toArray();
+            if (a.at(0) != id) continue;
+            rows << "" << "Distance" << scope::distance(scope::parsec * std::hypot(a[1].toDouble(),a[2].toDouble(),a[3].toDouble()));
+            break;
+        }
+        rows << "" << "Double-click to open";
+        v.facts->setText(rows.join('\n'));
+        present(v.details,v.facts);
+    }
+    controls();
+}
+
 void Navigation::event(const QJsonObject& change) {
     const auto key = change["changed"].toString();
-    if (key == "selection" && current.atlas.isEmpty() && link.now.value("settings").toObject()["sync"] == "on")
+    // The session publishes one coherent destination after its new bodies
+    // and translated neighborhood have arrived. Keep cross-system history.
+    if (change["switchHost"].toBool()) return;
+    if (change.contains("switching")) {
+        if (change["switching"].toBool()) {
+            leaving = capture();
+            return;
+        }
+        Frame next;
+        next.local = link.now["at"].toString();
+        next.system = link.now["neighborhood"].toObject()["current"].toString("home");
+        const auto target = std::exchange(restoring,{});
+        if (target && target->destination.system == next.system) {
+            (target->forward ? future : past).removeLast();
+            (target->forward ? past : future).append(target->departure);
+            return enter(target->destination,true);
+        }
+        return enter(next,false,true);
+    }
+    if (key == "selection" && current.atlas.isEmpty() && change["sync"].toBool())
         select(change["to"].toString());
     if (restoring) {
         const auto entry = change["entry"].toObject();
         if (entry["done"].toBool() && entry["by"] == "system" &&
-            entry["command"] == "at " + restoring->destination.local)
+            (entry["command"] == "at " + restoring->destination.local ||
+             entry["command"] == "near " + restoring->destination.system + " " + restoring->destination.local))
             restoring.reset(); // Completed without an at change, leave both stacks alone.
     }
     const bool initial = change.contains("now");
@@ -163,6 +225,7 @@ void Navigation::event(const QJsonObject& change) {
         restoring.reset();
         if (initial || key == "seed") {
             current = {};
+            current.system = link.now["neighborhood"].toObject()["current"].toString("home");
             acceptFrame = initial;
         }
         current.local = link.now["at"].toString();
@@ -215,9 +278,10 @@ void Navigation::show() {
         } else present(v.projection, v.space);
     }
     present(v.details, current.atlas.isEmpty() ? static_cast<QWidget*>(v.values) : v.facts);
-    if (!atlas && link.now.value("settings").toObject()["sync"] == "on")
+    if (!atlas && (link.now.value("settings").toObject()["sync"] == "on" || link.now.value("settings").toObject()["follow"] == "on"))
         current.selection = link.now["selection"].toString();
     select(current.selection);
+    if (!atlas && level != scope::local) nearby(current.neighbor,false);
 }
 
 void Navigation::select(const QString& id) {
@@ -257,6 +321,7 @@ void Navigation::controls() {
     const auto ids = path();
     const bool atlas = !current.atlas.isEmpty();
     const bool wide = !atlas && current.level != scope::local;
+    const QString parent = ids.value(ids.size()-2);
     for (auto* strip : {v.system, v.spatial}) {
         auto* bar = strip->controls;
         for (auto* item : bar->actions()) {
@@ -265,6 +330,17 @@ void Navigation::controls() {
         }
         bar->addAction("‹ Back", bar, [this] { history(false); })->setEnabled(!past.isEmpty());
         bar->addAction("Forward ›", bar, [this] { history(true); })->setEnabled(!future.isEmpty());
+        const bool canRise = atlas ? !parent.isEmpty() : current.level < scope::reality;
+        auto* up = bar->addAction("↑ Up",bar,[this,parent,wide] {
+            if (!wide && !parent.isEmpty()) return open(parent);
+            Frame next;
+            next.local = current.local;
+            next.level = wide ? scope::reality : scope::region;
+            enter(next);
+        });
+        up->setEnabled(canRise);
+        up->setToolTip(!canRise ? "Top of this hierarchy" : !wide && !parent.isEmpty() ?
+            "Open parent  ·  " + parent : wide ? "Open Reality" : "Open Nearby stars");
         bar->addSeparator();
         const auto systems = link.now.value("systems").toArray();
         const bool hasAtlas = link.now.value("graph").toObject()["profile"] == "atlas";
@@ -291,7 +367,9 @@ void Navigation::controls() {
         }
         bar->addSeparator();
         if (wide) {
-            bar->addAction("Return to " + current.local, bar, [this] { open(current.local); });
+            bar->addAction("Current system", bar, [this] { open(path().value(0)); });
+            if (!current.neighbor.isEmpty() && current.neighbor != current.system)
+                bar->addAction("Open " + current.neighbor,bar,[this] { nearby(current.neighbor,true); });
             for (const auto& level : scope::levels)
                 if (level.power == current.level) bar->addAction(level.name)->setEnabled(false);
             continue;
@@ -304,6 +382,7 @@ void Navigation::controls() {
             if (system == "kinds") system = "Planet types";
             if (system.isEmpty()) system = "Local";
             else if (system.front().isDigit()) system = "System " + system;
+            if (!atlas && current.system != "home") system = "System " + current.system;
             const auto label = (i ? QString("›  ") : (atlas ? QString("Atlas") : system) + "  /  ") + id;
             if (last) {
                 auto* focus = new QLabel(label);

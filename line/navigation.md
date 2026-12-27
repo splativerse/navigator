@@ -6,7 +6,7 @@ A visitor should be able to find a planet, compare its position with nearby bodi
 
 ```text
 ┌ System   Spatial   Light ────────────────────────────┬ Values ──────────────┐
-│ ‹ Back  Forward ›    Explore    Local / star / p12    │ Focus   p12          │
+│ ‹ Back  Forward ›   ↑ Up   Explore    Local / star    │ Focus   p12          │
 │ 10^n m       1 m     …   p12   …  System   …        │ mass    …    earth   │
 │                          ■                          │ radius  …    earth   │
 │                                                     │                      │
@@ -125,10 +125,29 @@ Travel from the point's context menu when ready. On mapped ground,
 night hatching in Ray. Hide it there to compare with the terrain.
 Outlines follow a reference sphere. Local relief can differ.
 
+### Moving between scopes
+
+**Up** opens the parent even on a direct visit. **Back** retraces the
+visit, including the camera and what you picked. For example, open
+**Nearby stars** in System or Spatial. Click a point to read its distance
+and temperature. Double-click to open its system. Use Back to compare
+another point from the same angle. Ray stays at the original location
+until you ask to travel.
+
+The session equivalents are `near STAR` and `near home`. Star IDs belong
+to this generated neighborhood. An authored atlas supplies its own
+relationships.
+
 ### Selection and travel
 
-**Sync selection with Ray** links highlights in both directions. It starts
-off. Picking still sets the command target when sync is off. An observer
+Right-click in Navigator and enable **Follow Ray** (`set follow on`) to
+see the live observer on mapped ground. The arrow shows the position
+and heading on the globe and flat map. Drag anywhere on the globe to
+turn it through a pole. Picking in Ray also updates Navigator.
+
+**Sync selection both ways** (`set sync on`) links highlights in both
+directions. Both switches start off. Picking still sets the command
+target when sync is off. An observer
 can inspect a neighbor without losing a camera position. Ray can pick
 named bodies and visible markers. A surface point comes from the map.
 

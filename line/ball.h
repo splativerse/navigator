@@ -19,6 +19,7 @@ class Ball {
     void put(const QJsonArray& places, double fine); // where, in pixels of the picture, fine for one of Qt's
     void ask(const QString& body, const QString& file); // of which body, and the bodies as JSON lines
     void paint(QPainter& g, bool resting);
+    void follow(const QJsonObject& pose);
     void illumination(const QJsonArray& sources) { globe.illumination(sources); }
     // Each says whether it was meant for the ball.
     bool press(QPointF p);
@@ -43,6 +44,8 @@ class Ball {
     QJsonObject about;
     QProcess regions;
     std::optional<QPointF> held, clicked; // the hand, and the last place that was clicked
+    std::optional<QPointF> observer;
+    double heading = 0, height = 0;
     QPointF before;                       // where the hand was a moment ago
     bool turned = false;
     QString below;     // what lies at the pointer, in words

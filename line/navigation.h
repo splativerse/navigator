@@ -24,7 +24,7 @@ class Navigation {
 
   private:
     struct Frame {
-        QString local, selection;
+        QString local, selection, system, neighbor;
         int level = scope::local;
         double column = 0;
         QJsonObject atlas;
@@ -34,6 +34,7 @@ class Navigation {
     Link& link;
     Views v;
     Frame current;
+    std::optional<Frame> leaving;
     QList<Frame> past, future;
     struct Pending {
         bool forward;
@@ -48,6 +49,7 @@ class Navigation {
     void show();
     void select(const QString& id);
     void controls();
+    void nearby(const QString& id, bool activate);
     void open(const QString& id);
     void event(const QJsonObject& change);
     QStringList path() const;

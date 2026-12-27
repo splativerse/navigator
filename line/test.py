@@ -167,6 +167,14 @@ def by_text():
     around = changed(events, "signs")
     fields = changed(events, "neighborhood")
     assert len(fields) == 2 and fields[0] != fields[1]
+    nearby = fields[0]["points"][0][0]
+    visit = script(f"near {nearby}\nnear home p4\n")
+    home, away, returned = changed(visit, "neighborhood")
+    assert away["current"] == nearby and returned == home
+    assert "home" in {p[0] for p in away["points"]}
+    assert changed(visit, "at")[-1] == "p4"
+    star = changed(visit, "bodies")[1][0]
+    assert abs(star["temperature"]["value"] - home["hosts"][nearby]["temperature"]) < .1
     for field in fields:
         assert field["unit"] == "pc" and 0 < len(field["points"]) <= min(field["count"], 2048)
         assert len({point[0] for point in field["points"]}) == len(field["points"])
@@ -496,7 +504,7 @@ def completes(folder):
             assert answer["of"] == text, answer
             return answer["completed"], answer["offers"]
 
-        assert tab("set ") == ("set ", ["mode", "size", "lines", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping"]) and tab("set ex") == ("set exposure ", [])
         assert tab("set exposure c") == ("set exposure camera", []) and "vegetation" in tab("set mapping ")[1]
         # Kept systems have short names, and any other file goes folder by folder.
         assert tab("load ") == ("load ", ["1797", "190", "278", "kinds", "sun"]) and tab("load 17") == ("load 1797", [])
@@ -571,7 +579,7 @@ def lists(folder):
         for what, asks in {"places": "go p12 ", "systems": "load ", "settings": "set ", "mappings": "set mapping ", "scenes": "scene ", "commands": "help "}.items():
             assert names("list " + what) == tab(asks) != [], f"list {what} and Tab differ"
         # A setting says what holds, also if nobody has chosen it.
-        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)"]
+        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "off (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)"]
         answer("set mode dark")
         assert answer("list settings")["details"]["rows"][0][1] == "dark" and answer("set mode none")["summary"] == "Mode: desktop"
         answer("set size 2")

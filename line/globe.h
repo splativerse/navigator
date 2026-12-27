@@ -1,4 +1,5 @@
 #pragma once
+#include "surface.h"
 #include <QColor>
 #include <QImage>
 #include <QJsonObject>
@@ -24,22 +25,7 @@ struct View {
     double lean = 0;
     std::array<double, 3> seen(QPointF place) const; // to the right, up and toward the eye, in radii
     std::optional<QPointF> place(QPointF at) const;  // below a point of the disc, in radii to the right and up
-    void turn(QPointF by);                           // by a pull of the hand in radii, right and up
-};
-
-struct Line { QString left, right; std::vector<QPointF> points; };
-struct Region { QString letters, words; double share = 0; std::optional<double> warmth; }; // warmth: from -1, the coldest there is, to 1. The sea has none
-
-// What the program regions of splativerse/bodies says about a body.
-struct Surface {
-    std::vector<Line> coasts, borders, snow;
-    std::vector<Region> regions;
-    QStringList says;
-    bool known() const { return !regions.empty(); }
-    static Surface read(const QJsonObject& o, bool fine);
-    const Region* at(QPointF place) const; // nullptr if nothing is known there
-    static constexpr int wide = 720, high = 360;
-    std::vector<short> cells; // which region, by half degrees from the south pole up and from -180 on
+    void turn(QPointF from, QPointF to);             // cursor in disc radii, right and up
 };
 
 // A ring above the equator, from one distance to another in radii of the body.

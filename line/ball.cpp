@@ -94,11 +94,17 @@ bool Ball::move(QPointF p) {
     if (held) {
         if (!turned && std::hypot(p.x() - held->x(), p.y() - held->y()) <= 4) return true;
         turned = true, below.clear(), globe.pointed.reset();
-        const auto by = p - std::exchange(before, p);
+        const auto last = std::exchange(before, p);
         // On the map the hand moves the frame of what the ball shows, on the ball the ball itself.
         if (!map.isNull() && map.contains(*held)) {
-            if (const auto to = globe.onMap(p, map)) globe.view.at = *to;
-        } else globe.view.turn(QPointF(by.x(), -by.y()) / (at.width() / 2));
+            if (const auto to = globe.onMap(p, map)) globe.view = {*to, about["tilt"].toDouble()};
+        } else {
+            const auto disc = [&](QPointF q) {
+                q -= at.center();
+                return QPointF(q.x(), -q.y()) / (at.width()/2);
+            };
+            globe.view.turn(disc(last), disc(p));
+        }
         on->setCursor(Qt::ClosedHandCursor), on->update();
         return true;
     }
@@ -118,7 +124,7 @@ bool Ball::release(QPointF p) {
     if (!turned) {
         clicked = place(p);
         if (!map.isNull() && map.contains(p) && clicked) { // a click on the map turns the ball there
-            globe.view.at = *clicked, on->update();
+            globe.view = {*clicked, about["tilt"].toDouble()}, on->update();
             return chosen ? chosen(of) : void(), true;
         }
     }
@@ -159,6 +165,18 @@ std::vector<std::pair<QString, QString>> Ball::rows(const QString& body) const {
     return out;
 }
 
+void Ball::follow(const QJsonObject& pose) {
+    if (pose["body"] != of || !pose.contains("latitudeDeg") || !pose.contains("longitudeDeg")) {
+        observer.reset();
+        return;
+    }
+    const QPointF here(pose["longitudeDeg"].toDouble(),pose["latitudeDeg"].toDouble());
+    heading = pose["headingDeg"].toDouble();
+    height = pose["heightM"].toDouble();
+    if (!held && observer != here) globe.view.at = here;
+    observer = here;
+}
+
 void Ball::paint(QPainter& g, bool resting) {
     if (at.isNull()) return;
     const bool dark = look.mode == "dark";
@@ -166,6 +184,33 @@ void Ball::paint(QPainter& g, bool resting) {
     const double u = letters::unit(look.small, look.scale), line = std::max(1., std::floor(letters::size));
     globe.draw(g, c, at.center(), at.width() / 2, line, !dark);
     if (!map.isNull()) globe.map(g, c, map, line, !dark);
+    if (observer) {
+        g.save();
+        g.setRenderHint(QPainter::Antialiasing);
+        const auto arrow = [&](QPointF pos, double angle) {
+            g.save();
+            g.translate(pos);
+            g.rotate(angle);
+            g.scale(u,u);
+            g.setPen(QPen(c.page,1.3));
+            g.setBrush(QColor(look.accent));
+            g.drawPolygon(QPolygonF{{0,-10},{6,7},{0,4},{-6,7}});
+            g.restore();
+        };
+        const auto p = globe.view.seen(*observer);
+        if (p[2] >= 0) arrow(at.center()+QPointF(p[0],-p[1])*at.width()/2, heading+globe.view.lean);
+        if (!map.isNull()) {
+            const auto xy = globe::flat(*observer);
+            arrow(map.center()+QPointF(xy.x(),-xy.y())*map.width()/2,heading);
+        }
+        g.setFont(letters::font(look.small,look.scale));
+        g.setPen(QColor(look.ink));
+        const auto text = "Ray   " + globe::written(*observer) + "   " +
+            (std::abs(height) < 10000 ? QString::number(height,'f',0)+" m" : QString::number(height/1000,'f',1)+" km");
+        const auto room = map.isNull() ? at : map;
+        g.drawText(QRectF(room.left(),room.top()-23*u,room.width(),21*u),Qt::AlignCenter,text);
+        g.restore();
+    }
     g.setFont(letters::font(look.small, look.scale));
     const QFontMetricsF size(g.font());
     if (!legend.isNull()) {

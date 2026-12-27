@@ -3,6 +3,7 @@
 // that socket what changed, one JSON object on a line. Windows are programs of
 // their own: they can end, or be ended, without this one.
 #include "figure.h"
+#include "surface.h"
 #include "graph_query.h"
 #include "line.h"
 #include "ray.h"
@@ -138,7 +139,7 @@ int main(int argc, char** argv) {
         if (!run.waitForFinished(5000) || run.exitStatus() != QProcess::NormalExit || run.exitCode()) return run.kill(), run.waitForFinished(), Line::Neighborhood{};
         std::vector<QJsonObject> stars, chosen;
         QJsonArray signs;
-        const auto sign = [&](const QString& name, const char* kind, const QJsonObject& of) { signs << QJsonObject{{"name", name}, {"kind", kind}, {"toward", of["toward"]}, {"distance", of["distance"]}, {"unit", "pc"}, {"origin", "made up"}}; };
+        const auto sign = [&](const QString& name, const char* kind, const QJsonObject& of) { signs << QJsonObject{{"id", of["id"]}, {"name", name}, {"kind", kind}, {"toward", of["toward"]}, {"distance", of["distance"]}, {"unit", "pc"}, {"origin", "made up"}}; };
         for (const auto& text : run.readAllStandardOutput().split('\n')) {
             const auto o = QJsonDocument::fromJson(text).object();
             if (o["kind"] == "galaxy center") sign("center of the galaxy", "galaxy", o);
@@ -156,18 +157,24 @@ int main(int argc, char** argv) {
         // of the brightest. These are the same positions used by the sky.
         constexpr size_t limit = 2048;
         QJsonArray points;
+        QJsonObject hosts;
         const auto include = [&](const QJsonObject& star) {
             const auto v = star["toward"].toArray();
             const double pc = star["distance"].toDouble();
-            if (v.size() == 3 && pc > 0)
-                points << QJsonArray{star["id"], pc * v[0].toDouble(), pc * v[1].toDouble(), pc * v[2].toDouble()};
+            if (v.size() != 3 || pc <= 0) return;
+            if (star["system"].isObject()) {
+                auto host = star["system"].toObject();
+                for (auto key : {"temperature","class","giant"}) host[key] = star[key];
+                hosts[star["id"].toString()] = host;
+            }
+            points << QJsonArray{star["id"], pc * v[0].toDouble(), pc * v[1].toDouble(), pc * v[2].toDouble()};
         };
         const auto near = stars.begin() + std::min<std::ptrdiff_t>(256, std::ssize(stars));
         const auto end = stars.begin() + std::min<std::ptrdiff_t>(limit, std::ssize(stars));
         std::partial_sort(stars.begin(), near, stars.end(), [](const auto& a, const auto& b) { return a["distance"].toDouble() < b["distance"].toDouble(); });
         std::partial_sort(near, end, stars.end(), [](const auto& a, const auto& b) { return a["magnitude"].toDouble() < b["magnitude"].toDouble(); });
         std::for_each(stars.begin(), end, include);
-        return Line::Neighborhood{signs, {{"unit", "pc"}, {"points", points}, {"count", int(stars.size())}}};
+        return Line::Neighborhood{signs, {{"unit", "pc"}, {"points", points}, {"hosts",hosts}, {"current","home"}, {"count", int(stars.size())}}};
     };
     line.generate = [&](const QStringList& arguments, const QByteArray& input) {
         return ran(options.value("generator"), arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate", "--with", "places"}), input);
@@ -282,7 +289,12 @@ int main(int argc, char** argv) {
             for (const auto* kind : {"outlines","coasts"})
                 for (const auto& edge : surface[kind].toObject()["fine"].toArray())
                     paths.append(edge.toObject()["points"]);
-            if (!paths.isEmpty()) files[of + ".scene.standpoint.json"] = QString::fromUtf8(QJsonDocument(QJsonObject{{"paths",paths},{"lights",o["illumination"]}}).toJson(QJsonDocument::Compact));
+            const auto raster = globe::Surface::read(surface,true).raster(true);
+            if (!paths.isEmpty() || !raster.isEmpty()) {
+                QJsonObject guide{{"paths",paths},{"lights",o["illumination"]}};
+                if (!raster.isEmpty()) guide["regions"] = raster;
+                files[of + ".scene.standpoint.json"] = QString::fromUtf8(QJsonDocument(guide).toJson(QJsonDocument::Compact));
+            }
         }
         files[of + ".scene"] = o["scene"];
         auto& file = written[json(files)];

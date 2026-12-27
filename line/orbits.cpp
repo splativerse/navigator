@@ -185,6 +185,7 @@ std::optional<OrbitsPane::Camera> OrbitsPane::camera() const {
 }
 
 void OrbitsPane::restore(const Camera& saved) {
+    if (fresh) { read(); fresh = false; }
     moving.stop();
     requestedLevel.reset();
     now = saved.state;
@@ -241,7 +242,7 @@ void OrbitsPane::read() {
         for (const auto& item : field["points"].toArray()) {
             if (stars.size() >= 2048) break;
             const auto v = item.toArray();
-            if (v.size() == 4) stars.push_back(Vec{v[1].toDouble(), v[2].toDouble(), v[3].toDouble()} * unit);
+            if (v.size() == 4) stars.push_back({v[0].toString(), Vec{v[1].toDouble(), v[2].toDouble(), v[3].toDouble()} * unit});
         }
     }
     for (auto& b : bodies) {
@@ -637,9 +638,10 @@ void OrbitsPane::outerView(QPainter& g, double span) {
     if (span < 1e21) {
         const QColor blue(look.mode == "light" ? "#125997" : "#74bbf5");
         g.setPen(blue);
-        for (const auto& star : stars) {
+        for (const auto& [id,star] : stars) {
             const auto p = view.project(star);
             if (!p || !field.contains(*p)) continue;
+            nearby.dots.push_back({*p,id,length(star)*metres});
             ++visible;
             if (visible <= 8) {
                 g.setPen(faint);
@@ -663,10 +665,12 @@ void OrbitsPane::outerView(QPainter& g, double span) {
     }
     if (const auto p = view.project({}); p && field.contains(*p)) {
         g.setPen(accent);
+        nearby.dots.push_back({*p,link.now["neighborhood"].toObject()["current"].toString("home"),0});
         g.drawEllipse(*p, 6, 6);
         g.drawPoint(*p);
         g.drawText(*p + QPointF(10, -8), "Current system");
     }
+    nearby.paint(g,accent);
     g.restore();
     controls(g);
     g.setPen(ink);
@@ -726,6 +730,7 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
     const QFontMetrics letter(g.font());
     const double big = letters::unit(look.small, look.scale);
     spots.clear();
+    nearby.dots.clear();
     auto& view = now.view;
     view.width = width(), view.height = height(), view.above = strip(), view.below = foot(), view.target = placeOf(stand, now.mix) + now.away;
 
@@ -1006,6 +1011,7 @@ void OrbitsPane::mousePressEvent(QMouseEvent* e) {
 }
 void OrbitsPane::mouseMoveEvent(QMouseEvent* e) {
     if (!pressed) {
+        if (!nearby.dots.empty() && e->position().y() > strip()) return nearby.hover(this,e);
         const auto* spot = hit(e->position());
         const auto id = spot && spot->box.isNull() ? spot->id : QString();
         setCursor(spot && !(spot->id.isEmpty() && spot->word.isEmpty()) ? Qt::PointingHandCursor : Qt::ArrowCursor);
@@ -1028,6 +1034,7 @@ void OrbitsPane::mouseMoveEvent(QMouseEvent* e) {
 void OrbitsPane::mouseDoubleClickEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton || e->modifiers() || link.now["asks"] == "body") return;
     const auto* spot = hit(e->position());
+    if (nearby.pick(e->position(),true)) return;
     if (!spot || !spot->box.isNull() || spot->id != held || held.isEmpty()) return;
     if (held == at) visit(at);
     else send("at " + held);
@@ -1039,6 +1046,8 @@ void OrbitsPane::mouseReleaseEvent(QMouseEvent* e) {
     if (std::exchange(dragging, false)) return;
     const auto* spot = hit(e->position());
     if (now.mix == 1 && now.view.scale < 8 && (!spot || spot->word.isEmpty())) {
+        if (!(e->modifiers() & Qt::ControlModifier) && nearby.pick(e->position(),false)) return;
+        if (!spot && nearby.choose) nearby.choose({},false);
         if (spot || (e->modifiers() & Qt::ControlModifier)) {
             focusScope(scope::local);
             if (scopeChanged) scopeChanged(scope::local);
@@ -1115,6 +1124,7 @@ void OrbitsPane::resizeEvent(QResizeEvent* e) {
 }
 void OrbitsPane::contextMenuEvent(QContextMenuEvent* e) {
     QMenu menu(this);
+    nearby.menu(menu,e->pos());
     if (const auto* spot = hit(e->pos()); spot && !spot->id.isEmpty()) link.menu(menu, spot->id), menu.addSeparator();
     if (more) more(menu);
     menu.exec(e->globalPos());

@@ -11,6 +11,7 @@
 #include <QMap>
 #include <QStringList>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -38,7 +39,8 @@ class Line {
     std::function<void()> keep;                         // the settings have changed
     std::function<bool()> watched;                      // whether a window says that Ray loads
     SessionControls controls;
-    QJsonObject illumination;
+    QJsonObject illumination, observer;
+    void observe(const QJsonObject& pose);
     void pickBody(const QString& id, bool fromRay, const QString& spot = {});
     bool hasStandpoint() const;
     void showing();                                     // Ray shows something else, or nothing
@@ -84,6 +86,10 @@ class Line {
         QString seed = "1", at, sort = "well"; // seed: or the name of a file
         QByteArray file; // what stood in it
         QMap<QString, QString> stated; // "p3.mass" and "2 jupiter"
+        QString nearby;
+        QJsonObject frame;
+        std::shared_ptr<const State> home;
+        std::optional<quint64> catalogue;
         bool operator==(const State&) const = default;
     };
     struct Body { QString id, parent, kind; QJsonObject data; };
@@ -122,7 +128,9 @@ class Line {
     std::vector<Body> bodies;
     QJsonArray about;                      // lines of the data that speak of the whole system
     QMap<QString, QMap<QString, QJsonObject>> first; // by seed: the bodies before anybody stated anything
-    Neighborhood neighborhood;
+    Neighborhood neighborhood, catalogue;
+    QString visitNeighbor(const QStringList& words, QString& said);
+    void centerNeighborhood();
     std::optional<quint64> signsOf;        // the seed that they belong to
     QJsonObject worlds;                    // where Ray can go: the places by body
     QString plates;

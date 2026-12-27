@@ -1,4 +1,5 @@
 #pragma once
+#include "nearby.h"
 #include "panes.h"
 #include <QElapsedTimer>
 #include <QHash>
@@ -96,6 +97,7 @@ class OrbitsPane : public QWidget {
     };
     std::optional<Camera> camera() const;
     void restore(const Camera& camera);
+    Nearby nearby;
     void highlight(const QString& id) { held = id; under.clear(); update(); }
     std::function<void(const QString&)> selected;
 
@@ -134,7 +136,8 @@ class OrbitsPane : public QWidget {
 
     std::optional<int> requestedLevel;
     int lastLevel = 12;
-    std::vector<orbits::Vec> stars;
+    struct Neighbor { QString id; orbits::Vec position; };
+    std::vector<Neighbor> stars;
     double metresAcross() const;
     void reportScope();
     void controls(QPainter& g);

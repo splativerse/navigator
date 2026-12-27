@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: splativerse/bodies
-          ref: 7360a99bfa3bd29298224f24c37ba1235102347a
+          ref: 0128628512f9aedc904b6c28b2b34a5120f0f718
           path: bodies
           persist-credentials: false
       - name: Install Qt, a compiler, CMake and Python

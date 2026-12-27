@@ -287,6 +287,11 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
             page->ball.illumination(now["settings"].toObject()["night"] == "on" ? sources : QJsonArray{});
             page->update();
         }
+        if (o.contains("now") || key == "observer" || key == "at" || key == "settings") {
+            const auto& now = this->link.now;
+            page->ball.follow(now["settings"].toObject()["follow"] == "on" ? now["observer"].toObject() : QJsonObject{});
+            page->update();
+        }
         if (key == "selection" && (o["origin"] == "navigator" || o["sync"].toBool() || o["to"].toString().isEmpty())) {
             page->ball.restoreSpot(o["to"].toString(),o["spot"].toString());
             page->update();
@@ -399,6 +404,7 @@ void FigurePane::take(const QString& error) {
     page->gray = rested(page->picture, what["accents"].toArray(), look);
     page->resize(page->picture.deviceIndependentSize().toSize());
     page->ball.put(page->places, page->picture.devicePixelRatio());
+    if (link.now.value("settings").toObject()["follow"] == "on") page->ball.follow(link.now["observer"].toObject());
     if (link.now["settings"].toObject()["sync"] == "on")
         page->ball.restoreSpot(link.now["selection"].toString(), link.now["spot"].toString());
     page->update();

@@ -88,6 +88,8 @@ void SessionSockets::readCommands(QLocalSocket* one) {
         // The first line may say who is there.
         if (!one->property("spoken").toBool() && text.startsWith("hello ")) one->setProperty("name", text.mid(6).left(40));
         else if (text == "\x1b") line.cancel(one->property("name").toString());
+        else if (text.startsWith("@observer ") && one->property("name") == "ray-viewer")
+            line.observe(QJsonDocument::fromJson(text.mid(10).toUtf8()).object());
         else if (text == "@selection" || text.startsWith("@selection ")) line.pickBody(text.section(' ',1,1),false,text.section(' ',2));
         else if (text.startsWith("@key ")) {
             const auto action = line.controls.bindings.value(text.mid(5)).toString();
