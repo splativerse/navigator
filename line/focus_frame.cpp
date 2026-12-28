@@ -46,7 +46,29 @@ bool FocusFrame::compatible(const FocusFrame& next) const {
     return !data.isEmpty();
 }
 
-bool FocusFrame::matches(const QJsonObject& view, qint64 serial, SessionClock base) const {
+bool FocusFrame::sameAttachment(const QJsonObject& saved) const {
+    if (data == saved) return true;
+    // Adding or removing preview capability does not change a paused
+    // attachment. Only a complete pair of preview fields is optional.
+    auto legacy = [](const QJsonObject& frame) {
+        return !frame.contains("lightTowardWorld") && !frame.contains("lightStrength");
+    };
+    if (legacy(data) == legacy(saved)) return false;
+    auto extended = legacy(saved) ? data : saved;
+    if (!FocusFrame{extended}.hasLight()) return false;
+    extended.remove("lightTowardWorld");
+    extended.remove("lightStrength");
+    return extended == (legacy(saved) ? saved : data);
+}
+
+bool FocusFrame::hasLight() const {
+    if (!vector(data["lightTowardWorld"]) || !number(data["lightStrength"])) return false;
+    const auto [x,y,z] = xyz(data["lightTowardWorld"]);
+    const auto size = std::hypot(x,y,z), strength = data["lightStrength"].toDouble();
+    return size > 0 && std::isfinite(size) && strength >= 0 && strength <= 1e9;
+}
+
+bool FocusFrame::matches(const QJsonObject& view, qint64 serial, SessionClock base, bool requireLight) const {
     if (base.epoch) {
         if (view["epochScope"] != previewScope() || view["sceneEpochSeconds"] != *base.epoch) return false;
     } else if (view.contains("epochScope")) return false;
@@ -66,6 +88,13 @@ bool FocusFrame::matches(const QJsonObject& view, qint64 serial, SessionClock ba
             !vector(sphere["axis"]) || !close(xyz(sphere["axis"]),xyz(data["axis"])) ||
             !number(sphere["turnDeg"]) || std::abs(sphere["turnDeg"].toDouble()-data["turnDeg"].toDouble()) > 1e-8)
             return false;
+        if (base.epoch || requireLight) {
+            if (!hasLight() || !vector(sphere["lightTowardWorld"]) || !number(sphere["lightStrength"])) return false;
+            const auto [x,y,z] = xyz(data["lightTowardWorld"]);
+            const auto size = std::hypot(x,y,z), strength = data["lightStrength"].toDouble();
+            if (!close({x/size,y/size,z/size}, xyz(sphere["lightTowardWorld"])) ||
+                std::abs(strength-sphere["lightStrength"].toDouble()) > strength*1e-7) return false;
+        }
         ++matches;
     }
     return matches == 1;

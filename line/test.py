@@ -35,7 +35,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     if os.path.exists("{folder}/overlay"): print("  overlay LAYER on/off")
     if os.path.exists("{folder}/epoch"): print("  view-sample\\n  restore-view TOKEN")
     if os.path.exists("{folder}/rotating"):
-        print("  epoch-focus REQUEST SERIAL BEFORE AFTER ID X Y Z R M U V W TURN")
+        print("  epoch-focus REQUEST SERIAL BEFORE AFTER ID X Y Z R M U V W TURN LX LY LZ STRENGTH")
     if os.path.exists("{folder}/preview"): print("  epoch-sun REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS")
     if os.path.exists("{folder}/pair") and not os.path.exists("{folder}/no-pair-command"):
         print("  epoch-lights REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS U V W RED GREEN BLUE POWER")
@@ -88,7 +88,7 @@ for line in sys.stdin:
         if advancing:
             command = json.loads(line)
             pair = command[0] == "epoch-lights"
-            assert len(command) == (21 if pair else 15 if command[0] == "epoch-focus" else 14) and command[2] == serial
+            assert len(command) == (21 if pair else 19 if command[0] == "epoch-focus" else 14) and command[2] == serial
             assert pair == ("(directional " in open(scene).read())
             assert command[3] == (preview[4] if preview else epoch["epochSeconds"])
             preview = command
@@ -112,6 +112,11 @@ for line in sys.stdin:
                     return list(map(float,row.split("("+name+" ")[1].split(")")[0].split()))
                 sphere = dict(id=row.split('"')[1], center=field("at"), radius=field("r")[0],
                               axis=field("axis"), turnDeg=field("turn")[0])
+                if os.path.exists("{folder}/rotating"):
+                    light = open(scene).read().split(row)[1].splitlines()[0]
+                    def beam(key): return list(map(float,light.split("("+key+" ")[1].split(")")[0].split()))
+                    sphere.update(lightTowardWorld=beam("toward"), lightStrength=beam("strength")[0])
+                    if os.path.exists("{folder}/no-focus-light"): sphere.pop("lightStrength")
                 scale = field("focus")[0]
                 if os.path.exists("{folder}/wrong-turn"): sphere["turnDeg"] += 1
                 view.update(scene=scene, sceneSerial=serial, body=sphere["id"], bodyCenter=sphere["center"],
@@ -120,7 +125,8 @@ for line in sys.stdin:
             if preview and preview[0] == "epoch-focus":
                 assert preview[5] == sphere["id"] and preview[6:9] == sphere["center"]
                 assert preview[9:11] == [sphere["radius"], scale]
-                sphere.update(axis=preview[11:14], turnDeg=preview[14])
+                sphere.update(axis=preview[11:14], turnDeg=preview[14],
+                              lightTowardWorld=preview[15:18], lightStrength=preview[18])
                 view.update(epochScope="focus-rotation-preview", sceneEpochSeconds=epoch["epochSeconds"],
                             epochSeconds=preview[4], lastRecordedFrame=5 + preview[1],
                             cartesian=True, rolled=True, position=[1, 2, 3+preview[1]], target=[5, 2, 3+preview[1]])
@@ -141,6 +147,8 @@ for line in sys.stdin:
                              intensity=preview[20], shadow="local-hard")]
             if advancing:
                 if os.path.exists("{folder}/lost-focus"): continue
+                if os.path.exists("{folder}/bad-light"): sphere["lightTowardWorld"][0] += .5
+                if os.path.exists("{folder}/bad-strength"): sphere["lightStrength"] += 1
                 if os.path.exists("{folder}/bad-turn"): sphere["turnDeg"] += 1
                 if os.path.exists("{folder}/bad-serial"): view["sceneSerial"] += 1
                 if os.path.exists("{folder}/bad-scene-epoch"): view["sceneEpochSeconds"] += 1

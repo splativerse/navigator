@@ -168,8 +168,10 @@ clock pause
 ```
 
 Let the body rotate for a few seconds before pausing. Ray follows the
-rotating surface with the camera. The focus centre, scale, lighting and
-other geometry in Ray stay at their loaded values. Navigator samples
+rotating surface with the camera. The focus sphere's own direct light
+follows the same coordinate frame as its pole and meridian. The centre,
+scale, other geometry and other light sources in Ray stay at their loaded
+values. Navigator samples
 the moving system at each confirmed instant. A motion event pairs the
 provider's `focusFrame` with Ray's `applied` frame and reports
 `clock.scope` as `focus-rotation-preview`.
@@ -178,7 +180,10 @@ The provider's quick `previewFocus` must initially match the loaded
 `focusFrame`. Ray must advertise `epoch-focus` as a command and a
 `distant` capability. Navigator checks the camera before playback and
 requires each receipt to match the ticket, scene, original and requested
-epochs, and focused sphere. A stale ticket is ignored. A timeout or
+epochs, and focused sphere. Both the starting view and each preview must
+confirm the sphere's `lightTowardWorld` and `lightStrength`. Older saved
+attachments without these fields can still resume and step while paused.
+A stale ticket is ignored. A timeout or
 mismatch stops the clock at the last confirmed sample.
 
 Run `clock pause` to rebuild the full scene there, including after

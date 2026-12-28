@@ -8,6 +8,8 @@ struct FocusFrame {
     bool valid(const QString& id, SessionClock clock) const;
     bool compatible(const FocusFrame& next) const;
     static QString previewScope() { return "focus-rotation-preview"; }
-    bool matches(const QJsonObject& rendered, qint64 serial, SessionClock base = {}) const;
+    bool sameAttachment(const QJsonObject& saved) const;
+    bool hasLight() const;
+    bool matches(const QJsonObject& rendered, qint64 serial, SessionClock base = {}, bool requireLight = false) const;
     bool transform(QJsonObject& camera, const FocusFrame& next) const;
 };

@@ -62,7 +62,7 @@ class Ray {
     QString resolveFocus(const FocusFrame& current, const QString& file, SessionClock clock, FocusFrame destination);
     bool previewLights(qint64 id, SessionClock before, SessionClock after, const QJsonObject& binding);
     bool confirmSun(const QJsonObject& view, SessionClock target, const SurfaceDatum& datum);
-    QString checkFocus(const FocusFrame& current, const QString& file = {}, SessionClock clock = {}, FocusFrame destination = {});
+    QString checkFocus(const FocusFrame& current, const QString& file = {}, SessionClock clock = {}, FocusFrame destination = {}, bool requireLight = false);
     void highlight(const QString& id);
     ~Ray();
     bool running() const { return process && process->state() != QProcess::NotRunning; }
@@ -128,7 +128,7 @@ class Ray {
     // A replacement must be accepted before sending it the previous camera.
     enum class Transfer { Idle, Sampling, Opening, Restoring, Confirmed, Checking };
     Transfer transfer = Transfer::Idle;
-    struct FocusCheck { FocusFrame current, destination; qint64 serial; };
+    struct FocusCheck { FocusFrame current, destination; qint64 serial; bool requireLight = false; };
     std::optional<FocusCheck> focusCheck;
     void requestView(Transfer step);
     quint64 captureId = 0;

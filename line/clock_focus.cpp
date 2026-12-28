@@ -68,14 +68,14 @@ QString Line::stepFrame(Line& staged, QString& said) {
 
 FocusFrame Line::previewFocus(const Line& sample) const {
     const FocusFrame frame{sample.previewBindings.focus[shown].toObject()};
-    if (attached != shown || !ray || !ray->shows(world.file) || !frame.valid(shown,sample.clock) ||
+    if (attached != shown || !ray || !ray->shows(world.file) || !frame.valid(shown,sample.clock) || !frame.hasLight() ||
         !world.focus.compatible(frame) || frame.data["center"] != world.focus.data["center"]) return {};
     return frame;
 }
 
 QString Line::playFrame(QString& said) {
     if (!ray || !ray->shows(world.file) || attached != shown || !ray->canRotate() ||
-        !world.focus.valid(attached,clock) || previewBindings.focus[attached] != world.focus.data)
+        !world.focus.valid(attached,clock) || !world.focus.hasLight() || previewBindings.focus[attached] != world.focus.data)
         return "This view lacks a matching rotation preview. Use clock set for full steps.";
     // Capture the current camera again. It may have moved since attachment.
     // This is also the recovery point if the very first receipt is lost.
@@ -85,7 +85,7 @@ QString Line::playFrame(QString& said) {
         if (startClockTicks) startClockTicks();
         if (clockChanged) clockChanged({});
     };
-    const auto why = ray->checkFocus(world.focus);
+    const auto why = ray->checkFocus(world.focus,{}, {}, {},true);
     if (!why.isEmpty()) commitFocus = {};
     else said = "Checking the camera before following the rotation of " + shown + ".";
     return why;
@@ -106,6 +106,8 @@ bool Ray::rotateFocus(qint64 ticket, SessionClock before, const FocusFrame& fram
     command.append(data["metresPerUnit"]);
     for (const auto value : data["axis"].toArray()) command.append(value);
     command.append(data["turnDeg"]);
+    for (const auto value : data["lightTowardWorld"].toArray()) command.append(value);
+    command.append(data["lightStrength"]);
     tell(command);
     return true;
 }
@@ -127,12 +129,12 @@ QString Ray::resolveFocus(const FocusFrame& current, const QString& file, Sessio
     auto view = focusView;
     if (!running() || !ready || transferring() || since.isValid() || !next.file.isEmpty() ||
         active != clock || view["scene"] != scene || !requested.epoch ||
-        !current.matches(view,sceneSerial,view.contains("epochScope") ? requested : SessionClock{}) ||
+        !current.matches(view,sceneSerial,view.contains("epochScope") ? requested : SessionClock{},true) ||
         !current.transform(view,destination))
         return "No confirmed focus camera for this instant. Close Ray to leave the preview.";
     for (const auto key : {"scene","epochSeconds","sceneSerial","epochScope","sceneEpochSeconds"}) view.remove(key);
     camera = QJsonDocument(view).toJson(QJsonDocument::Compact);
-    focusCheck = FocusCheck{current,std::move(destination),sceneSerial};
+    focusCheck = FocusCheck{current,std::move(destination),sceneSerial,true};
     next = {file,{},true,clock,{}};
     transfer = Transfer::Opening;
     since.start();

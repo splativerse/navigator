@@ -36,6 +36,26 @@ int main() {
                      {"metresPerUnit",13},{"distant",distant},{"position",QJsonArray{10,20,35}},
                      {"forward",QJsonArray{0,0,-1}},{"up",x},{"distance",2},{"focalLengthMm",55}};
     check(initial.matches(view,20) && !initial.matches(view,19), "stale scene serial");
+    auto lit = initial;
+    lit.data["lightTowardWorld"] = QJsonArray{0,0,2};
+    lit.data["lightStrength"] = 0;
+    check(initial.sameAttachment(lit.data) && lit.sameAttachment(initial.data) &&
+          lit.matches(view,20) && !lit.matches(view,20,{},true), "legacy paused attachment");
+    auto drifted = lit;
+    drifted.data["lightStrength"] = 1;
+    check(!lit.sameAttachment(drifted.data) && !next.sameAttachment(lit.data), "changed saved light or geometry");
+    QJsonObject illuminated = sphere;
+    illuminated["lightTowardWorld"] = z;
+    illuminated["lightStrength"] = 0;
+    auto spinning = view;
+    auto withLight = distant;
+    withLight["spheres"] = QJsonArray{illuminated};
+    spinning["distant"] = withLight;
+    spinning["epochScope"] = FocusFrame::previewScope();
+    spinning["sceneEpochSeconds"] = -1;
+    check(lit.matches(spinning,20,{-1}) && !drifted.matches(spinning,20,{-1}), "zero strength or direction normalization");
+    lit.data["lightTowardWorld"] = QJsonArray{0,0,0};
+    check(!lit.hasLight(), "zero direction accepted");
     auto missing = view;
     missing.remove("distant");
     check(!initial.matches(missing,20), "unconfirmed sphere accepted");

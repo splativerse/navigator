@@ -103,7 +103,7 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
         initial.clock = saved;
         if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"] || !prepared.datum.matches(camera) ||
             (!focus.isEmpty() && (focus != id || !prepared.focus.valid(focus,saved) ||
-              prepared.focus.data != anchor["focusFrame"].toObject() ||
+              !prepared.focus.sameAttachment(anchor["focusFrame"].toObject()) ||
               !prepared.focus.matches(camera,camera["sceneSerial"].toInteger()))) ||
             (saved.epoch && !initial.places(initial,initial.data()).isEmpty())) {
             initial.clock = {};

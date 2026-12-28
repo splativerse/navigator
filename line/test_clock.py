@@ -626,7 +626,8 @@ with TemporaryDirectory() as tmp:
             assert stamp["seconds"] == view["epochSeconds"] == focus["epochSeconds"] > 0
             assert view["sceneEpochSeconds"] == 0 and view["sceneSerial"] == 41
             sphere, = view["distant"]["spheres"]
-            assert all(focus[key] == sphere[key] for key in ("center","radius","axis","turnDeg"))
+            assert all(focus[key] == sphere[key] for key in
+                       ("center","radius","axis","turnDeg","lightTowardWorld","lightStrength"))
         assert motion[0]["focusFrame"]["turnDeg"] != focus["turnDeg"]
         assert host.read("ray.in").count('["scene",') == 1
         paused = frame_clock(stamp["seconds"])
@@ -648,9 +649,20 @@ with TemporaryDirectory() as tmp:
         finish(host, client)
     assert json.loads(path.read_bytes()) == saved
 
+    # A paused attachment still works without light telemetry, but a fresh
+    # preview must not start without the loaded sphere's light.
+    with viewer(root / "absent-light", system="334", focus=True, rotate=True) as host:
+        (host.folder / "no-focus-light").touch()
+        client = Visitor(host.folder / "s", "missing")
+        play_focus(host, client)
+        until(lambda: any(s.get("done") == "refused" for s in changed(client.heard(), "loading")),
+              "missing light accepted")
+        assert '["epoch-focus",' not in host.read("ray.in")
+        finish(host, client, 1)
+
     # The renderer advanced and moved its camera. A bad first receipt must
     # never become the source for a reload of the original scene.
-    for bad in ("bad-turn", "bad-serial", "bad-scene-epoch", "lost-focus"):
+    for bad in ("bad-turn", "bad-serial", "bad-scene-epoch", "lost-focus", "bad-light", "bad-strength"):
         with viewer(root / bad, system="334", focus=True, rotate=True) as host:
             (host.folder / bad).touch()
             client = Visitor(host.folder / "s", "stop")

@@ -225,12 +225,12 @@ void Ray::show(const QString& file, const Goal& to, bool stay, SessionClock cloc
 
 // Attachment alone checks the displayed sphere. Stepping also checks the
 // restored sphere in the replacement scene before publishing its clock.
-QString Ray::checkFocus(const FocusFrame& current, const QString& file, SessionClock clock, FocusFrame destination) {
+QString Ray::checkFocus(const FocusFrame& current, const QString& file, SessionClock clock, FocusFrame destination, bool requireLight) {
     if (!running() || !ready || transferring() || since.isValid() || landing || !next.file.isEmpty() || sceneSerial <= 0)
         return "Wait for Ray's first camera sample before following the focus.";
     if (!knows("view-sample") || !knows("restore-view"))
         return "Following a focus requires a renderer with view-sample and restore-view.";
-    focusCheck = FocusCheck{current,std::move(destination),sceneSerial};
+    focusCheck = FocusCheck{current,std::move(destination),sceneSerial,requireLight};
     if (!file.isEmpty()) next = {file,{},true,clock,{}};
     requestView(Transfer::Sampling);
     return {};
@@ -256,7 +256,7 @@ void Ray::sampledView(QJsonObject view) {
         if (step == Transfer::Checking) {
             ready = true;
             const auto serial = view["sceneSerial"].toInteger();
-            if (!valid || serial == check.serial || !check.destination.matches(view,serial)) {
+            if (!valid || serial == check.serial || !check.destination.matches(view,serial,{},check.requireLight)) {
                 refused("Ray could not confirm the replacement focus. Kept the previous save.");
                 return finish("restore failed");
             }
@@ -264,7 +264,7 @@ void Ray::sampledView(QJsonObject view) {
             if (!check.serial && restored) restored(); // validated restart in a different Ray process
             return finish("shows");
         }
-        if (!valid || !check.current.matches(view,check.serial) ||
+        if (!valid || !check.current.matches(view,check.serial,{},check.requireLight) ||
             (!next.file.isEmpty() && !check.current.transform(view,check.destination))) {
             was = scene;
             next = {};
