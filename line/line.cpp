@@ -119,20 +119,20 @@ Line::Line() {
              }
              return all;
          }},
-        {"clock", "clock [set SECONDS | reset | speed RATE | play | pause | frame focus|world]", "Play at RATE simulated seconds per second (0 < RATE <= 1000000). With Ray, set an epoch to preview surface lighting or use clock frame focus on a supported distant body to follow its rotation. Pause to resolve the full scene before survey or travel.",
+        {"clock", "clock [set SECONDS | step DELTA | reset | speed RATE | play | pause | frame focus|world]", "Step from the paused time by +1h, -5m or signed seconds (authored lighting starts at zero). Play at up to ±1000000 simulated seconds per second. Negative rates rewind. With Ray, set an epoch to preview surface lighting or use clock frame focus on a supported distant body to follow its rotation. Pause to resolve the full scene before survey or travel.",
          [](const QStringList&) { return Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              if (w.value(1) == "frame") return setFrame(w,said);
              if (w.value(1) == "speed") {
                  if (w.size() != 3 || !playback.setSpeed(w[2].toDouble()))
-                     return "Use clock speed RATE with a positive rate up to 1000000.";
+                     return "Use clock speed RATE with a nonzero rate between -1000000 and 1000000.";
                  if (clockChanged) clockChanged({});
              } else if (w.size() != 1) return "Wait for system startup to finish before setting the clock.";
              said = clockText();
              return {};
          }, [](const QStringList& w, const QString&) {
              if (w.size() == 2 && w[1] == "frame") return QStringList{"focus","world"};
-             return w.size() == 1 ? QStringList{"set","reset","play","pause","speed","frame"} : QStringList{};
+             return w.size() == 1 ? QStringList{"set","step","reset","play","pause","speed","frame"} : QStringList{};
          }},
         {"site", "site BODY LAT LON [within METRES [filter METRES]]", "Inspect a point without moving Ray. Try site p12 31.5 N 14 W. Add within 100 to sample the center and four points 100 m away. The default terrain filter is 2 m. Use survey for the ground below Ray's camera.", which,
          [](const QStringList&, QString&) -> QString { return "Wait for system startup to finish before inspecting a site."; },
@@ -1260,7 +1260,7 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
         if (preview && all.first() == "survey")
             trouble = "Run clock pause to resolve the full scene before measuring it.";
         else if (blocked.contains(all.first()) || (!find(all.first()) && Ray::knows(all.first())) ||
-            (all.first() == "clock" && (all.value(1) == "set" || all.value(1) == "reset")))
+            (all.first() == "clock" && (all.value(1) == "set" || all.value(1) == "step" || all.value(1) == "reset")))
             trouble = "Run clock pause before changing systems, editing the graph, setting time or opening Ray.";
     }
     if (const auto* word = find(all[0]); word && trouble.isEmpty())

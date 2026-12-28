@@ -23,6 +23,10 @@ positions = [next(b for b in system if b["id"] == "p12")["place"]["value"] for s
 assert positions[0] != positions[1] and positions[-1] == positions[0]
 bad = script("clock set nan\nclock set 1e14\nclock reset 1\nclock set\n", code=1)
 assert len(all_of(bad, "refused")) == 4 and not changed(bad, "session")
+steps = script("clock step +1h\nclock step -60m\nclock step -0.5\nclock step +0.5s\nclock step 1d\n")
+assert changed(steps, "session") == [dict(clock=clock(t)) for t in (3600, 0, -.5, 0, 86400)]
+limits = script("clock set -1e12\nclock step -1\nclock step nan\nclock step 0\nclock step 1w\nclock step 1e-10\n", code=1)
+assert len(all_of(limits, "refused")) == 5 and changed(limits, "session") == [dict(clock=clock(-1e12))]
 legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
@@ -448,7 +452,7 @@ else:
 
 # Active browsing shares only completed snapshots. A second client can join
 # mid-play and pause. The next site query runs at that exact physical epoch.
-invalid = script("clock speed nan\nclock speed 0\nclock speed -2\nclock speed 1000001\n", code=1)
+invalid = script("clock speed nan\nclock speed 0\nclock speed -1000001\nclock speed 1000001\n", code=1)
 assert len(all_of(invalid, "refused")) == 4 and not changed(invalid, "session")
 with TemporaryDirectory() as tmp:
     with viewer(Path(tmp) / "browse", "--no-session", system="3") as host:
@@ -474,13 +478,20 @@ with TemporaryDirectory() as tmp:
         late.send("go p1 orbit")
         late.send("seed 190")
         until(lambda: len([r for r in all_of(late.heard(), "refused") if "clock pause" in r]) == 2, "unguarded transition")
+        late.send("clock step -1h")
+        until(lambda: len([r for r in all_of(late.heard(), "refused") if "clock pause" in r]) == 3, "unguarded step")
+        late.send("clock speed -2000")
+        def rewinding():
+            times = [m["clock"]["seconds"] for m in changed(late.heard(), "motion") if m["clock"]["speed"] == -2000]
+            return len(times) >= 2 and times[-1] < times[-2]
+        until(rewinding, "reverse clock did not move the shared epoch backwards")
         late.send("clock speed 50")
         late.send("clock pause")
         late.send("site p1 3 -4")
         site = until(lambda: next((e["details"]["site"] for e in all_of(late.heard(), "entry")
                                    if "site" in e.get("details", {})), None), "missing site")
         last = changed(late.heard(), "session")[-1]["clock"]
-        assert last["paused"] and last["speed"] == 50 and last["seconds"] >= now["session"]["clock"]["seconds"]
+        assert last["paused"] and last["speed"] == 50
         assert last == site["clock"] and last["seconds"] == site["sample"]["seconds"]
         time.sleep(.35)
         assert changed(late.heard(), "session")[-1]["clock"] == last and not host.pids("ray")
@@ -542,7 +553,7 @@ with TemporaryDirectory() as tmp:
         client.send("clock frame focus")
         loaded(client, 2)
         assert changed(client.heard(), "session")[-1]["clock"] == frame_clock(0)
-        client.send("clock set 2400")
+        client.send("clock step +40m")
         loaded(client, 3)
         assert changed(client.heard(), "session")[-1]["clock"] == frame_clock(2400)
         finish(host, client)
@@ -557,7 +568,7 @@ with TemporaryDirectory() as tmp:
         loaded(client)
         assert changed(client.heard(), "session")[-1]["clock"] == frame_clock(2400)
         distant_live(host, client, 2400)
-        client.send("clock set 0")
+        client.send("clock step -40m")
         loaded(client, 2)
         token = [json.loads(s)[1] for s in host.read("ray.in").splitlines() if s.startswith('["restore-view"')][-1]
         back = json.loads(base64.urlsafe_b64decode(token + "==="))

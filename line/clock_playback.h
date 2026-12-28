@@ -30,7 +30,7 @@ class ClockPlayback {
         return start + std::chrono::duration<double>(now - *origin).count() * rate;
     }
     bool setSpeed(double next, Instant now = Time::now()) {
-        if (!(next > 0 && next <= 1e6)) return false;
+        if (!std::isfinite(next) || next == 0 || std::abs(next) > 1e6) return false;
         if (running()) play(requested(now), now);
         rate = next;
         return true;

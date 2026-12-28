@@ -23,5 +23,8 @@ int main() {
     clock.play(4, start + 6s);
     const auto third = clock.request(start + 6s).value();
     check(!clock.acknowledge(second) && clock.acknowledge(third), "accepted an obsolete receipt at the same instant");
+    check(clock.setSpeed(-2, start + 7s) && clock.requested(start + 7s) == 6, "reversal displaced time");
+    check(clock.requested(start + 11s) == -2, "reverse playback did not cross zero");
+    check(!clock.setSpeed(-1e7) && clock.speed() == -2, "invalid speed changed direction");
     return bad ? 1 : 0;
 }

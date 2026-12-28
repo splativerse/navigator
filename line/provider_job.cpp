@@ -1,5 +1,6 @@
 #include "provider_job.h"
 #include <QJsonDocument>
+#include <algorithm>
 
 bool ProviderJob::supportsShoreline(const decltype(Line::sample)& sample) {
     if (!sample) return false;
@@ -256,15 +257,29 @@ QString Line::prepareClock(const QStringList& words, QString& said) {
         wanted.epoch = clock.epoch.value_or(0);
     } else if (words.size() == 2 && words[1] == "pause") {
         if (preview) wanted = clock; // resolve the last frame the observer actually saw
-        else if (playback.running()) wanted.epoch = std::min(1e12, playback.requested());
+        else if (playback.running()) wanted.epoch = std::clamp(playback.requested(), -1e12, 1e12);
         else return {};
+    } else if (words.size() == 3 && words[1] == "step") {
+        QString value = words[2];
+        const auto unit = value.right(1);
+        const double scale = unit == "d" ? 86400 : unit == "h" ? 3600 : unit == "m" ? 60 : 1;
+        if (scale != 1 || unit == "s") value.chop(1);
+        bool ok = false;
+        const double delta = value.toDouble(&ok) * scale;
+        if (!ok || !std::isfinite(delta) || delta == 0)
+            return "Use clock step with a nonzero duration such as +600, -30s, 5m, -1h or 2d.";
+        const double start = clock.epoch.value_or(0);
+        const double end = start + delta;
+        if (!SessionClock::valid(end)) return "The resulting time must be between -1e12 and 1e12 seconds.";
+        if (end == start) return "That step is too small at this epoch.";
+        wanted.epoch = end;
     } else if (words.size() == 3 && words[1] == "set") {
         bool ok = false;
         const double seconds = words[2].toDouble(&ok);
         if (!ok || !SessionClock::valid(seconds)) return "Use finite seconds from -1e12 to 1e12.";
         wanted.epoch = seconds;
     } else if (words.size() != 2 || words[1] != "reset") {
-        return "Use clock, clock set SECONDS, clock reset, clock speed RATE, clock play or clock pause.";
+        return "Use clock, clock set SECONDS, clock step DELTA, clock reset, clock speed RATE, clock play or clock pause.";
     }
     said = wanted.text();
     if (clock == wanted && !preview) return {};

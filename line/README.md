@@ -119,6 +119,13 @@ its reference meridian. Reset restores the authored lighting chosen for
 each view. The clock stays paused as you fly. Ray animation tracks and
 recording time advance separately.
 
+To move relative to a paused instant, try `clock step +10m` and
+`clock step -10m`. Use seconds by default, or append `s`, `m`, `h` or
+`d` for seconds, minutes, hours or 24-hour days. Fractional values work.
+From authored lighting, the first step counts from physical zero.
+Returning to zero preserves physical lighting. Use `clock reset` to
+restore the authored view. Wait for a scene change to finish between steps.
+
 For a groundless Cartesian view such as a debris belt, the session's
 `body` identifies the navigation anchor. Inside `pose`, `body` identifies
 the focused member. Its `bodyCenter`, `bodyRadius` and camera `position`
@@ -206,8 +213,9 @@ clock play
 ```
 
 The bottom status line shows the latest sampled seconds and speed. The
-rate counts simulation seconds per elapsed second. Use any finite positive
-rate up to 1,000,000. Changing the speed keeps the requested time continuous.
+rate counts simulation seconds per elapsed second. Choose a nonzero
+rate with magnitude up to 1,000,000. Use `clock speed -600` to run
+backwards by ten simulated minutes per second. Changing the speed keeps the requested time continuous.
 Playback starts at the current explicit instant or selects physical zero
 when leaving authored lighting. It samples at most four times per second,
 so high rates can skip entire orbits. The provider skips missed updates
@@ -381,7 +389,8 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 | --- | --- |
 | `at BODY`, `up` | Focus Navigator on a body. Use `up` to return to its parent. |
 | `clock`, `clock set SECONDS`, `clock reset` | Read the clock, evaluate a physical instant or restore authored lighting. |
-| `clock speed RATE`, `clock play`, `clock pause` | Advance time while browsing without Ray. Pause to commit the final instant before travel. |
+| `clock step DELTA` | Move a paused clock by a signed duration, for example `-30m`. |
+| `clock speed RATE`, `clock play`, `clock pause` | Preview time in either direction. Pause to resolve the full scene before travel. |
 | `state BODY.PROPERTY VALUE` | Set a property and recalculate values that depend on it. |
 | `why BODY.PROPERTY` | Explain how a property was calculated. Use `why star.map`, `why p4.map` or `why p12.map` to inspect the Standpoint profile, layers and model limits. |
 | `snapshot [BODY] [> FILE]` | Add the current diagram to the history. Use `> FILE` to save a PNG. |
