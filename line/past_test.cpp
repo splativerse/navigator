@@ -138,6 +138,22 @@ int main(int argc, char** argv) {
     check(QFile::remove(two) && QFile::link(other, two), "replace a report before the click");
     check(click("Open report 2") && opened.size() == 1 && past.text().contains("no longer available"),
           "revalidate a stale link at click");
+    past.clear();
+    const auto survey = root + "/reports/survey-0123456789abcdef0123456789abcdef.html";
+    check(QFile(survey).open(QIODevice::WriteOnly), "create a field report");
+    past.note("Wrong directory",one);
+    past.note("Wrong name",other);
+    check(!past.text().contains("Open report"), "survey links must be session-generated files");
+    past.clear();
+    past.note("p12 · 100.00 m survey radius · 4.00 m relief · 2.00 m above the filtered surface\n"
+              "Nearest in current region · grass · ground · 0.26 m tall · shoot-1\n" + survey,survey);
+    check(seen("Nearest") && seen("Open report") && !past.text().contains(root), "show survey and link");
+    if (argc > 3) past.grab().save(argv[3]);
+    check(click("Open report") && opened.size() == 2 && opened.last() == QUrl::fromLocalFile(survey),
+          "open only the requested survey");
+    check(QFile::remove(survey) && QFile::link(other,survey), "replace survey before click");
+    check(click("Open report") && opened.size() == 2 && !past.text().contains("Open report"),
+          "revalidate a replaced survey");
     printf("%s\n", bad ? "failed" : "The history opens, shuts and keeps its place.");
     return bad != 0;
 }

@@ -3,6 +3,7 @@
 #include <QFileInfo>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QUrl>
 #include <algorithm>
@@ -14,14 +15,18 @@ constexpr int row = 26, small = 17, under = 20;  // pixels of the figure from on
 constexpr int sign = 14, words = 32, name = 54;  // where signs, words, and the words behind the name of a pane begin
 const QMap<QString, QString> paints{{"red", "#ff4646"}, {"green", "#46ff46"}, {"blue", "#4646ff"}};
 
-// A tool can offer local HTML from one generated directory. Never interpret
-// its output as a URL or a session command. Check again on activation.
-bool localReport(const QString& path) {
-    const auto output = qEnvironmentVariable("SPLATIVERSE_OUTPUT");
+// Tools write in one generated subdirectory. The session writes surveys
+// directly under reports. Check both kinds again on activation.
+bool localReport(const QString& path, bool survey = false) {
+    const auto output = qEnvironmentVariable("SPLATIVERSE_OUTPUT", survey ? "output" : "");
     if (output.isEmpty() || !path.endsWith(".html") || path.contains(QChar::Null)) return false;
     const auto prefix = QDir(output).absoluteFilePath("reports") + '/';
-    if (!path.startsWith(prefix) || QStringView(path).sliced(prefix.size()).count('/') != 1 || QDir::cleanPath(path) != path)
-        return false;
+    if (!path.startsWith(prefix) || QDir::cleanPath(path) != path) return false;
+    const auto relative = QStringView(path).sliced(prefix.size());
+    if (survey) {
+        static const QRegularExpression name("^survey-[0-9a-f]{32}\\.html\\z");
+        if (!name.matchView(relative).hasMatch()) return false;
+    } else if (relative.count('/') != 1) return false;
     const QFileInfo file(path);
     return file.isFile() && file.canonicalFilePath() == path;
 }
@@ -54,7 +59,7 @@ std::pair<int, int> Past::begins() const { return {u(sign) - fontMetrics().horiz
 int Past::room() const { return viewport()->width() - u(words) - u(8); }
 
 bool Past::shows(const Item& i) const {
-    if (i.entry.isEmpty()) return amount != "quiet" || !i.picture.isNull();
+    if (i.entry.isEmpty()) return amount != "quiet" || !i.picture.isNull() || !i.reports.isEmpty();
     if (i.entry.contains("refused") || i.entry["by"].toString().isEmpty()) return true;
     return amount == "all" || (amount == "summary" && !i.entry["view"].toBool());
 }
@@ -82,8 +87,14 @@ void Past::entry(const QJsonObject& e) {
     if (last && follows && shows(items.back())) reveal(items.back()), holds = items.back().bottom - items.back().top > viewport()->height();
 }
 
-int Past::note(const QString& text) {
+int Past::note(const QString& text, const QString& surveyReport) {
     items.push_back({{}, text, {}, false, false});
+    if (!surveyReport.isEmpty() && localReport(surveyReport,true)) {
+        items.back().reports << surveyReport;
+        if (text.endsWith("\n" + surveyReport)) items.back().note.chop(1 + surveyReport.size());
+        holds = false;
+        follows = true;
+    }
     arrange();
     return int(items.size()) - 1;
 }
@@ -202,7 +213,13 @@ void Past::arrange() {
                 const auto size = i.picture.deviceIndependentSize().toSize();
                 pieces.push_back({Piece::Picture, QRect(QPoint(u(words), y), size), {}, {}, false, item});
                 y += size.height() + u(8);
-            } else y += text(u(words), y + u(small / 2), i.note, thin, small) + u(small + 4);
+            } else {
+                y += text(u(words), y + u(small / 2), i.note, thin, small) + u(small + 4);
+                if (!i.reports.isEmpty()) {
+                    link(u(words), y + u(small / 2), "Open report in browser", Report, i.reports.first());
+                    y += u(row);
+                }
+            }
             continue;
         }
         const auto& e = i.entry;
@@ -334,7 +351,7 @@ void Past::mouseReleaseEvent(QMouseEvent* e) {
     if (s->what == Insert) return insertTool ? insertTool(QString(s->text)) : void();
     if (s->what == Report) {
         if (pressed != s->text) return;
-        if (!localReport(pressed)) {
+        if (!localReport(pressed,items[s->item].entry.isEmpty())) {
             items[s->item].reports.removeAll(pressed);
             note("This local report is no longer available.");
         } else if (!openReport || !openReport(QUrl::fromLocalFile(pressed))) {

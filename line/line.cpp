@@ -1053,6 +1053,7 @@ QJsonObject Line::everything(const QJsonObject& session) const {
     }
     if (ray) {
         o["canFly"] = Ray::knows("fly-to");
+        o["canSurvey"] = Ray::knows("site-sample");
         o["canHud"] = Ray::knows("hud");
         o["canStandpoint"] = hasStandpoint();
     }

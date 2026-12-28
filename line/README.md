@@ -836,7 +836,10 @@ For a saved copy, run `tool site-report` after the inspection.
 
 ## Survey the terrain
 
-On a body visible in Ray, run `survey` from a session client or a
+On a body visible in Ray, choose **Explore → Survey ground below Ray**
+in System or Spatial. The menu names Ray's body even when another body
+is selected. Use **Open report in browser** in Session to read the report.
+The same action is available as `survey` in a session client or a
 `.splat` program. Ray samples the ground directly below its live camera
 and 100 metres away in the four cardinal directions. The terminal prints
 the relief, camera clearance and path to an HTML report. Programs wait
@@ -852,6 +855,21 @@ for physical contact, including its source and eye clearance. Over water
 a status explaining missing wave data. The report separates measurements
 of the rendered terrain from body-wide graph estimates. Generated scenes
 can use substitute terrain and a different reference radius.
+
+When Ray has a regional surface stream, **Surface entities** identifies
+the nearest supported placement in the camera's current level-zero
+region. Ray ranks accepted placements by nominal X/Z separation from the
+point below the camera. A closer neighbour across the region boundary
+can be missed. Aiming at an object does not select it for the survey.
+The 100 m terrain samples are independent of this search.
+
+Read `survey.terrain.surfaceStream.nearest` for the entity ID, provider
+revision, chart location, ground height, turn and available properties.
+A plant can report a parent, lineage, form, stratum and height. A fragment
+can report material, phase, layer, dimensions and burial depth. A missing
+`nearest` can mean the current region is unavailable, it has zero accepted
+placements or the provider supplied no entity details. The report distinguishes
+these cases. A scene without a stream still yields a terrain survey.
 
 Surveying requires a matching body in the current system. Return to that
 system if browsing elsewhere. Missing terrain, a changed scene, a timeout

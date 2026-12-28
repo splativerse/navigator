@@ -31,7 +31,71 @@ QString tableRow(const QStringList& cells) {
     return row+"</tr>";
 }
 
-QByteArray page(const QJsonObject& report) {
+// The stream describes accepted placements. Only Ray knows which region
+// contains the camera and which placement is closest within that region.
+struct RegionalObservation {
+    QString summary;
+    QString rows;
+};
+
+RegionalObservation observeRegion(const QJsonObject& stream) {
+    if (stream.isEmpty()) return {};
+    RegionalObservation result;
+    const auto nearest = stream["nearest"].toObject();
+    const auto properties = nearest["properties"].toObject();
+    const auto field = [&](const QString& name, const QJsonValue& value, const QString& unit = {}) {
+        if (value.isDouble() || (unit.isEmpty() && !value.toString().isEmpty()))
+            result.rows += tableRow({name,valueText(value,7) + unit});
+    };
+    const auto id = nearest["id"].toString();
+    if (!id.isEmpty()) {
+        // The same summary goes to a terminal. Keep provider strings on one
+        // line, without terminal escapes. Preserve originals in the JSON event.
+        QStringList parts{"Nearest in current region"};
+        for (auto key : {"form","stratum","material","phase","layer"})
+            if (const auto text = properties[key].toString(); !text.isEmpty()) parts << text;
+        if (properties["heightM"].isDouble()) parts << valueText(properties["heightM"],4) + " m tall";
+        if (properties["majorM"].isDouble()) parts << valueText(properties["majorM"],4) + " m long";
+        parts << id;
+        result.summary = parts.join(" · ");
+        for (auto& ch : result.summary) if (!ch.isPrint()) ch = QChar::ReplacementCharacter;
+        field("Entity",id);
+        field("Parent",nearest["parentId"]);
+        field("Lineage",properties["lineageId"]);
+        field("Form",properties["form"]);
+        field("Stratum",properties["stratum"]);
+        field("Height",properties["heightM"]," m");
+        field("Material",properties["material"]);
+        field("Phase",properties["phase"]);
+        field("Layer",properties["layer"]);
+        field("Major axis",properties["majorM"]," m");
+        field("Minor axis",properties["minorM"]," m");
+        field("Thickness",properties["thicknessM"]," m");
+        field("Burial",properties["burialM"]," m");
+        const auto at = nearest["nominalXZ"].toArray();
+        if (at.size()==2 && at[0].isDouble() && at[1].isDouble())
+            result.rows += tableRow({"Nominal X, Z",valueText(at[0],7)+", "+valueText(at[1],7)});
+        field("Ground",nearest["groundM"]," m");
+        field("Turn",nearest["turnDeg"],"°");
+        field("Provider revision",nearest["revision"]);
+    } else if (stream["accepted"] == 0) {
+        result.summary = "No supported entities in the current region.";
+    } else if (stream["accepted"].isDouble()) {
+        result.summary = "Nearest entity details unavailable for this region.";
+    } else {
+        result.summary = "Current region unavailable. Survey again once the ground loads.";
+    }
+    field("Support",stream["support"]);
+    const auto home = stream["home"].toArray();
+    if (home.size()==3) result.rows += tableRow({"Region (face, X, Z)",valueText(home)});
+    field("Accepted in region",stream["accepted"]);
+    field("Supplied in region",stream["supplied"]);
+    field("Region digest",stream["digest"]);
+    if (stream["failures"].toDouble()>0) field("Stream failures so far",stream["failures"]);
+    return result;
+}
+
+QByteArray page(const QJsonObject& report, const RegionalObservation& region) {
     const auto camera = report["camera"].toObject(), terrain = report["terrain"].toObject();
     auto html = QStringLiteral(R"(<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -40,7 +104,7 @@ QByteArray page(const QJsonObject& report) {
 body{margin:auto;max-width:54rem;padding:1em 4%;background:#101f2c;color:#e9eee9;font:16px/1.5 sans-serif}
 h1,h2{font-weight:500;color:#ffd58d;margin-bottom:.3em}h2{font-size:1.25em;margin-top:1.7em}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:.35em .45em;border-bottom:1px solid #395368}
+th,td{text-align:left;padding:.35em .45em;border-bottom:1px solid #395368;overflow-wrap:anywhere}
 th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap:anywhere}section{overflow-x:auto}
 </style></head><body><h1>Field report · )");
     html += report["body"].toString().toHtmlEscaped()+"</h1>";
@@ -88,6 +152,14 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
                         "<p>Terrain revision <code>%3</code></p>")
             .arg(metres(map["heightM"].toDouble()), QString::number(map["renderScale"].toDouble(), 'g', 6),
                  map["id"].toString().toHtmlEscaped());
+    }
+    if (!region.summary.isEmpty()) {
+        html += "<h2>Surface entities</h2><p>" + region.summary.toHtmlEscaped() + "</p>"
+                "<p>Ray compares nominal chart X and Z below the camera with accepted placements in "
+                "the current level-zero region. Neighbouring regions are excluded. This survey does "
+                "not trace the camera's line of sight.</p>";
+        if (!region.rows.isEmpty())
+            html += "<section><table><tr><th>Property<th>Value</tr>" + region.rows + "</table></section>";
     }
     if (terrain["seaFraction"].toDouble() > 0 && terrain["frozenSea"].isBool()) {
         const bool ice = terrain["frozenSea"].toBool();
@@ -172,12 +244,12 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
     return (html+"</body></html>").toUtf8();
 }
 
-QString save(const QJsonObject& report) {
+QString save(const QJsonObject& report, const RegionalObservation& region) {
     QDir root(qEnvironmentVariable("SPLATIVERSE_OUTPUT","output"));
     if (QFileInfo(root.filePath("reports")).isSymLink() || !root.mkpath("reports")) return {};
     const auto name = root.absoluteFilePath("reports/survey-"+QUuid::createUuid().toString(QUuid::Id128)+".html");
     QSaveFile file(name);
-    const auto html = page(report);
+    const auto html = page(report,region);
     if (!file.open(QIODevice::WriteOnly) || file.write(html)!=html.size() || !file.commit()) return {};
     return name;
 }
@@ -185,7 +257,7 @@ QString save(const QJsonObject& report) {
 
 Survey::Survey(Line& session, Ray& renderer, SessionPrograms& scripts, const SessionPose& pose)
     : line(session), ray(renderer), programs(scripts), observer(pose) {
-    line.words.push_back({"survey","survey","Sample the ground under Ray and save a local field report.",
+    line.words.push_back({"survey","survey","Sample the ground under Ray, identify the nearest supported entity in the current region when available and save a field report.",
         [](const QStringList&) { return Line::Ask{}; },
         [this](const QStringList& w, QString&) -> QString {
             if (w.size()!=1) return "Use survey without arguments.";
@@ -267,7 +339,8 @@ bool Survey::receive(const QJsonObject& sample) {
     report["reliefM"] = high-low;
     report["camera"] = camera;
     report["terrain"] = terrain;
-    const auto path = save(report);
+    const auto region = observeRegion(terrain["surfaceStream"].toObject());
+    const auto path = save(report,region);
     if (path.isEmpty()) {
         refuse("Cannot save the field report in the output directory.");
         return true;
@@ -277,8 +350,10 @@ bool Survey::receive(const QJsonObject& sample) {
     const auto clearance = support["clearanceM"].isDouble()
         ? metres(support["clearanceM"].toDouble()) + " from eye to " + support["source"].toString()
         : metres(report["clearanceM"].toDouble()) + " above the filtered surface";
-    const auto summary = QString("%1 · %2 survey radius · %3 relief · %4\n%5")
-        .arg(line.shown,metres(terrain["radiusM"].toDouble()),metres(high-low),clearance,path);
+    auto summary = QString("%1 · %2 survey radius · %3 relief · %4")
+        .arg(line.shown,metres(terrain["radiusM"].toDouble()),metres(high-low),clearance);
+    if (!region.summary.isEmpty()) summary += "\n" + region.summary;
+    summary += "\n" + path;
     line.tell({{"from","survey"},{"said",summary},{"survey",report}});
     programs.completed(SessionPrograms::Work::Survey);
     return true;

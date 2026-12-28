@@ -13,7 +13,7 @@ class Past : public QAbstractScrollArea {
     // quiet: what was typed, and faults. all: also what only changed the view.
     void showing(const QString& amount);
     void entry(const QJsonObject& e);                // a new one, or one that has changed
-    int note(const QString& text);                   // from nobody's command. Returns its place
+    int note(const QString& text, const QString& surveyReport = {}); // asynchronous output. Returns its place
     void picture(int place, const QImage& of);       // in the place of a note
     void clear() { items.clear(), arrange(); }
     void resized(); // the letters have another size

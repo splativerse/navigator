@@ -394,11 +394,19 @@ void Navigation::controls() {
         const bool hasAtlas = link.now.value("graph").toObject()["profile"] == "atlas";
         const bool canFind = link.now.value("canFindKinds").toBool();
         const bool canSearchNearby = !atlas && link.now["neighborhood"].toObject().contains("search");
-        if (atlas || hasAtlas || !systems.isEmpty() || canFind || canSearchNearby) {
+        const auto shown = link.now.value("shown").toString();
+        const bool canSurvey = !atlas && !shown.isEmpty() && link.now.value("canSurvey").toBool();
+        if (atlas || hasAtlas || !systems.isEmpty() || canFind || canSearchNearby || canSurvey) {
             auto* explore = new QToolButton;
             explore->setText("Explore");
             explore->setPopupMode(QToolButton::InstantPopup);
             auto* menu = new QMenu(explore);
+            if (canSurvey) {
+                auto* survey = menu->addAction("Survey ground below Ray · " + shown, menu, [this,shown] {
+                    if (link.now.value("shown") == shown) link.send("survey");
+                });
+                survey->setEnabled(link.now.value("loading").toObject().isEmpty());
+            }
             if (canSearchNearby) menu->addAction("Find nearby…", menu, [this] { v.findNearby(); });
             if (atlas) menu->addAction("Return to local system", menu, [this] { v.diagram->back(); });
             else if (hasAtlas) menu->addAction("Example atlas", menu, [this] { link.send("graph near any 0 0 0", "system"); });

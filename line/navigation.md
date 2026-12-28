@@ -48,6 +48,13 @@ ground and canopy estimates in Session. Compare the dominant and secondary
 lineage IDs with another dry point. A height appears only when the growth
 model supports it. See the [footprint example](README.md#compare-the-plants-in-a-footprint).
 
+**What is growing next to me?** On a walk in Ray, choose **Explore →
+Survey ground below Ray**. Read the nearest entity in Session, then
+choose **Open report in browser** for its identity and measurements.
+The survey uses Ray's camera even if Navigator has a different map point
+selected. It can also identify a mineral or ice fragment. See the
+[regional search limits](README.md#survey-the-terrain).
+
 **What might lie under the ice?** Inspect **frozen** in Planet types.
 Surface water is frozen. **Buried water** shows whether the estimated heat
 could melt ice beneath the surface. Click that row to see the inputs.

@@ -210,6 +210,8 @@ for line in sys.stdin:
         camera = dict(scene=sys.argv[-1], sample="live", latitudeDeg=1, longitudeDeg=2, heightM=15)
         if os.path.exists("{folder}/stale"): camera["scene"] = "other"
         terrain = dict(cellM=2, radiusM=100, referenceRadiusM=6371000, gravityMps2=9.81)
+        if os.path.exists("{folder}/region.json"):
+            with open("{folder}/region.json") as stream: terrain["surfaceStream"] = json.load(stream)
         for i, point in enumerate(["center","north","east","south","west"]):
             terrain[point] = dict(groundM=10+i, depthM=3 if not i else 0)
         print(json.dumps(dict(camera=camera,terrain=terrain)), flush=True)
@@ -1569,10 +1571,51 @@ def survey(folder):
         assert "gravity" in sample["properties"] and sample["camera"]["latitudeDeg"]==1
         saved = Path(sample["report"])
         assert saved.parent == folder / "reports" and "4.00 m sampled relief" in saved.read_text()
+        assert "Surface entities" not in saved.read_text()
+        assert visitor.heard()[0]["now"]["canSurvey"]
+
+        def inspect_region(**fields):
+            data = dict(home=[1, 20, 40], firstId="never-use-first", **fields)
+            (folder / "region.json").write_text(json.dumps(data))
+            count = len(all_of(visitor.heard(), "survey"))
+            visitor.send("survey")
+            until(lambda: len(all_of(visitor.heard(), "survey")) > count, "missing regional survey")
+            result = [e for e in visitor.heard() if "survey" in e][-1]
+            assert result["survey"]["terrain"]["surfaceStream"] == data
+            html = Path(result["survey"]["report"]).read_text()
+            assert "never-use-first" not in html + result["said"]
+            assert "level-zero region" in html
+            return result["said"], html
+
+        plant = dict(id="shoot-1", revision="land.population/1", parentId="external<&>",
+                     nominalXZ=[0, 1.3], groundM=-8, turnDeg=0,
+                     properties=dict(form="grass\x1b[31m", stratum="ground", lineageId="<script>", heightM=0.26))
+        nav = Navigator(folder)
+        try:
+            nav.follows("star")
+            summary, html = inspect_region(support="rooted", accepted=2, supplied=3, nearest=plant, failures=1)
+            assert all(text in summary for text in ("Nearest in current region", "shoot-1", "grass", "0.26 m tall"))
+            assert "\x1b" not in summary and "<script>" not in html
+            assert all(text in html for text in ("&lt;script&gt;", "external&lt;&amp;&gt;", "0°", "-8 m", "0, 1.3"))
+            until(lambda: any("shoot-1" in line and "Open report in browser" in line
+                              for line in Path(nav.log.name).read_text().splitlines()), "missing Navigator result")
+        finally:
+            nav.close()
+        fragment = dict(id="chip-2", revision="substrate.fragments/1",
+                        properties=dict(material="water", phase="solid", layer="chip",
+                                        majorM=0.003, minorM=0.002, thicknessM=0.001, burialM=0))
+        summary, html = inspect_region(support="frozen-sea", accepted=1, supplied=1, nearest=fragment)
+        assert "water · solid · chip · 0.003 m long" in summary
+        assert "frozen-sea" in html and "0.001 m" in html and "Burial</td><td>0 m" in html
+        assert "Parent</td>" not in html and "Nominal X, Z" not in html
+        assert "No supported entities" in inspect_region(support="ground", accepted=0, supplied=4)[0]
+        assert "details unavailable" in inspect_region(support="ground", accepted=2)[0]
+        assert "Current region unavailable" in inspect_region(support="rooted", failures=1)[0]
+        before = len(all_of(visitor.heard(), "survey"))
         (folder / "stale").touch()
         whole.type("survey")
         until(lambda: any("does not match" in why for why in all_of(visitor.heard(), "refused")), "stale sample")
-        assert len(all_of(visitor.heard(), "survey"))==1
+        assert len(all_of(visitor.heard(), "survey")) == before
 
 
 def flights(folder):
