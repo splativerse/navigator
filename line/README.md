@@ -481,9 +481,47 @@ it can say whether the point touches water. Where coverage is certain,
 the report can include the reference phase and material properties.
 Missing inputs and unsupported sites remain explicit.
 
+### Compare a point with its surroundings
+
+On a body with partial sea coverage, the selection card and context
+menu offer **Sample 100 m radius** when the session has a terrain probe.
+The point stays selected. Try the same comparison on p12 in the
+retained system 190.
+
+```text
+site p12 27.694 -86.873
+site p12 27.694 -86.873 within 100
+site p12 27.694 -86.873 within 100 filter 16
+```
+
+`within` gives the radius in metres. The probe measures the center
+and one point each east, west, north and south at that distance.
+`filter` sets the terrain sampling width in metres, default 2. Both
+distances must be finite and positive. Changing the filter can change
+how many points touch sea at a shoreline. Two wet samples out of five
+say nothing conclusive about the fraction of the disk under water.
+The measurements describe the projected terrain. They exclude lakes,
+local phase changes and clearing overrides.
+
+Run the first command for local gravity, material or incident flux.
+Point-only providers return `unsupported` for a footprint. With a
+configured terrain probe, `sample.targets[0]["ray.terrain.wet-share"]`
+holds the share of wet samples from 0 to 1 or a status and a reason.
+`sample.shoreline.points` holds the five measurements on success. An
+absent probe leaves the fact out. To enable it, install Ray's
+`wind_fetch` beside Ray when using `splat`, or set
+`SPLATIVERSE_TERRAIN_PROBE` to its absolute path for `ray_line`.
+
 Session clients can read `entry.details.site` for the system, host,
 body, clock, selected frame, whole-body properties and full `sample`
-response with units and provenance. The sampler defaults to `sample`
+response with units and provenance. `sample.reality` identifies the home
+catalogue or seed and its selected generator parts. `sample.revision`
+identifies the resolved rows of the browsed system before the temporary
+site anchor is added. Moving a selection keeps that revision. Editing
+the catalogue can change it. The session checks both identities,
+`radius` and `resolutionM` on return. Use a Bodies build whose sampler
+accepts `--reality`, `--revision` and `--resolution`.
+The sampler defaults to `sample`
 beside the configured generator. Use `--sampler FILE` for another
 installation. Use `survey` for the terrain under the live camera.
 

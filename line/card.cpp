@@ -54,8 +54,19 @@ void fillTravel(QMenu& menu, Link& link, const QString& id) {
         menu.addAction(way.name, [&link, line = way.line] { link.send(line, "system"); });
 }
 
-Way inspectSite(const QString& id, const QString& spot) {
-    return {"Inspect site", "site " + id + " " + spot, {}};
+std::vector<Way> inspections(const Link& link, const QString& id, const QString& spot) {
+    const auto command = "site " + id + " " + spot;
+    std::vector<Way> ways{{"Inspect site", command, {}}};
+    if (!link.now["canSampleShore"].toBool()) return ways;
+    for (const auto value : link.now["bodies"].toArray()) {
+        const auto row = value.toObject();
+        if (row["id"] != id) continue;
+        const double sea = row["sea"].toObject()["value"].toDouble();
+        if (sea > 0 && sea < 1)
+            ways.push_back({"Sample 100 m radius", command + " within 100", {}});
+        break;
+    }
+    return ways;
 }
 
 std::vector<Way> waysOf(Link& link, const QString& id, Link::View from, const QString& spot) {
@@ -68,11 +79,13 @@ std::vector<Way> waysOf(Link& link, const QString& id, Link::View from, const QS
         ways.push_back({spatial ? "Spatial view" : "System view", {}, {},
                         [&link,id,to](QWidget*, QPoint) { link.showView(id, to); }});
     }
-    if (!spot.isEmpty()) ways.push_back(inspectSite(id,spot));
-    else if (link.inspect) ways.push_back({"Inspect", {}, {}, [&link,id](QWidget*, QPoint) { link.inspect(id); }});
     if (!spot.isEmpty()) {
+        for (auto& way : inspections(link, id, spot)) ways.push_back(std::move(way));
         for (auto& way : destinations(link, id, spot)) ways.push_back(std::move(way));
-    } else if (!destinations(link,id).empty()) {
+        return ways;
+    }
+    if (link.inspect) ways.push_back({"Inspect", {}, {}, [&link,id](QWidget*, QPoint) { link.inspect(id); }});
+    if (!destinations(link,id).empty()) {
         ways.push_back({"Travel in Ray", {}, {}, [&link,id](QWidget* parent, QPoint at) {
             auto* menu = new QMenu(parent);
             menu->setAttribute(Qt::WA_DeleteOnClose);

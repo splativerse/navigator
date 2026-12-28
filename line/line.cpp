@@ -125,8 +125,13 @@ Line::Line() {
              said = clock.text();
              return {};
          }, [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"set","reset"} : QStringList{}; }},
-        {"site", "site BODY LAT LON", "Inspect a point on the browsed body without moving Ray. Try site p12 31.5 N 14 W. Use survey to measure under Ray instead.", which,
-         [](const QStringList&, QString&) -> QString { return "Wait for system startup to finish before inspecting a site."; }},
+        {"site", "site BODY LAT LON [within METRES [filter METRES]]", "Inspect a point without moving Ray. Try site p12 31.5 N 14 W. Add within 100 to sample the center and four points 100 m away. The default terrain filter is 2 m. Use survey for the ground below Ray's camera.", which,
+         [](const QStringList&, QString&) -> QString { return "Wait for system startup to finish before inspecting a site."; },
+         [](const QStringList& w, const QString&) {
+             if (const auto at = Coordinates::read(w.mid(2).join(' ')); at && !at->orbit) return QStringList{"within "};
+             if (w.size() >= 5 && w[w.size()-2] == "within") return QStringList{"filter "};
+             return QStringList{};
+         }},
         {"go", "go BODY PLACE [fly]", "Move Ray to a place or coordinates. Try go p12 coast or go p12 31.5 N 14 W. Add orbit for a high view or fly for a flight on the current body. Press Esc in Ray to stop.",
          [this](const QStringList& w) {
              if (w.size() < 2) return Ask{"go to which body?", "body", reachable()}; // Tab offers the places here too
@@ -1005,6 +1010,7 @@ QJsonObject Line::json() const {
 }
 QJsonObject Line::everything(const QJsonObject& session) const {
     auto o = json();
+    if (sample && !qEnvironmentVariableIsEmpty("SPLATIVERSE_TERRAIN_PROBE")) o["canSampleShore"] = true;
     if (!systemParts.isEmpty()) o["systemParts"] = QJsonArray::fromStringList(systemParts);
     if (!session.isEmpty()) o["session"] = session;
     if (!graph.isEmpty()) o["graph"] = graph;

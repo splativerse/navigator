@@ -137,6 +137,17 @@ int main(int argc, char** argv) {
     // coordinates and the read-only action must preserve the selection.
     link.now.remove("asks");
     link.now["at"] = "p12";
+    // The fixture contains authored values only. Supply the resolved sea
+    // fraction as a real session would, with and without its terrain probe.
+    for (qsizetype i = 0; i < bodies.size(); ++i) {
+        auto row = bodies[i].toObject();
+        if (row["id"] != "p12") continue;
+        row["sea"] = QJsonObject{{"value",.11}};
+        bodies[i] = row;
+    }
+    link.now["bodies"] = bodies;
+    check(card::inspections(link,"p12","1 2").size() == 1, "no shoreline shortcut without probe");
+    link.now["canSampleShore"] = true;
     link.now["settings"] = QJsonObject{{"atlas", "open"}, {"atlas-with-others", "open"}};
     for (const auto& l : link.listeners) l({{"changed","at"},{"to","p12"}});
     check(until([&] { return shows == "p12"; }), "no p12 map");
@@ -152,11 +163,14 @@ int main(int argc, char** argv) {
     if (argc > 4) pane.grab().save(argv[4]);
     if (!picked.isEmpty()) {
         const auto spot = picked.mid(4);
-        const auto command = card::inspectSite("p12", spot).line;
+        const auto command = card::inspections(link,"p12",spot).front().line;
         check(command == "site " + picked, "menu keeps the selected position");
         heard.clear();
         click(way("Inspect site"));
         check(until([&] { return heard.contains("@system " + command); }), "inspect from the card");
+        check(names().contains("Sample 100 m radius"), "selected site offers a footprint");
+        click(way("Sample 100 m radius"));
+        check(until([&] { return heard.contains("@system " + command + " within 100"); }), "sample the selected footprint");
         check(names().contains("Inspect site") && !heard.join(' ').contains("go "), "inspect without moving");
     }
 

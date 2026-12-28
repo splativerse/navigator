@@ -1,8 +1,10 @@
 """A selected site belongs to the browsed host. Only a travel command moves Ray."""
+from hashlib import sha256
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test import BODIES, Visitor, Whole, all_of, changed, script, until
+from test import BODIES, KEPT, Visitor, Whole, all_of, changed, script, until
 
 
 def sites(events):
@@ -13,15 +15,25 @@ def point(report):
     return report["sample"]["targets"][0]
 
 
-commands = ("site p12 31.1234567 N 14 W\nstate p12.sea 0\nsite p12 0 0\n"
+os.environ.pop("SPLATIVERSE_TERRAIN_PROBE", None)
+commands = ("site p12 31.1234567 N 14 W\nsite p12 1 2 within 100\nstate p12.sea 0\nsite p12 0 0\n"
             "seed 10\nsite p13 -12.25 29.5\nseed 685713\nsite p2 1 2\n")
-coast, edited, ice, unknown = sites(script(commands))
+events = script(commands)
+coast, area, edited, ice, unknown = sites(events)
 assert coast["host"] == "home" and coast["body"] == "p12"
 assert coast["frame"]["latitude"] == 31.1234567 and coast["frame"]["longitude"] == -14
 assert coast["frame"]["height"] == coast["sample"]["radius"] == 0
 assert coast["sample"]["seconds"] == coast["clock"]["seconds"] == 0
 assert "shoreline" in point(coast)["bodies.sea-covered"]["none"]
 assert coast["properties"]["sea-phase"]["value"] == "liquid"
+home = sha256(b"system:" + KEPT.read_bytes()).hexdigest()
+assert all(s["sample"]["reality"] == home for s in (coast, area, edited))
+assert coast["sample"]["revision"] == area["sample"]["revision"] != edited["sample"]["revision"]
+assert coast["sample"]["resolutionM"] is None
+assert area["sample"]["radius"] == 100 and area["sample"]["resolutionM"] == 2
+assert point(area)["bodies.gravity"]["status"] == "unsupported"
+assert "ray.terrain.wet-share" not in point(area)
+assert any("No shoreline provider" in e.get("details", {}).get("text", "") for e in all_of(events, "entry"))
 assert point(edited)["bodies.sea-covered"]["value"] == 0
 assert point(ice)["bodies.sea-density"]["unit"] == "kg/m3"
 assert point(ice)["bodies.sea-phase"]["value"] == "solid"
@@ -35,6 +47,39 @@ for why, part in zip(all_of(bad, "refused"), ("ground", "LAT", "unavailable"), s
 
 with TemporaryDirectory() as directory:
     folder = Path(directory)
+    # Verify the request independently of a Ray installation. The sampler
+    # echoes the digest of its actual input excluding the temporary anchor.
+    provider = folder / "sample"
+    provider.write_text("""#!/usr/bin/env python3
+import hashlib, json, sys
+frame, x, y, z, seconds, radius, *options, body = sys.argv[1:]
+settings = dict(word[2:].split("=",1) for word in options)
+rows = sys.stdin.buffer.readlines()
+anchor = json.loads(rows.pop())
+revision = hashlib.sha256(b''.join(rows)).hexdigest()
+assert settings["revision"] == revision
+cell = float(settings["resolution"])
+points = [dict(name=name, seaCovered=i==0, cellM=cell)
+          for i,name in enumerate(("center","east","west","north","south"))]
+shore = dict(radiusM=float(radius), cellM=cell, points=points, seconds=float(seconds), body=body,
+             latitudeDeg=anchor["latitude"], longitudeDeg=anchor["longitude"])
+fact = dict(status="available", value=.2, resolutionM=cell)
+reply = dict(frame=frame, parent=body, metres=[0,0,0], seconds=float(seconds), radius=float(radius),
+             reality=settings["reality"], revision=revision, resolutionM=cell, shoreline=shore,
+             targets=[{"id":body,"ray.terrain.wet-share":fact}])
+if cell == 3: reply["revision"] = "stale"
+if cell == 4: reply["resolutionM"] = 2
+if cell == 5: reply["radius"] = 0
+if cell == 6: points.pop()
+print(json.dumps(reply))
+""")
+    provider.chmod(0o700)
+    cases = ("100 filter 16", "100 filter 3", "100 filter 4", "100 filter 5", "100 filter 6", "0", "1 filter nan")
+    events = script("".join("site p12 1 N 2 W within " + tail + "\n" for tail in cases), "--sampler", provider, code=1)
+    measured, = sites(events)
+    assert measured["sample"]["resolutionM"] == 16 and point(measured)["ray.terrain.wet-share"]["value"] == .2
+    assert len(all_of(events, "refused")) == len(cases) - 1
+
     with Whole(folder, "--neighborhood", BODIES / "build/bin/neighborhood") as host:
         client = Visitor(folder / "s", "one")
         client.send("go p12 orbit")
@@ -46,6 +91,7 @@ with TemporaryDirectory() as directory:
         client.send("@system site p4 31 S 32 E")
         there, = until(lambda: sites(client.heard()), "no site")
         assert there["host"] == "s16-1" and there["catalogue"] == "190"
+        assert there["sample"]["reality"] == home and there["sample"]["revision"] != coast["sample"]["revision"]
         assert there["frame"]["latitude"] == -31 and there["frame"]["longitude"] == 32
         assert there["sample"]["parent"] == there["body"] == point(there)["id"] == "p4"
         assert not any(e.get("changed") in {"at", "selection", "session", "shown", "loading"}

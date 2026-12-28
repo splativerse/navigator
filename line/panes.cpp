@@ -369,8 +369,8 @@ void FigurePane::ask(const QPoint& at, const QString& id, const QString& spot) {
     QMenu menu(this);
     if (!spot.isEmpty()) {
         menu.addSection(id + "   " + spot);
-        const auto site = card::inspectSite(id, spot);
-        menu.addAction(site.name, this, [this, command = site.line] { link.send(command, "system"); });
+        for (const auto& way : card::inspections(link, id, spot))
+            menu.addAction(way.name, this, [this, command = way.line] { link.send(command, "system"); });
         for (const auto& way : card::destinations(link, id, spot))
             if (way.line.startsWith("go " + id + " " + spot))
                 menu.addAction(way.name, this, [this, command = way.line] { link.send(command, "system"); });
