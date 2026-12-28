@@ -59,6 +59,18 @@ int main() {
     auto missing = view;
     missing.remove("distant");
     check(!initial.matches(missing,20), "unconfirmed sphere accepted");
+    // The transform at pause is an identity even for an oblique frame.
+    auto tilted = initial;
+    constexpr double a = .7071067811865476;
+    tilted.data["axes"] = QJsonArray{QJsonArray{a,0,-a},y,QJsonArray{a,0,a}};
+    tilted.data["turnDeg"] = 45;
+    auto held = view;
+    held["position"] = QJsonArray{42368941.23259127,47720858.65139586,72746815.06173788};
+    const auto eye = held["position"].toArray();
+    check(tilted.valid("focus",{0}) && tilted.transform(held,tilted)
+          && held["position"].toArray() == eye && held["forward"] == view["forward"]
+          && held["up"] == view["up"] && !held.contains("distant"),
+          "resolving the same frame changed the camera or kept stale focus data");
     check(initial.transform(view,next) && view["position"].toArray() == QJsonArray{-9,6,42} &&
           view["target"].toArray() == QJsonArray{-7,6,42} && view["forward"].toArray() == x && view["up"].toArray() == z &&
           view["focalLengthMm"] == 55 && view["cartesian"] == true && view["rolled"] == true,

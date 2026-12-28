@@ -106,13 +106,18 @@ bool FocusFrame::transform(QJsonObject& camera, const FocusFrame& next) const {
     if (!compatible(next) || !number(camera["distance"]) || camera["distance"].toDouble() <= 0) return false;
     for (const auto key : {"position","forward","up"}) if (!vector(camera[key])) return false;
     const auto from = data["axes"].toArray(), to = next.data["axes"].toArray();
+    // A preview can resolve to exactly its own basis. Projecting out
+    // and back changes low bits and invalidates an unchanged eye pose.
+    const bool sameBasis = from == to;
     const auto rotate = [&](Vec v) {
+        if (sameBasis) return v;
         Vec result{};
         for (int i=0; i<3; ++i) result = add(result,xyz(to[i]),dot(v,xyz(from[i])));
         return result;
     };
     const auto offset = add(xyz(camera["position"]),xyz(data["center"]),-1.);
-    const auto position = add(xyz(next.data["center"]),rotate(offset));
+    const auto position = sameBasis && data["center"] == next.data["center"]
+        ? xyz(camera["position"]) : add(xyz(next.data["center"]),rotate(offset));
     const auto forward = rotate(xyz(camera["forward"])), up = rotate(xyz(camera["up"]));
     const auto target = add(position,forward,camera["distance"].toDouble());
     if (std::abs(dot(forward,forward)-1) > 1e-6 || std::abs(dot(up,up)-1) > 1e-6 ||
