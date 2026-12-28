@@ -405,7 +405,7 @@ void Navigation::controls() {
                 auto* survey = menu->addAction("Survey ground below Ray · " + shown, menu, [this,shown] {
                     if (link.now.value("shown") == shown) link.send("survey");
                 });
-                survey->setEnabled(link.now.value("loading").toObject().isEmpty());
+                survey->setEnabled(!link.now.value("loading").toObject().contains("for"));
             }
             if (canSearchNearby) menu->addAction("Find nearby…", menu, [this] { v.findNearby(); });
             if (atlas) menu->addAction("Return to local system", menu, [this] { v.diagram->back(); });
