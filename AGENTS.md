@@ -19,6 +19,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   and the formatted table. Saved records must never supply commands or
   replace the live search cursor. Exercise saved_search and nearby_search
   in line/test.py with isolated settings.
+- Keep startup.json separate from observer and passage files. Test both
+  the pin command and Explore menu with a generated body. The launcher
+  owns fallback and restore precedence. Avoid deriving keys from labels.
 - Interactive clients can connect before any bodies arrive. Handle an
   empty snapshot and incremental updates. Keep provider work off the GUI
   thread and check `./splat journey startup --generation-delay 3` from

@@ -1,6 +1,6 @@
 #include "search_log.h"
 #include "entries.h"
-#include <QCryptographicHash>
+#include "session_storage.h"
 #include <QDir>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -9,20 +9,14 @@
 
 namespace {
 constexpr qint64 maxBytes = 4 * 1024 * 1024;
-QString revision(const QString& generator) {
-    QFile file(generator);
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) return {};
-    return QString::fromLatin1(hash.result().toHex());
-}
-
+using session_storage::revision;
 bool printable(const QJsonValue& value) {
     static const QRegularExpression control("[\\p{Cc}]");
     return value.isString() && !value.toString().contains(control);
 }
 }
 
-void SearchLog::capture(const QStringList& words, const QStringList& parts, Answer& answer) {
+void SearchLog::capture(const QString& generator, const QStringList& words, const QStringList& parts, Answer& answer) {
     auto search = answer.details["search"].toObject();
     search["command"] = QJsonArray::fromStringList(words);
     search["generatorSha256"] = revision(generator);
@@ -33,7 +27,7 @@ void SearchLog::capture(const QStringList& words, const QStringList& parts, Answ
               {"columns",answer.details.value("columns").toArray()}, {"rows",answer.details.value("rows").toArray()}};
 }
 
-QString SearchLog::fileCommand(const QStringList& args, QString& said, Answer& answer) {
+QString SearchLog::fileCommand(const QString& folder, const QString& generator, const QStringList& args, QString& said, Answer& answer) {
     static const QRegularExpression label("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\z");
     if (args.size() != 2 || !label.match(args[1]).hasMatch())
         return "Use find save NAME or find read NAME. Use letters, digits, hyphens and underscores.";

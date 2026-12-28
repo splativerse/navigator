@@ -120,6 +120,12 @@ Line::Line() {
              }
              return all;
          }},
+        {"pin", "pin [orbit BODY | clear]", "Show the startup orbit, pin a generated planet or moon, or clear the pin. Saved observers are separate.", none,
+         [](const QStringList&, QString&) -> QString { return "Startup pins require a ready session."; },
+         [this](const QStringList& w, const QString&) {
+             if (w.size() == 1) return QStringList{"orbit","clear"};
+             return w.size() == 2 && w[1] == "orbit" ? pinTargets() : QStringList{};
+         }},
         {"clock", "clock [set SECONDS | step DELTA | reset | speed RATE | play | pause | frame focus|world]", "Step from the paused time by +1h, -5m or signed seconds (authored lighting starts at zero). Play at up to ±1000000 simulated seconds per second. Negative rates rewind. With Ray, set an epoch to preview surface lighting or use clock frame focus on a supported distant body to follow its rotation. Pause to resolve the full scene before survey or travel.",
          [](const QStringList&) { return Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
@@ -1030,7 +1036,7 @@ QJsonObject Line::json() const {
             available.append(QJsonObject{{"label","Orbit " + b.id},{"command","go " + b.id + " orbit"}});
         actions[b.id] = available;
     }
-    return {{"guideActions",actions},{"debris",debris},{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", displayed}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"placeNotes", placeNotes}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
+    return {{"pinTargets",QJsonArray::fromStringList(pinTargets())},{"pinnedOrbit",pinnedOrbit},{"guideActions",actions},{"debris",debris},{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", displayed}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"placeNotes", placeNotes}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
 }
 QJsonObject Line::everything(const QJsonObject& session) const {
     auto o = json();

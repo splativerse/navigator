@@ -51,6 +51,8 @@ class Line {
     void adoptSample(Line& staged, const QJsonObject& frame = {});
     QStringList systemParts; // optional generator parts, fixed for the session
     SearchLog searchLog;
+    QString settingsFolder, generatorPath, pinnedOrbit;
+    void readPin();
     std::function<void(const QJsonObject&)> clockChanged;
     QJsonObject debris; // bounded member samples by belt, separate from catalogue rows
     QJsonObject positions; // epoch-specific orbital positions for published snapshots
@@ -286,6 +288,8 @@ class Line {
     QStringList listsHere() const;        // those first that have something here
     QString list(const QString& of, QString& said);
     std::vector<std::pair<QString, QString>> kinds() const; // find.cpp: names for conditions
+    QStringList pinTargets() const;
+    QString configurePin(const QStringList&, QString&, bool& published);
     QString findBodies(QStringList asked, QString& said);
     QString around(const QString& id, QString& said);
     QString allValues(const QString& id, QString& said);

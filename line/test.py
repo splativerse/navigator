@@ -266,6 +266,26 @@ def value(lines, body, name):
     return next(b for b in changed(lines, "bodies")[-1] if b["id"] == body)[name]
 
 
+def startup_pin():
+    path = Path(REMEMBERED.name, "startup.json")
+    assert not path.exists()
+    assert all_of(script("pin orbit p12\n", code=1), "refused")
+    events = script("seed 17305 p2\npin orbit p2\npin\n")
+    assert changed(events, "pinnedOrbit")[-1] == "17305 / p2"
+    assert changed(events, "at")[-1] == "p2"
+    raw = path.read_bytes()
+    saved = json.loads(raw)
+    assert saved["seed"] == "17305" and saved["parts"] == [] and saved["view"] == "orbit"
+    assert saved["body"] == "p2" and len(saved["generatorSha256"]) == 64
+    assert path.stat().st_mode & 0o077 == 0
+    rejected = script("seed 17305 p2\npin orbit p999\nnear s16-1\npin orbit p1\n", code=1)
+    assert len(all_of(rejected,"refused")) == 2 and path.read_bytes() == raw
+    assert "17305 / p2" in all_of(script("pin\npin clear\n"), "said")[0] and not path.exists()
+    path.write_text('{"version":99}')
+    assert all_of(script("pin clear\n", code=1), "refused") and path.read_text() == '{"version":99}'
+    path.unlink()
+
+
 def saved_search():
     def results(events):
         return [e["details"] for e in all_of(events, "entry") if "search" in e.get("details", {})]
@@ -2039,6 +2059,7 @@ def main():
     by_text()
     nearby_search()
     saved_search()
+    startup_pin()
     without_the_others()
     names_from_here()
     names_from_unix()

@@ -206,6 +206,8 @@ QString Survey::start() {
     file = line.world.file;
     QJsonObject properties;
     for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light",
+                     "biosphere","biosphere-revision","biosphere-reason","biosphere-eligible","biosphere-age",
+                     "biosphere-draw","biosphere-fraction","biosphere-min-age","climate-pressure","settled",
                      "gas-height","gas-column","gas-scatter","gas-absorb",
                      "surface-temperature","thermal-model","thermal-base","thermal-solar","thermal-peak","thermal-spectrum",
                      "sea","sea-of","sea-phase","sea-density","sea-solid-density","sea-index","sea-tension","sea-rms-slope"})

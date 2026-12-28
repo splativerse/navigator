@@ -250,11 +250,12 @@ int main(int argc, char** argv) {
     QStringList selected{"--with", "climate", "--with", "places"};
     for (const auto& part : line.systemParts) selected << "--with" << part;
     line.generate = [program=options.value("generator"),selected](const QStringList& arguments, const QByteArray& input) {
-        return ran(program, arguments.contains("--rules") ? arguments : arguments + selected, input);
+        return ran(program, arguments + selected, input);
     };
     const auto source = QStandardPaths::findExecutable(options.value("generator"));
-    line.searchLog.folder = settings.folder();
-    line.searchLog.generator = source;
+    line.settingsFolder = settings.folder();
+    line.generatorPath = source;
+    line.readPin();
     const auto sampler = options.isSet("sampler") ? options.value("sampler")
         : source.isEmpty() ? QString() : QFileInfo(source).absoluteDir().filePath("sample");
     // The map and a selected point can ask concurrently. Share one lazy

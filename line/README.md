@@ -74,6 +74,14 @@ Use `--fresh` to ignore a previous save and allow a replacement on exit,
 or `--no-session` to leave the file alone. Startup programs and headless
 queries skip this feature. Held crossings use their own `--resume` file.
 
+A startup pin selects an unedited generated home. After `seed 17305 p2`,
+use **Explore → Pin startup orbit around p2** or `pin orbit p2`. Use `pin`
+to inspect it. The application validates `startup.json` against the
+generator, profile, module set and planet or moon. An ordinary launch
+resumes a compatible observer at that home before trying the orbit.
+`pin clear` leaves saved observers intact. See the
+[recorded procedure](https://github.com/splativerse/splativerse/blob/main/programs/README.md#discover-and-pin-a-generated-coast).
+
 Each profile and home system has a private `sessions/<id>/session.json`
 under the settings directory. The session regenerates the original body
 view or resolves an installed scene, compares the scene revision and asks

@@ -26,7 +26,7 @@ std::vector<std::pair<QString, QString>> Line::kinds() const {
 }
 
 QString Line::findBodies(QStringList asked, QString& said) {
-    if (asked.value(0) == "save" || asked.value(0) == "read") return searchLog.fileCommand(asked, said, answer);
+    if (asked.value(0) == "save" || asked.value(0) == "read") return searchLog.fileCommand(settingsFolder, generatorPath, asked, said, answer);
     if (asked.value(0) == "near") return findNearby(asked.mid(1), said);
     int count = usual;
     bool number = false;

@@ -263,7 +263,7 @@ void Navigation::event(const QJsonObject& change) {
         }
         return enter(next);
     }
-    if (key == "shown" || key == "passage" || key == "canCross" || key == "loading" || key == "neighborhood")
+    if (key == "pinnedOrbit" || key == "pinTargets" || key == "shown" || key == "passage" || key == "canCross" || key == "loading" || key == "neighborhood")
         controls();
     if (!initial && key != "graph") return;
     const auto graph = link.now.value("graph").toObject();
@@ -404,6 +404,13 @@ void Navigation::controls() {
             else if (hasAtlas) menu->addAction("Example atlas", menu, [this] { link.send("graph near any 0 0 0", "system"); });
             if (canFind)
                 menu->addAction("Find worlds in 300 systems", menu, [this] { link.send("find 300 kinds"); });
+            const auto pinned = link.now["pinnedOrbit"].toString();
+            if (!wide && !atlas && link.now["pinTargets"].toArray().contains(current.local)
+                && pinned != link.now["seed"].toString() + " / " + current.local)
+                menu->addAction("Pin startup orbit around " + current.local, menu,
+                                [this,id=current.local] { link.send("pin orbit " + id, "system"); });
+            if (!pinned.isEmpty())
+                menu->addAction("Clear startup pin · " + pinned, menu, [this] { link.send("pin clear", "system"); });
             if (!systems.isEmpty()) menu->addSection("Load system");
             for (const auto& system : systems) {
                 const auto name = system.toString();

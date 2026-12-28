@@ -28,14 +28,23 @@ bool ProviderJob::needed(const Line& line, const QStringList& words) {
         ((words.value(1) == "resume" && words.size() == 2) || (words.value(1) == "start" && !line.state.nearby.isEmpty()));
     if (command == "undo") return !line.before.empty() && !line.before.back().mapping;
     if (command == "go") return line.ray && line.scene;
-    static const QStringList names{"at", "up", "near", "seed", "load", "sort", "state", "why", "find", "keep", "snapshot"};
+    static const QStringList names{"at", "up", "near", "seed", "load", "sort", "state", "why", "find", "pin", "keep", "snapshot"};
     return names.contains(command);
 }
 
 ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject& session) : words(std::move(input)) {
     staged.clock = line.clock;
     staged.systemParts = line.systemParts;
+    staged.settingsFolder = line.settingsFolder;
+    staged.generatorPath = line.generatorPath;
     if (words.first() == "find") staged.searchLog = line.searchLog;
+    if (words.first() == "pin") {
+        staged.graph = line.graph;
+        staged.state = line.state;
+        staged.bodies = line.bodies;
+        staged.worlds = line.worlds;
+        return;
+    }
     if (words.first() == "clock") {
         refusal = line.clockBlocked();
         if (words.size() == 2 && words[1] == "play") {
@@ -123,12 +132,13 @@ void ProviderJob::prepare() {
     if (words.first() == "clock") refusal = staged.prepareClock(words, result);
     else if (words.first() == "go") refusal = staged.prepareVisit(words, visit);
     else if (words.first() == "tool") refusal = staged.tools.run(words, sessionSnapshot, result, staged.answer);
+    else if (words.first() == "pin") refusal = staged.configurePin(words, result, output.published);
     else if (words.first() == "site") refusal = staged.inspectSite(words, sessionSnapshot["clock"].toObject(), result);
     else if (words.first() == "cross") refusal = staged.crossing(staged, words[1] == "resume", plan);
     else if (words.first() == "keep" || words.first() == "snapshot") refusal = staged.prepareExport(words, output);
     else refusal = staged.find(words.first())->run(words, result);
     if (words.first() == "find" && refusal.isEmpty() && words.value(1) != "save" && words.value(1) != "read")
-        staged.searchLog.capture(words, staged.systemParts, staged.answer);
+        staged.searchLog.capture(staged.generatorPath, words, staged.systemParts, staged.answer);
 }
 
 bool ProviderJob::finish(Line& line, const QString& from, const QString& pane, const QString& typed, bool cancelled, bool moreEdits) {
@@ -192,6 +202,11 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     if (verb == "cross") return line.openCrossing(words, said, plan, staged);
     if (verb == "keep" || verb == "snapshot") return line.exportResult(output, said);
     said = std::move(result);
+    if (verb == "pin") {
+        line.pinnedOrbit = staged.pinnedOrbit;
+        if (line.tell) line.tell({{"changed","pinnedOrbit"},{"to",line.pinnedOrbit}});
+        return {};
+    }
     if (verb == "site") line.lastSite = staged.answer.details.value("site").toObject();
     line.answer = std::move(staged.answer);
     line.news << staged.news;
