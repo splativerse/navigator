@@ -261,12 +261,13 @@ int main(int argc, char** argv) {
     // The map and a selected point can ask concurrently. Share one lazy
     // schema reply for this fixed provider without blocking the session.
     struct SampleSchema { std::mutex mutex; std::optional<Line::Ran> result; };
-    line.sample = [sampler,schema=std::make_shared<SampleSchema>()](const QStringList& arguments, const QByteArray& input) -> Line::Ran {
+    line.sample = [sampler,land=line.systemParts.contains("biosphere"),schema=std::make_shared<SampleSchema>()](const QStringList& arguments, const QByteArray& input) -> Line::Ran {
         if (!QFileInfo(sampler).isExecutable()) return {1, {}, "Point sampling is unavailable. Check the Bodies sample executable."};
-        if (arguments.first() != "--schema") return ran(sampler, arguments, input);
+        const auto request = land ? QStringList{"--with=biosphere"} + arguments : arguments;
+        if (arguments.first() != "--schema") return ran(sampler, request, input);
         const std::lock_guard lock(schema->mutex);
         if (schema->result) return *schema->result;
-        const auto result = ran(sampler, arguments, input, 2000);
+        const auto result = ran(sampler, request, input, 2000);
         if (!QThread::currentThread()->isInterruptionRequested()) schema->result = result;
         return result;
     };

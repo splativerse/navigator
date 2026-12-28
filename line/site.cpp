@@ -191,7 +191,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         return "The shoreline evidence belongs to another site, time or radius.";
 
     QJsonObject properties;
-    for (auto key : {"ground","air","pressure","water","sea","sea-of","sea-phase","sea-density","sea-solid-density","sea-index","sea-tension","sea-rms-slope"})
+    for (auto key : {"ground","air","pressure","water","biosphere","biosphere-reason","sea","sea-of","sea-phase","sea-density","sea-solid-density","sea-index","sea-tension","sea-rms-slope"})
         if (target->data.contains(key)) properties[key] = target->data[key];
     const auto host = state.nearby.isEmpty() ? QString("home") : state.nearby;
     const auto system = QFileInfo(state.seed).fileName();
@@ -233,6 +233,15 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const auto map = cell["status"] == "available"
         ? QString("Map at centre only · %1 · %2 %3").arg(cell["layer"].toString(), cell["letters"].toString(), cell["words"].toString())
         : "Map unavailable · " + cell["none"].toString();
+    if (radius && point.contains("life.cover")) {
+        const auto fact = point["life.cover"].toObject();
+        const auto cover = fact["value"].toArray();
+        if (cover.size() == 2 && cover[0].isDouble() && cover[1].isDouble()) {
+            whole += QString("\nSeasonal estimate · ground %1%   canopy %2%   %3 lineages")
+                .arg(100*cover[0].toDouble(),0,'f',1).arg(100*cover[1].toDouble(),0,'f',1)
+                .arg(fact["members"].toArray().size());
+        } else whole += "\nSeasonal cover · " + reading(fact);
+    }
     answer.details["site"] = site;
     answer.open = true;
     answer.details["text"] = local + "   " + map + '\n' + whole;
