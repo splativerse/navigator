@@ -3,6 +3,7 @@
 // that socket what changed, one JSON object on a line. Windows are programs of
 // their own: they can end, or be ended, without this one.
 #include "figure.h"
+#include "scene_files.h"
 #include "surface.h"
 #include "graph_query.h"
 #include "line.h"
@@ -421,9 +422,8 @@ int main(int argc, char** argv) {
         if (const auto map = chart(bodies, of, 2000)) return map->surface.mapCell({longitude, latitude});
         return QJsonObject{{"status","missing"}, {"none","The region provider did not return a map for this body."}};
     };
-    int made = 0;
-    QHash<QByteArray, QString> written; // the scene with this text and these files beside it
-    const auto prepareScene = [looks, chart, &written, &made, plate=options.value("plate"),
+    SceneFiles written;
+    const auto prepareScene = [looks, chart, &written, plate=options.value("plate"),
                                folder=own.path()](const QJsonArray& bodies, const QString& of, const QString& place, bool overlay, SessionClock clock) -> Line::Scene {
         const auto refuse = [](const QString& why) { return Line::Scene{{}, {}, {}, {}, why}; };
         QStringList asked{of};
@@ -466,18 +466,9 @@ int main(int argc, char** argv) {
         auto scene = o["scene"].toString();
         scene.replace(QDir(folder).filePath("maps/"), QStringLiteral("../maps/"));
         files[of + ".scene"] = scene;
-        auto& file = written[json(files)];
-        if (file.isEmpty()) {
-            const QDir to(QDir(folder).filePath(QString("scene-%1").arg(++made)));
-            if (!to.mkpath(".")) return refuse(to.path() + " cannot be made.");
-            for (auto it = files.begin(); it != files.end(); ++it) {
-                if (it.key().contains('/')) return refuse("looks names a file in another folder: " + it.key());
-                QFile next(to.filePath(it.key()));
-                const auto text = it.value().toString().toUtf8();
-                if (!next.open(QIODevice::WriteOnly) || next.write(text) != text.size() || !next.flush()) return refuse(next.fileName() + ": " + next.errorString());
-            }
-            file = to.filePath(of + ".scene");
-        }
+        QString error;
+        const auto file = written.write(folder, of + ".scene", files, error);
+        if (file.isEmpty()) return refuse(error);
         Line::Scene out{file, o["ground"].toString(), list("places"), list("said"), {},o["illumination"].toArray()};
         out.datum = *datum;
         if (ground) {

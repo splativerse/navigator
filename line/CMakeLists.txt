@@ -9,6 +9,10 @@ target_link_libraries(ray_navigator PRIVATE Qt6::Widgets Qt6::Network)
 target_sources(ray_navigator PRIVATE nearby_search.cpp)
 add_dependencies(ray_line ray_navigator)
 
+add_executable(scene_files_test scene_files_test.cpp)
+target_link_libraries(scene_files_test PRIVATE Qt6::Core)
+add_test(NAME scene-files COMMAND scene_files_test)
+
 add_executable(clock_playback_test clock_playback_test.cpp)
 target_link_libraries(clock_playback_test PRIVATE Qt6::Core)
 add_test(NAME clock-playback COMMAND clock_playback_test)

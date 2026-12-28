@@ -90,6 +90,7 @@ RegionalObservation observeRegion(const QJsonObject& stream) {
     if (home.size()==3) result.rows += tableRow({"Region (face, X, Z)",valueText(home)});
     field("Accepted in region",stream["accepted"]);
     field("Supplied in region",stream["supplied"]);
+    if (stream["omitted"].toDouble() > 0) field("Omitted at delivery limit",stream["omitted"]);
     field("Region digest",stream["digest"]);
     if (stream["failures"].toDouble()>0) field("Stream failures so far",stream["failures"]);
     return result;

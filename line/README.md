@@ -861,6 +861,11 @@ When preparing a scene from a saved catalogue, Navigator passes its
 saved climate inputs for local placement. Seed-generated catalogues
 continue to draw values from their seed.
 
+The session indexes the 64 most recently used scene recipes by digest
+and remembers 256 large assets for reuse across scene changes. Identical
+immutable files share disk blocks where hard links are available. Previous
+scene files remain readable until exit, including after an index eviction.
+
 When Ray has a regional surface stream, **Surface entities** identifies
 the nearest supported placement in the camera's current level-zero
 region. Ray ranks accepted placements by nominal X/Z separation from the
