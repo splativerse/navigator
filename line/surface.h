@@ -16,10 +16,12 @@ struct Surface {
     std::vector<Line> coasts, borders, snow;
     std::vector<Region> regions;
     QStringList says;
+    QString layer;
     bool known() const { return !regions.empty(); }
     static QJsonObject displayLayer(const QJsonObject& source);
     static Surface read(const QJsonObject& o, bool fine);
     QJsonObject raster(bool dark) const;
+    QJsonObject mapCell(QPointF place) const;
     const Region* at(QPointF place) const; // nullptr if nothing is known there
     static constexpr int wide = 720, high = 360;
     std::vector<short> cells; // which region, by half degrees from the south pole up and from -180 on

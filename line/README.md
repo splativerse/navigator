@@ -594,6 +594,26 @@ The sampler defaults to `sample`
 beside the configured generator. Use `--sampler FILE` for another
 installation. Use `survey` for the terrain under the live camera.
 
+### Compare a selected site with the displayed map
+
+`site.mapCell` describes the Standpoint category at the centre of the
+selection, even for a footprint. `status` is `available` or `missing` with
+a reason in `none`. A missing map leaves the physical sample intact.
+The map uses simplified region boundaries. A shoreline can cross a cell,
+so use the terrain observations for local wetness.
+
+For an available cell, `layer` identifies climate, relief or general
+regions. `letters` and `words` identify the legend entry. `color` gives
+its dark-theme hex color before night stripes or HUD blending. The
+720 × 360 grid starts in the southwest. Columns run east from 180° W,
+rows north from 90° S, both numbered from zero.
+
+Ray receives a `.scene.standpoint.json` sidecar with `body`, `layer` and
+the explicit scene `epochSeconds` when set. In `regions.indices`, decode
+the Base64 bytes and read `row * width + column`. This byte is the
+cell's `index` into both `regions.classes` and `regions.palette`.
+For a saved copy, run `tool site-report` after the inspection.
+
 ## Survey the terrain
 
 On a body visible in Ray, run `survey` from a session client or a

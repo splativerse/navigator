@@ -20,6 +20,7 @@ QJsonObject Surface::displayLayer(const QJsonObject& source) {
 
 Surface Surface::read(const QJsonObject& o, bool fine) {
     Surface out;
+    out.layer = o["layer"].toString(o["standpoint"].toObject()["layers"].toArray().contains("climate") ? "climate" : "regions");
     const char* set = fine ? "fine" : "coarse";
     for (const auto& [name, to] : {std::pair{"coasts", &out.coasts}, {"outlines", &out.borders}, {"snow", &out.snow}})
         for (const auto& v : o[name].toObject()[set].toArray()) {
@@ -74,10 +75,14 @@ Surface Surface::read(const QJsonObject& o, bool fine) {
     return out;
 }
 
+static int cellIndex(QPointF p) {
+    const int i = std::clamp(int((p.x() + 180) * Surface::wide / 360), 0, Surface::wide - 1);
+    const int j = std::clamp(int((p.y() + 90) * Surface::high / 180), 0, Surface::high - 1);
+    return j * Surface::wide + i;
+}
+
 const Region* Surface::at(QPointF p) const {
-    if (cells.empty()) return nullptr;
-    const int i = std::clamp(int((p.x() + 180) * wide / 360), 0, wide - 1), j = std::clamp(int((p.y() + 90) * high / 180), 0, high - 1);
-    return &regions[cells[size_t(j) * wide + i]];
+    return cells.empty() ? nullptr : &regions[cells[cellIndex(p)]];
 }
 
 namespace {
@@ -95,15 +100,39 @@ QColor regionColor(bool dark, const Region& region) {
     return mixed(dark ? "#3f4246" : "#cdccc8", *region.warmth < 0 ? (dark ? "#30639c" : "#82aee8") : (dark ? "#a05c37" : "#f0a67c"), std::abs(*region.warmth));
 }
 
+static QJsonObject category(const Region& r, bool dark) {
+    return {{"letters", r.letters}, {"words", r.words}, {"color", regionColor(dark, r).name()}};
+}
+
+QJsonObject Surface::mapCell(QPointF place) const {
+    const auto* r = at(place);
+    if (!r) return {{"status","missing"}, {"none",says.value(0, "No region map is available.")}};
+    const int k = cellIndex(place);
+    auto cell = category(*r, true);
+    cell["status"] = "available";
+    cell["layer"] = layer;
+    cell["index"] = cells[k];
+    cell["column"] = k % wide;
+    cell["row"] = k / wide;
+    cell["width"] = wide;
+    cell["height"] = high;
+    cell["provenance"] = "Standpoint · fine region boundaries, dark palette";
+    cell["validity"] = "Map category at the centre only. Local terrain and sea coverage can differ.";
+    return cell;
+}
+
 QJsonObject Surface::raster(bool dark) const {
     if (cells.empty() || regions.size() > 256) return {};
-    QJsonArray palette;
-    for (const auto& region : regions)
-        palette.append(regionColor(dark,region).name());
+    QJsonArray palette, classes;
+    for (const auto& region : regions) {
+        const auto item = category(region, dark);
+        palette.append(item["color"]);
+        classes.append(item);
+    }
     QByteArray indices;
     indices.reserve(qsizetype(cells.size()));
     for (auto cell : cells) indices.append(char(cell));
-    return {{"width",wide},{"height",high},{"palette",palette},
+    return {{"width",wide},{"height",high},{"palette",palette},{"classes",classes},
             {"indices",QString::fromLatin1(indices.toBase64())}};
 }
 } // namespace globe

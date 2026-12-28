@@ -70,7 +70,7 @@ void Ball::answer() {
         QJsonArray letters;
         for (const auto& r : globe.surface.regions) letters << r.letters;
         tell(QJsonDocument(QJsonObject{{"surface", o["body"]}, {"regions", letters}, {"says", layer["says"]},
-                                      {"terrain", o["terrain"]}, {"layer", layer["layer"]}}).toJson(QJsonDocument::Compact));
+                                      {"terrain", o["terrain"]}, {"layer", globe.surface.layer}}).toJson(QJsonDocument::Compact));
     }
     changed();
 }

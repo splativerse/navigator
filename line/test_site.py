@@ -1,5 +1,7 @@
 """A selected site belongs to the browsed host. Only a travel command moves Ray."""
 from hashlib import sha256
+import base64
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,6 +41,51 @@ assert point(ice)["bodies.sea-density"]["unit"] == "kg/m3"
 assert point(ice)["bodies.sea-phase"]["value"] == "solid"
 assert point(ice)["bodies.sea-tension"]["value"] is None
 assert "methane" in point(unknown)["bodies.sea-covered"]["none"]
+assert coast["mapCell"]["layer"] == "climate"
+assert (coast["mapCell"]["column"], coast["mapCell"]["row"]) == (332, 242)
+assert area["mapCell"]["status"] == "available" and "centre only" in area["mapCell"]["validity"]
+assert ice["mapCell"]["words"] == "frozen sea" and ice["mapCell"]["color"] == "#baddeb"
+assert unknown["mapCell"]["status"] == "missing" and unknown["mapCell"]["none"]
+relief, = sites(script("seed 406\nsite p1.m1 0 105\n"))
+assert relief["mapCell"]["layer"] == "relief" and relief["mapCell"]["words"].endswith(" m")
+missing, = sites(script("site p12 31.1234567 N 14 W\n", "--regions", "/nowhere/regions"))
+assert missing["mapCell"]["status"] == "missing" and missing["sample"] == coast["sample"]
+
+# Read the bytes supplied to Ray at the explicit zero epoch. A new location
+# or footprint in the same catalogue should reuse this chart.
+with TemporaryDirectory() as directory:
+    folder = Path(directory)
+    for name in ("sky", "epoch", "overlay"):
+        (folder / name).touch()
+    regions = folder / "regions"
+    regions.write_text(f"""#!/usr/bin/env python3
+import os, sys
+with open({str(folder / "calls")!r}, "a") as stream: print(sys.argv[1], file=stream)
+os.execv({str(BODIES / "build/bin/regions")!r}, sys.argv)
+""")
+    regions.chmod(0o700)
+    with Whole(folder, "--regions", regions) as host:
+        client = Visitor(folder / "s", "one")
+        client.send("clock set 0")
+        client.send("go p12 orbit")
+        until(lambda: '["viewpoint","orbit"]' in host.read("ray.in"), "no home orbit")
+        scene = host.read("ray.args").splitlines()[-1]
+        overlay = json.loads(Path(scene + ".standpoint.json").read_text())
+        raster = overlay["regions"]
+        indices = base64.b64decode(raster["indices"])
+        for command in ("site p12 31.1234567 N 14 W", "site p12 90 180 within 100"):
+            client.send(command)
+        until(lambda: len(sites(client.heard())) == 2, "no site pair")
+        assert host.read("calls").splitlines() == ["p12"]
+        for site in sites(client.heard()):
+            cell = site["mapCell"]
+            assert overlay["body"] == site["body"] and overlay["layer"] == cell["layer"]
+            assert overlay["epochSeconds"] == site["clock"]["seconds"] == 0
+            assert (cell["width"], cell["height"]) == (raster["width"], raster["height"]) == (720, 360)
+            index = indices[cell["column"] + cell["row"] * raster["width"]]
+            assert index == cell["index"] and raster["palette"][index] == cell["color"]
+            assert raster["classes"][index] == {key: cell[key] for key in ("letters", "words", "color")}
+        assert (cell["column"], cell["row"]) == (719, 359)
 
 bad = script("site p4 3 2\nsite p12 91 2\nsite p12 1 2\n", "--sampler", "/nowhere/sample", code=1)
 assert not sites(bad)

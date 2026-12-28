@@ -177,9 +177,15 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         const auto row = source.toObject();
         whole += "\nIrradiance from " + row["id"].toString() + " · " + reading(row["bodies.irradiance"].toObject());
     }
+    const auto cell = mapCell ? mapCell(data(), target->id, at->latitude, at->longitude)
+                              : QJsonObject{{"status","missing"}, {"none","No map provider is configured."}};
+    site["mapCell"] = cell;
+    const auto map = cell["status"] == "available"
+        ? QString("Map at centre only · %1 · %2 %3").arg(cell["layer"].toString(), cell["letters"].toString(), cell["words"].toString())
+        : "Map unavailable · " + cell["none"].toString();
     answer.details["site"] = site;
     answer.open = true;
-    answer.details["text"] = local + '\n' + whole;
+    answer.details["text"] = local + '\n' + whole + '\n' + map;
     said = answer.summary + '\n' + answer.details["text"].toString();
     return {};
 }

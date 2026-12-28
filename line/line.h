@@ -109,6 +109,7 @@ class Line {
     std::function<Snapshot()> snapshot;
     // What the map of a surface is based on, in sentences. A reason why there is none, or nothing.
     std::function<QString(const QJsonArray& bodies, const QString& of, QString& said, QJsonObject& details)> surface;
+    std::function<QJsonObject(const QJsonArray& bodies, const QString& of, double latitude, double longitude)> mapCell;
     // Draws a body large, and tells when it is there. A reason, or nothing.
     std::function<QString(const QJsonArray& bodies, const QString& of)> paint;
 

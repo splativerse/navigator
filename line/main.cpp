@@ -32,6 +32,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QThread>
+#include <atomic>
 #include <cmath>
 #include <csignal>
 #include <memory>
@@ -69,14 +70,14 @@ bool finished(QProcess& run, int timeout) {
 }
 
 // A program that gets some lines, answers, and ends.
-Line::Ran ran(const QString& program, const QStringList& arguments, const QByteArray& input = {}) {
+Line::Ran ran(const QString& program, const QStringList& arguments, const QByteArray& input = {}, int timeout = 20000) {
     if (QThread::currentThread()->isInterruptionRequested()) return {1, {}, "Cancelled."};
     QProcess run;
     run.start(program, arguments);
     if (!run.waitForStarted()) return {1, {}, (program + ": " + run.errorString()).toUtf8()};
     run.write(input);
     run.closeWriteChannel();
-    if (!finished(run, 20000)) return {1, {}, (program + " takes too long.").toUtf8()};
+    if (!finished(run, timeout)) return {1, {}, (program + " takes too long.").toUtf8()};
     const bool good = run.exitStatus() == QProcess::NormalExit && !run.exitCode();
     return {good ? 0 : 1, run.readAllStandardOutput(), run.readAllStandardError()};
 }
@@ -363,9 +364,34 @@ int main(int argc, char** argv) {
         return {};
     };
     line.places = places;
+    // The HUD and selected sites use one immutable region map. The provider
+    // gets no camera or sample coordinates, only the body and catalogue.
+    struct Chart {
+        QString body;
+        QByteArray rows;
+        globe::Surface surface;
+    };
+    const auto chart = [regions=options.value("regions"), last=std::make_shared<std::atomic<std::shared_ptr<const Chart>>>()]
+        (const QJsonArray& bodies, const QString& of, int timeout) -> std::shared_ptr<const Chart> {
+        QByteArray rows;
+        for (const auto& b : bodies) rows += json(b.toObject());
+        if (const auto saved = last->load(); saved && saved->body == of && saved->rows == rows) return saved;
+        const auto reply = ran(regions, {of}, rows, timeout);
+        const auto source = QJsonDocument::fromJson(reply.out).object();
+        if (reply.code || source["body"] != of) return {};
+        const auto layer = globe::Surface::displayLayer(source);
+        if (layer["body"] != of) return {};
+        auto next = std::make_shared<Chart>(Chart{of, std::move(rows), globe::Surface::read(layer,true)});
+        last->store(next);
+        return next;
+    };
+    line.mapCell = [chart](const QJsonArray& bodies, const QString& of, double latitude, double longitude) {
+        if (const auto map = chart(bodies, of, 2000)) return map->surface.mapCell({longitude, latitude});
+        return QJsonObject{{"status","missing"}, {"none","The region provider did not return a map for this body."}};
+    };
     int made = 0;
     QHash<QByteArray, QString> written; // the scene with this text and these files beside it
-    const auto prepareScene = [looks, &written, &made, plate=options.value("plate"), regions=options.value("regions"),
+    const auto prepareScene = [looks, chart, &written, &made, plate=options.value("plate"),
                                folder=own.path()](const QJsonArray& bodies, const QString& of, const QString& place, bool overlay, SessionClock clock) -> Line::Scene {
         const auto refuse = [](const QString& why) { return Line::Scene{{}, {}, {}, {}, why}; };
         QStringList asked{of};
@@ -384,18 +410,20 @@ int main(int argc, char** argv) {
         auto files = o["files"].toObject();
         // Surface guides share the same provider and spherical coordinates
         // as the map. A space portrait has a different coordinate frame.
-        if (o["scene"].toString().contains("(planet ") && !o["scene"].toString().contains("(ground off)") &&
-            overlay) {
-            QByteArray rows;
-            for (const auto& b : bodies) rows += json(b.toObject());
-            const auto surface = globe::Surface::displayLayer(QJsonDocument::fromJson(ran(regions,{of},rows).out).object());
+        const bool ground = o["scene"].toString().contains("(planet ") && !o["scene"].toString().contains("(ground off)");
+        if (const auto map = overlay && ground ? chart(bodies, of, 20000) : nullptr) {
+            const auto& surface = map->surface;
             QJsonArray paths;
-            for (const auto* kind : {"outlines","coasts"})
-                for (const auto& edge : surface[kind].toObject()["fine"].toArray())
-                    paths.append(edge.toObject()["points"]);
-            const auto raster = globe::Surface::read(surface,true).raster(true);
+            for (const auto* kind : {&surface.borders, &surface.coasts})
+                for (const auto& edge : *kind) {
+                    QJsonArray points;
+                    for (auto p : edge.points) points.append(QJsonArray{p.x(),p.y()});
+                    paths.append(points);
+                }
+            const auto raster = surface.raster(true);
             if (!paths.isEmpty() || !raster.isEmpty()) {
-                QJsonObject guide{{"paths",paths},{"lights",o["illumination"]}};
+                QJsonObject guide{{"body",of},{"layer",surface.layer},{"paths",paths},{"lights",o["illumination"]}};
+                if (clock.epoch) guide["epochSeconds"] = *clock.epoch;
                 if (!raster.isEmpty()) guide["regions"] = raster;
                 files[of + ".scene.standpoint.json"] = QString::fromUtf8(QJsonDocument(guide).toJson(QJsonDocument::Compact));
             }

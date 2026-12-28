@@ -32,6 +32,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
         commands = commands.replace("  goto ADDRESS", "  goto ADDRESS [LANDING]")
     print(commands, end="")
     if os.path.exists("{folder}/survey"): print("  site-sample")
+    if os.path.exists("{folder}/overlay"): print("  overlay LAYER on/off")
     if os.path.exists("{folder}/epoch"): print("  view-sample\\n  restore-view TOKEN")
     if os.path.exists("{folder}/preview"): print("  epoch-sun REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS")
     if os.path.exists("{folder}/tool-pose"): print("  barrier TOKEN")

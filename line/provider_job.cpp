@@ -47,6 +47,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     }
     if (words.first() == "site") {
         staged.sample = line.sample;
+        staged.mapCell = line.mapCell;
         staged.illumination = line.illumination;
         staged.state = line.state;
         staged.bodies = line.bodies;
