@@ -113,6 +113,41 @@ int main(int argc, char** argv) {
     check(ice.known() && regionColor(true, ice.regions.front()).name() == "#baddeb" &&
           ice.raster(false)["palette"].toArray().contains("#baddeb"), "frozen sea tint reaches the globe and HUD");
 
+    // Compare actual pixels on a rolled globe and its map. A star in the
+    // east leaves west dark, and one over the north pole leaves south dark.
+    const Colors colors{"#07090d", "#d6d6cc", "#8b939e", "#3d4653", "#ff6b4a", "#ff8800"};
+    for (bool flatMap : {false, true}) {
+        Globe world;
+        world.view = {{25, 12}, 35};
+        world.surface = ice;
+        const int side = 384, rows = flatMap ? int(std::ceil(side * height)) : side;
+        const auto draw = [&] {
+            QImage image(side, rows, QImage::Format_RGB32);
+            image.fill(colors.page);
+            QPainter painter(&image);
+            if (flatMap) world.map(painter, colors, {0, 0, side, side * height}, 1, false);
+            else world.draw(painter, colors, {side / 2, side / 2}, side / 2, 1, false);
+            painter.end();
+            return image;
+        };
+        const auto unlit = draw();
+        world.illumination({QJsonObject{{"toward", QJsonArray{1,0,0}}}, QJsonObject{{"toward", QJsonArray{0,1,0}}}});
+        const auto lit = draw();
+        int west = 0, south = 0, unexpected = 0;
+        for (int y = 0; y < rows; ++y) for (int x = 0; x < side; ++x) {
+            if (unlit.pixel(x,y) == lit.pixel(x,y)) continue;
+            const QPointF p{(x + .5) * 2 / side - 1, 1 - (y + .5) * 2 / rows};
+            const auto q = flatMap ? unflat({p.x(), p.y() * height}) : world.view.place(p);
+            if (q && q->x() < 0 && (x + y) % 7 == 0) ++west;
+            else if (q && q->y() < 0 && (x - y + 1) % 7 == 0) ++south;
+            else ++unexpected;
+        }
+        check(west > 100 && south > 100 && !unexpected,
+              flatMap ? "map hatches both stars' nights" : "globe hatches both stars' nights after rotation");
+        world.illumination({});
+        check(draw() == unlit, "clearing sources restores the original region colors");
+    }
+
     // The hand: a pull turns the ball, a click on the map turns it there, and the handle sends a word.
     const Look look{"dark", "#07090d", "#d6d6cc", "#8b939e", "#3d4653", "#ff6b4a"};
     QWidget on;

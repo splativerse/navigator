@@ -104,6 +104,39 @@ QColor mixed(const QColor& a, const QColor& b, double part) {
     const auto one = [part](int x, int y) { return int(std::lround(x + part * (y - x))); };
     return QColor(one(a.red(), b.red()), one(a.green(), b.green()), one(a.blue(), b.blue()));
 }
+
+// Both projections look up the same geographic sample. Stripes are one
+// physical pixel wide in each image, regardless of the tilt of the globe.
+struct SurfacePaint {
+    const Globe& globe;
+    const Colors& colors;
+    QRgb plain;
+    int gap;
+    std::vector<QRgb> palette;
+
+    SurfacePaint(const Globe& globe, const Colors& c, QRgb plain, double fine)
+        : globe(globe), colors(c), plain(plain), gap(std::max(4,int(std::round(7*fine)))) {
+        for (const auto& r : globe.surface.regions) palette.push_back(globe.paint(c, r).rgb());
+    }
+
+    QRgb pixel(QPointF place, int x, int y) const {
+        const auto& surface = globe.surface;
+        const auto* region = surface.at(place);
+        auto color = region ? palette[size_t(region - surface.regions.data())] : plain;
+        for (size_t i = 0; i < globe.stars.size(); ++i) {
+            // Opposite slopes distinguish a pair of stars.
+            const int rise = (i%2 ? -1 : 1)*(1+int(i/2));
+            if ((x + rise*y + int(i)) % gap == 0 && globe.stars[i].below(place)) {
+                // The dark theme's text is nearly invisible on bright ice.
+                const auto base = QColor::fromRgb(color);
+                const auto contrast = [&](const QColor& a) { return std::abs(a.lightness() - base.lightness()); };
+                color = mixed(base, contrast(colors.ink) >= contrast(colors.page) ? colors.ink : colors.page, .42).rgb();
+            }
+        }
+        return color;
+    }
+};
+
 // The lines of latitude and longitude, at steps that leave room between them.
 int stepFor(double radius) {
     for (const int s : {1, 2, 5, 10, 15})
@@ -190,16 +223,14 @@ void Globe::draw(QPainter& g, const Colors& c, QPointF middle, double radius, do
     const double fine = g.device()->devicePixelRatioF();
     const int side = int(std::ceil(2 * radius * fine));
     QImage ball(side, side, QImage::Format_ARGB32_Premultiplied);
-    std::vector<QRgb> paints;
-    for (const auto& r : surface.regions) paints.push_back(tint(c, &r).rgb());
-    const QRgb plain = tint(c, nullptr).rgb();
+    const SurfacePaint paint(*this, c, tint(c, nullptr).rgb(), fine);
+    const bool uniform = surface.cells.empty() && stars.empty();
     for (int y = 0; y < side; ++y) {
         auto* row = reinterpret_cast<QRgb*>(ball.scanLine(y));
         for (int x = 0; x < side; ++x) {
             const QPointF p((x + .5) * 2 / side - 1, 1 - (y + .5) * 2 / side);
             if (p.x() * p.x() + p.y() * p.y() > 1) { row[x] = 0; continue; }
-            if (surface.cells.empty()) { row[x] = plain; continue; }
-            row[x] = paints[size_t(surface.at(*view.place(p)) - surface.regions.data())];
+            row[x] = uniform ? paint.plain : paint.pixel(*view.place(p), x, y);
         }
     }
     ball.setDevicePixelRatio(fine);
@@ -282,27 +313,12 @@ void Globe::map(QPainter& g, const Colors& c, const QRectF& in, double line, boo
     const auto key = QString("%1 %2 %3 %4 %5 %6").arg(in.width()).arg(fine).arg(c.page.name(), c.body.name()).arg(quintptr(surface.cells.data())).arg(line);
     if (std::exchange(made, key) != key) { // the colors below the lines
     QImage all(int(std::ceil(in.width() * fine)), int(std::ceil(in.width() * height * fine)), QImage::Format_ARGB32_Premultiplied);
-    std::vector<QRgb> paints;
-    for (const auto& r : surface.regions) paints.push_back(tint(c, &r).rgb());
-    const QRgb plain = tint(c, nullptr).rgb();
-    const int gap = std::max(4,int(std::round(7*fine)));
+    const SurfacePaint paint(*this, c, tint(c, nullptr).rgb(), fine);
     for (int y = 0; y < all.height(); ++y) {
         auto* row = reinterpret_cast<QRgb*>(all.scanLine(y));
         for (int x = 0; x < all.width(); ++x) {
             const auto p = unflat({(x + .5) * 2 / all.width() - 1, height * (1 - (y + .5) * 2 / all.height())});
-            row[x] = !p ? 0 : surface.cells.empty() ? plain : paints[size_t(surface.at(*p) - surface.regions.data())];
-            if (!p) continue;
-            for (size_t i = 0; i < stars.size(); ++i) {
-                // One physical pixel, opposite slopes for a pair of stars.
-                const int rise = (i%2 ? -1 : 1)*(1+int(i/2));
-                if ((x + rise*y + int(i)) % gap == 0 && stars[i].below(*p)) {
-                    // On bright ice the dark theme's text is nearly invisible.
-                    // Choose between the two theme colors for each underlying region.
-                    const auto base = QColor::fromRgb(row[x]);
-                    const auto contrast = [&](const QColor& a) { return std::abs(a.lightness() - base.lightness()); };
-                    row[x] = mixed(base, contrast(c.ink) >= contrast(c.page) ? c.ink : c.page, .42).rgb();
-                }
-            }
+            row[x] = p ? paint.pixel(*p, x, y) : 0;
         }
     }
     all.setDevicePixelRatio(fine), atlas = all;

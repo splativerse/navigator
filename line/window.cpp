@@ -354,7 +354,7 @@ int main(int argc, char** argv) {
         toggle("follow","Follow Ray");
         toggle("sync","Sync selection both ways");
         if (!link.now["illumination"].toObject()[link.now["at"].toString()].toArray().isEmpty())
-            toggle("night","Hatch night on map");
+            toggle("night","Hatch night on globe and map");
         if (link.now["running"].toBool() && link.now["canHud"].toBool()) {
             auto* hud = menu.addMenu("Ray HUD");
             if (link.now["canStandpoint"].toBool()) {

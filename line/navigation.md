@@ -160,13 +160,14 @@ Older providers can return only the map explanation.
 ![The unrolled p12 surface and the star's night side](../media/standpoint-night.png)
 
 In system 190 open p12 in System. Open the strip beside the globe if
-the map is folded. In the context menu choose **Hatch night on map**.
+the map is folded. In the context menu choose **Hatch night on globe and map**.
 The default is off. The equivalent commands are `set night on` and
 `set night off`. This option appears when the provider supplies lighting.
-Each star adds its own one-pixel stripes wherever it lies below the
-horizon. Hover over a place to learn which stars are above it. The hour
-comes from the displayed scene when available. Otherwise it comes from
-the provider's preview. This is a snapshot with no advancing clock.
+On both views, each star adds one-pixel stripes wherever it lies below
+the horizon. A pair of stars uses opposite slopes. Hover over a place to
+see which stars are above it. At an explicit clock time, the stripes
+follow each confirmed update. Otherwise the lighting comes from the
+displayed scene when available, or from the provider's preview.
 
 When a dry world's climate is unknown or uniform, the provider can
 supply elevation bands instead. The legend gives metre ranges relative
