@@ -648,7 +648,17 @@ catalogue or seed and its selected generator parts. `sample.revision`
 identifies the resolved rows of the browsed system before the temporary
 site anchor is added. Moving a selection keeps that revision. Editing
 the catalogue can change it. The session checks both identities,
-`radius` and `resolutionM` on return. Use a Bodies build whose sampler
+`radius` and `resolutionM` on return.
+
+The sampler confirms the inspected site separately in `sample.anchor`.
+Navigator checks latitude, longitude and height against the requested
+frame, including the signed meridian at 180°. A mismatch or missing
+advertised anchor rejects the observation and preserves the previous
+report. `site.anchorStatus` is `confirmed` on a match. A legacy provider
+without the extension or an echoed anchor can still supply readings,
+marked `unconfirmed` in the result and flagged in the command reply.
+
+Use a Bodies build whose sampler
 accepts `--reality`, `--revision` and `--resolution`.
 The sampler defaults to `sample`
 beside the configured generator. Use `--sampler FILE` for another

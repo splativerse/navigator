@@ -32,6 +32,13 @@ home = sha256(b"system:" + KEPT.read_bytes()).hexdigest()
 assert all(s["sample"]["reality"] == home for s in (coast, area, edited))
 assert coast["sample"]["revision"] == area["sample"]["revision"] != edited["sample"]["revision"]
 assert coast["sample"]["resolutionM"] is None
+for selected in (coast, area):
+    assert selected["anchorStatus"] == "confirmed"
+    assert selected["sample"]["anchor"] == dict(latitudeDeg=selected["frame"]["latitude"],
+                                               longitudeDeg=selected["frame"]["longitude"], heightM=0)
+east, west = sites(script("site p12 27.697865396337683 +180\nsite p12 -66.25 -180 within 100\n"))
+assert east["sample"]["anchor"] == dict(latitudeDeg=27.697865396337683, longitudeDeg=180, heightM=0)
+assert west["sample"]["anchor"] == dict(latitudeDeg=-66.25, longitudeDeg=-180, heightM=0)
 assert area["sample"]["radius"] == 100 and area["sample"]["resolutionM"] == 2
 assert point(area)["bodies.gravity"]["status"] == "unsupported"
 assert "ray.terrain.wet-share" not in point(area)
@@ -222,6 +229,10 @@ if sys.argv[0].endswith("legacy"):
         result["extensions"] = []
     elif "--sources=irradiance" in args:
         sys.exit(1)
+    else:
+        result.pop("anchor")
+elif sys.argv[0].endswith("missing-anchor"):
+    if args != ["--schema"]: result.pop("anchor")
 elif "--sources=irradiance" in args:
     result["sources"][0]["bodies.irradiance"]["unit"] = "W"
 print(json.dumps(result))
@@ -229,6 +240,10 @@ print(json.dumps(result))
     provider.chmod(0o700)
     old, = sites(script("site p12 0 0\n", "--sampler", provider))
     assert "sources" not in old and point(old)["bodies.gravity"]["status"] == "available"
-    wrong = provider.rename(Path(directory) / "wrong-unit")
+    assert old["anchorStatus"] == "unconfirmed"
+    missing = provider.rename(Path(directory) / "missing-anchor")
+    refused = script("site p12 0 0 within 100\n", "--sampler", missing, code=1)
+    assert not sites(refused) and any("geographic anchor" in e for e in all_of(refused, "refused"))
+    wrong = missing.rename(Path(directory) / "wrong-unit")
     refused = script("site p12 0 0\n", "--sampler", wrong, code=1)
     assert not sites(refused) and any("invalid irradiance" in e for e in all_of(refused, "refused"))

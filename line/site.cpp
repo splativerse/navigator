@@ -14,12 +14,13 @@ QString reading(const QJsonObject& fact) {
     return (QString::number(v.toDouble(), 'g', 6) + " " + fact["unit"].toString()).trimmed();
 }
 
-bool sourceQuery(const decltype(Line::sample)& sample) {
+QSet<QString> sampleExtensions(const decltype(Line::sample)& sample) {
     const auto schema = sample({"--schema"},{});
+    QSet<QString> found;
     if (!schema.code)
         for (const auto item : QJsonDocument::fromJson(schema.out).object()["extensions"].toArray())
-            if (item.toObject()["name"] == "bodies.sample.irradiance") return true;
-    return false;
+            found.insert(item.toObject()["name"].toString());
+    return found;
 }
 
 bool validFlux(const QJsonObject& fact) {
@@ -120,7 +121,8 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const double seconds = clock["seconds"].toDouble();
     // Discover sources in the physical sample. An older sampler can still
     // resolve the explicit targets named in a multi-light preview.
-    const bool discover = !radius && sourceQuery(sample);
+    const auto extensions = sampleExtensions(sample);
+    const bool discover = !radius && extensions.contains("bodies.sample.irradiance");
     QStringList requested{target->id};
     const auto lights = illumination[target->id].toArray();
     if (!radius && !discover && lights.size() > 1) {
@@ -150,6 +152,14 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         (radius ? result["resolutionM"] != filter : !result["resolutionM"].isNull()) ||
         targets.size() != requested.size())
         return "The provider did not confirm the requested site, time, radius and filter.";
+    // The same scene ID and catalogue revision can describe another selection.
+    // Validate the origin before attaching this sample to a map or tool snapshot.
+    const auto origin = result.value("anchor").toObject();
+    const bool confirmed = result.contains("anchor");
+    if ((confirmed || extensions.contains("bodies.sample.geographic-anchor")) &&
+        (origin["latitudeDeg"] != anchor["latitude"] || origin["longitudeDeg"] != anchor["longitude"] ||
+         origin["heightM"] != anchor["height"]))
+        return "The sample provider did not confirm the selected geographic anchor.";
     for (qsizetype i = 0; i < targets.size(); ++i)
         if (targets[i].toObject()["id"] != requested[i]) return "The point provider returned a different target.";
     const auto point = targets.takeAt(0).toObject();
@@ -183,12 +193,14 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const auto system = QFileInfo(state.seed).fileName();
     QJsonObject site{{"system",system}, {"host",host}, {"body",target->id}, {"clock",clock},
                      {"frame",anchor}, {"sample",result}, {"properties",properties}};
+    site["anchorStatus"] = confirmed ? "confirmed" : "unconfirmed";
     if (state.catalogue) site["catalogue"] = QString::number(*state.catalogue);
     if (!systemParts.isEmpty()) site["systemParts"] = QJsonArray::fromStringList(systemParts);
     if (discover || !targets.isEmpty()) site["sources"] = targets;
     // Fit the default three-line session pane. Keep site and body distinct.
     answer.summary = host + " / " + system + " / " + target->id + "   " + at->text() + "   "
                    + QString::number(seconds) + " s";
+    if (!confirmed) answer.summary += "   Provider did not confirm the geographic anchor.";
     QString local;
     if (radius) {
         if (const auto why = footprint(share, evidence, radius, filter, local);
