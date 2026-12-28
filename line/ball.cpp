@@ -9,8 +9,11 @@
 
 QString Ball::program;
 
-// Sea, or land without a known climate, needs one word only.
-static QString named(const globe::Region& r) { return r.letters == "sea" || r.letters == r.words ? r.letters : r.letters + " " + r.words; }
+// Preserve material qualifiers supplied by the provider in the legend and picks.
+static QString named(const globe::Region& r) {
+    if (r.letters == "sea" && r.words != "under the sea" && !r.words.isEmpty()) return r.words;
+    return r.letters == "sea" || r.letters == r.words ? r.letters : r.letters + " " + r.words;
+}
 
 Ball::Ball(QWidget* on, const Look& look) : on(on), look(look) {
     QObject::connect(&regions, &QProcess::finished, on, [this] { answer(); });

@@ -33,7 +33,7 @@ Surface Surface::read(const QJsonObject& o, bool fine) {
         const auto c = v.toObject();
         number[c["letters"].toString()] = short(out.regions.size());
         out.regions.push_back({c["letters"].toString(), c["words"].toString(), c["share"].toDouble(), c.contains("warmth") ? std::optional(c["warmth"].toDouble()) : std::nullopt,
-                               o["layer"] == "relief" ? QColor(c["color"].toString()) : QColor{}});
+                               (o["layer"] == "relief" || c.contains("phase")) ? QColor(c["color"].toString()) : QColor{}});
     }
     for (const auto& s : o["says"].toArray()) out.says << s.toString();
     if (!out.known()) return out;
@@ -88,8 +88,8 @@ QColor mixed(const QColor& a, const QColor& b, double part) {
 } // namespace
 
 QColor regionColor(bool dark, const Region& region) {
-    // From cold to warm there are two hues with gray between them, on both pages. So the sea cannot be blue: it
-    // steps back toward the page, and only land has a color.
+    // Physical layers can supply a color directly. Ordinary seas recede
+    // against the page so climate bands remain legible on land.
     if (region.color.isValid()) return region.color;
     if (!region.warmth) return dark ? "#131c28" : "#eaf0f6";
     return mixed(dark ? "#3f4246" : "#cdccc8", *region.warmth < 0 ? (dark ? "#30639c" : "#82aee8") : (dark ? "#a05c37" : "#f0a67c"), std::abs(*region.warmth));

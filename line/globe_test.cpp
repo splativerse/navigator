@@ -107,6 +107,12 @@ int main(int argc, char** argv) {
         }
     }
 
+    const QJsonObject frozen{{"letters", "sea"}, {"words", "frozen sea"}, {"phase", "solid"},
+                             {"share", 1}, {"color", "#baddeb"}};
+    const auto ice = Surface::read({{"classes", QJsonArray{frozen}}}, true);
+    check(ice.known() && regionColor(true, ice.regions.front()).name() == "#baddeb" &&
+          ice.raster(false)["palette"].toArray().contains("#baddeb"), "frozen sea tint reaches the globe and HUD");
+
     // The hand: a pull turns the ball, a click on the map turns it there, and the handle sends a word.
     const Look look{"dark", "#07090d", "#d6d6cc", "#8b939e", "#3d4653", "#ff6b4a"};
     QWidget on;
@@ -119,15 +125,17 @@ int main(int argc, char** argv) {
     const auto place = [](const char* what, int x, int y, int w, int h) { return QJsonObject{{"what", what}, {"of", "p"}, {"x", x}, {"y", y}, {"width", w}, {"height", h}, {"color", QJsonObject{{"dark", "#00ff00"}}}, {"tilt", 0}, {"open", true}, {"others", true}}; };
     ball.put({place("globe", 0, 100, 300, 300), place("atlas", 400, 100, 400, 195), place("drawer", 820, 100, 20, 200)}, 1);
     check(ball.press({150, 250}) && ball.move({180, 250}) && ball.release({180, 250}) && told.contains("turned"), "a pull turns the ball");
-    check(ball.press({150, 250}) && !ball.release({150, 250}), "a click without a pull is a click on the body");
+    check(ball.press({150, 250}) && ball.release({150, 250}) && chosen == "p", "a stationary globe click selects a point");
     const auto rows = ball.rows("p");
     check(rows.size() == 1 && rows[0].first == "here" && ball.rows("q").empty(), "the card says where one clicked");
     check(QRegularExpression("^[\\d.]+ [NS] [\\d.]+ [EW]$").match(ball.spot("p")).hasMatch() && ball.spot("q").isEmpty(), "and go takes that place: " + ball.spot("p"));
     const auto point = ball.destination({600, 197});
     check(point.first == "p" && point.second.contains('.') && ball.destination({405, 105}).first.isEmpty(), "map hit requires a valid surface point");
+    chosen.clear();
     check(ball.press({600, 197}) && ball.release({600, 197}) && chosen == "p", "a click on the map asks for the card");
     check(point.second == ball.spot("p"), "card and context menu agree");
-    check(ball.press({150, 250}) && !ball.release({150, 250}) && ball.rows("p")[0].second.startsWith("0."), "turns the ball there: " + ball.rows("p")[0].second);
+    chosen.clear();
+    check(ball.press({150, 250}) && ball.release({150, 250}) && chosen == "p" && ball.spot("p").startsWith("0."), "turns the ball there: " + ball.rows("p")[0].second);
     check(ball.rows("p")[0].second == ball.spot("p"), "the displayed location is the travel target");
     ball.clearSelection();
     check(ball.spot("p").isEmpty(), "a reused id must not retain its old destination");

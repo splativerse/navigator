@@ -174,6 +174,11 @@ to the reference sphere. Colors indicate higher and lower ground within
 this world. Compare the numbers when looking across worlds. The globe,
 flat map and Ray overlay use the same layer. Night stripes stay independent.
 
+A frozen sea uses the provider’s ice color. A complete sea has no
+coastlines on the map, even when Ray can only draw a partial sea.
+Unknown coverage leaves the distribution blank. Inspect Standpoint for
+the available facts and limitations.
+
 Click the flat map to turn the globe toward a point. A crosshair marks
 the selected coordinates even after the pointer moves away. Click a
 different point to move it, or click blank space to clear it. The hand

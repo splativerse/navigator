@@ -295,8 +295,13 @@ void Globe::map(QPainter& g, const Colors& c, const QRectF& in, double line, boo
             for (size_t i = 0; i < stars.size(); ++i) {
                 // One physical pixel, opposite slopes for a pair of stars.
                 const int rise = (i%2 ? -1 : 1)*(1+int(i/2));
-                if ((x + rise*y + int(i)) % gap == 0 && stars[i].below(*p))
-                    row[x] = mixed(QColor::fromRgb(row[x]),c.ink,.42).rgb();
+                if ((x + rise*y + int(i)) % gap == 0 && stars[i].below(*p)) {
+                    // On bright ice the dark theme's text is nearly invisible.
+                    // Choose between the two theme colors for each underlying region.
+                    const auto base = QColor::fromRgb(row[x]);
+                    const auto contrast = [&](const QColor& a) { return std::abs(a.lightness() - base.lightness()); };
+                    row[x] = mixed(base, contrast(c.ink) >= contrast(c.page) ? c.ink : c.page, .42).rgb();
+                }
             }
         }
     }
