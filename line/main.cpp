@@ -340,7 +340,12 @@ int main(int argc, char** argv) {
                 files[of + ".scene.standpoint.json"] = QString::fromUtf8(QJsonDocument(guide).toJson(QJsonDocument::Compact));
             }
         }
-        files[of + ".scene"] = o["scene"];
+        // Each scene-N directory sits beside maps. Keep the content-derived
+        // map name in the recipe, without this process's temporary root.
+        // Ray resolves picture files relative to the containing scene.
+        auto scene = o["scene"].toString();
+        scene.replace(QDir(folder).filePath("maps/"), QStringLiteral("../maps/"));
+        files[of + ".scene"] = scene;
         auto& file = written[json(files)];
         if (file.isEmpty()) {
             const QDir to(QDir(folder).filePath(QString("scene-%1").arg(++made)));
