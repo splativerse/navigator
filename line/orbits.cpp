@@ -214,7 +214,7 @@ void OrbitsPane::read() {
     if (field["unit"] == "pc") {
         const double unit = scope::parsec / (most * card::kilometers * 1000);
         for (const auto& item : field["points"].toArray()) {
-            if (stars.size() >= 2048) break;
+            if (stars.size() >= 4096) break;
             const auto v = item.toArray();
             if (v.size() == 4) stars.push_back({v[0].toString(), Vec{v[1].toDouble(), v[2].toDouble(), v[3].toDouble()} * unit});
         }
@@ -376,7 +376,7 @@ void OrbitsPane::follow() {
     if (std::exchange(fresh, false)) {
         moving.stop();
         plane = {};
-        at = stand = next, now.away = {}, shows = Main;
+        at = stand = next, now.away = {}, now.centred = true, shows = Main;
         if (const auto* belt = beltAt(next)) stand = belt->parent, cloud = next, shows = Cloud;
         now.view.scale = fit(now, stand, shows), fitted = true;
         if (requestedLevel) return focusScope(*requestedLevel);
@@ -404,7 +404,7 @@ void OrbitsPane::visit(const QString& to_, Step step) {
     auto there = moving.isActive() ? to : now;
     if (stand != id) plane = {};
     stand = id, now.away = was - placeOf(stand, now.mix);
-    there.away = {}, there.view.scale = fit(there, stand, shows = step), fitted = true;
+    there.away = {}, there.centred = true, there.view.scale = fit(there, stand, shows = step), fitted = true;
     // Short, and a little longer for a long way.
     glide(there, int(std::clamp(450 + 60 * std::abs(std::log(there.view.scale / now.view.scale)), 500., 1100.)));
 }
@@ -457,10 +457,19 @@ void OrbitsPane::step() {
 
 void OrbitsPane::act(const QString& word) {
     auto there = moving.isActive() ? to : now;
+    if (word == "focus") {
+        there.centred = !there.centred;
+        if (there.centred) there.away = {};
+        if (!moving.isActive() && now.away == there.away) {
+            now = there;
+            return update();
+        }
+        return glide(there, 280);
+    }
     if (word == "reset Y") return plane.reset(), update();
     if (word == "true scale" && there.mix == 1 && now.view.scale < 8) return;
     if (word == "ortho" || word == "perspective") there.view.depth = word == "perspective";
-    else if (word == "even scale" || word == "true scale") there.mix = word == "true scale", there.away = {}, fitted = true;
+    else if (word == "even scale" || word == "true scale") there.mix = word == "true scale", there.away = {}, there.centred = true, fitted = true;
     else
         for (const auto& side : sides)
             if (word == side.name) there.view.yaw = side.yaw, there.view.pitch = side.pitch;
@@ -602,6 +611,7 @@ void OrbitsPane::focusScope(int level) {
     // A deferred fit can run after System has already selected a body.
     under.clear();
     now.away = {};
+    now.centred = true;
     if (level == scope::local) {
         stand = beltAt(at) ? beltAt(at)->parent : at;
         shows = Main;
@@ -632,7 +642,10 @@ void OrbitsPane::outerView(QPainter& g, double span) {
     const QRectF field(0, strip(), width(), height() - strip() - foot());
     g.save();
     g.setClipRect(field);
-    const double cell = std::pow(10., std::floor(std::log10(span / 4)));
+    // Aim for a handful of cells across the viewport, including near a decade boundary.
+    const double rough = span / 7;
+    const double decade = std::pow(10., std::floor(std::log10(rough)));
+    const double cell = decade * (rough < 2*decade ? 1 : rough < 5*decade ? 2 : 5);
     const double step = cell / metres;
     const double x = std::round(view.target[0] / step) * step, z = std::round(view.target[2] / step) * step;
     grid = {{}, {x, plane.y, z}, step, 32 * step, {}};
@@ -643,6 +656,10 @@ void OrbitsPane::outerView(QPainter& g, double span) {
         QLineF edge(*p, *q);
         if (cut(edge, field)) g.drawLine(edge);
     };
+    // Keep the working plane visible while measuring, subdued while browsing.
+    const bool measuring = plane.mark || plane.y || !plane.aligned.isEmpty();
+    g.save();
+    g.setOpacity(measuring ? .65 : .19);
     // Subdivide grid lines for perspective clipping at the near plane.
     for (int i = -32; i <= 32; ++i) {
         for (int k = -32; k < 32; k += 4) {
@@ -650,25 +667,32 @@ void OrbitsPane::outerView(QPainter& g, double span) {
             segment({x + k * step, plane.y, z + i * step}, {x + (k + 4) * step, plane.y, z + i * step});
         }
     }
+    g.restore();
+    const double radius = radiusMetres();
     QPolygonF feet;
     int visible = 0;
     if (span < 1e21) {
-        const QColor blue(look.mode == "light" ? "#125997" : "#74bbf5");
+        const QColor page(look.page), blue(look.mode == "light" ? "#125997" : "#74bbf5");
         g.setPen(blue);
         for (const auto& [id,star] : stars) {
+            const double fraction = length(star - view.target) * metres / radius;
+            if (fraction > 1.) continue;
             const auto p = view.project(star);
             if (!p || !field.contains(*p)) continue;
             nearby.dots.push_back({*p,id,length(star)*metres});
             if (grid.contains(star)) grid.heights.emplace_back(id, star[1]);
             ++visible;
-            if (visible <= 8 || star[1] == plane.y)
+            if ((measuring && visible <= 8) || star[1] == plane.y)
                 if (const auto foot = view.project({star[0], plane.y, star[2]})) feet << *foot;
-            if (visible <= 8) {
+            if (measuring && visible <= 8) {
                 g.setPen(faint);
                 segment(star, {star[0], plane.y, star[2]});
                 g.setPen(blue);
                 g.drawEllipse(*p, 2, 2);
-            } else g.drawPoint(*p);
+            } else {
+                g.setPen(mixed(blue, page, 1. - .55 * fraction * fraction));
+                g.drawPoint(*p);
+            }
         }
     }
     for (const auto& sign : link.now["signs"].toArray()) {
@@ -703,14 +727,17 @@ void OrbitsPane::outerView(QPainter& g, double span) {
     g.setPen(ink);
     const auto widthText = scope::distance(span) + " across";
     g.drawText(QPointF(18, height() - 10), widthText);
-    const QString text = span >= 1e21 ? "No larger structures loaded" : stars.empty() ? "No neighbourhood loaded" :
+    const QString countLabel = span >= 1e21 ? "No larger structures loaded" : stars.empty() ? "No neighbourhood loaded" :
         QString("%1 of %2 sampled stars in view").arg(visible).arg(stars.size());
-    if (width() > g.fontMetrics().horizontalAdvance(widthText + text) + 55) {
+    if (width() > g.fontMetrics().horizontalAdvance(widthText + countLabel) + 55) {
         g.setPen(thin);
-        g.drawText(QPointF(width() - 18 - g.fontMetrics().horizontalAdvance(text), height() - 10), text);
+        g.drawText(QPointF(width() - 18 - g.fontMetrics().horizontalAdvance(countLabel), height() - 10), countLabel);
     }
-    if (link.tell) link.tell(QJsonDocument(QJsonObject{{"orbits", at}, {"widthMetres", span}, {"sample", int(stars.size())},
-        {"visibleStars", visible}, {"true", now.mix}, {"yaw", view.yaw}, {"pitch", view.pitch}}).toJson(QJsonDocument::Compact));
+    if (!link.tell) return;
+    const auto text = QJsonDocument(QJsonObject{{"orbits", at}, {"widthMetres", span}, {"sample", int(stars.size())},
+        {"stands", stand}, {"centred", now.centred}, {"places", reportedPlaces()},
+        {"visibleStars", visible}, {"radiusMetres", radius}, {"true", now.mix}, {"yaw", view.yaw}, {"pitch", view.pitch}}).toJson(QJsonDocument::Compact);
+    if (std::exchange(told, QString::fromUtf8(text)) != QString::fromUtf8(text)) link.tell(told);
 }
 
 bool OrbitsPane::Grid::contains(Vec p) const {
@@ -759,6 +786,10 @@ void OrbitsPane::drawPlaneTools(QPainter& g) {
     g.restore();
 }
 
+double OrbitsPane::radiusMetres() const {
+    return now.radiusPc ? now.radiusPc * scope::parsec : metresAcross() * .5;
+}
+
 void OrbitsPane::controls(QPainter& g) {
     const QColor page(look.page), ink(look.ink), thin(look.thin), faint(look.faint), accent(awake ? look.accent : look.thin);
     const QFontMetrics letter(g.font());
@@ -775,13 +806,34 @@ void OrbitsPane::controls(QPainter& g) {
         return box.right();
     };
     double x = 24;
-    // The window owns the path. This line identifies the camera anchor
-    // after a free zoom has moved it away from the browser's focus.
-    if (!stand.isEmpty() && stand != at) {
-        g.setPen(thin);
-        g.drawText(QPointF(x, 7 + std::round(17 * big)), "Centred on " + stand);
-    }
     const auto& goal = moving.isActive() ? to : now;
+    const double top = 7 + std::round(17 * big);
+    const auto room = width() - letter.horizontalAdvance("ortho perspective even scale true scale") - 100 * big;
+    const auto label = (goal.centred ? "Locked on " : "Refocus ") + stand;
+    if (!stand.isEmpty() && x + letter.horizontalAdvance(label) < room) {
+        const auto edge = write(x, top, label, {}, "focus", goal.centred);
+        if (now.mix == 1 && now.view.scale < 8 && metresAcross() < 1e21 && !stars.empty()) {
+            const QString radius = now.radiusPc ? QString("Radius  %1 pc ▾").arg(now.radiusPc)
+                                               : "Radius  auto  " + scope::distance(radiusMetres()) + " ▾";
+            if (edge + 24 + letter.horizontalAdvance(radius) < room) {
+                write(edge + 24, top, radius, {}, "radius", false);
+                spots.back().local = [this](QWidget* w, QPoint at) {
+                    QMenu menu(w);
+                    menu.addSection("Show sampled stars within");
+                    for (const int pc : {0, 5, 10, 25, 50, 100, 250, 500}) {
+                        auto* choice = menu.addAction(pc ? QString("%1 pc").arg(pc) : "Auto · half the view width");
+                        choice->setCheckable(true);
+                        choice->setChecked(now.radiusPc == pc);
+                        connect(choice, &QAction::triggered, this, [this,pc] {
+                            now.radiusPc = to.radiusPc = pc;
+                            update();
+                        });
+                    }
+                    menu.exec(at);
+                };
+            }
+        }
+    }
     for (const auto& side : sides) {
         const bool on = std::abs(std::remainder(goal.view.yaw - side.yaw, 2 * pi)) < 1e-6 && std::abs(goal.view.pitch - side.pitch) < 1e-6;
         x = write(x, 7 + std::round(41 * big), side.name, {}, side.name, on) + std::round(16 * big);
@@ -816,7 +868,7 @@ void OrbitsPane::controls(QPainter& g) {
 void OrbitsPane::paintEvent(QPaintEvent*) {
     QPainter g(this);
     const bool light = look.mode == "light";
-    const QColor page(look.page), ink(look.ink), thin(look.thin), faint(look.faint), accent(awake ? look.accent : look.thin), quiet = mixed(faint, page, .5);
+    const QColor page(look.page), ink(look.ink), thin(look.thin), faint(look.faint), accent(awake ? look.accent : look.thin), quiet = mixed(faint, page, plane.y || plane.mark ? .55 : std::clamp(now.view.scale / 600., .15, .42));
     g.fillRect(rect(), page);
     g.setRenderHint(QPainter::Antialiasing, light); // the dark figure is made of whole pixels
     g.setFont(letters::font(look.small, look.scale));
@@ -1077,6 +1129,11 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
         break;
     }
     if (!link.tell) return;
+    const auto text = QJsonDocument(QJsonObject{{"orbits", at}, {"stands", stand}, {"moving", moving.isActive()}, {"yaw", view.yaw}, {"pitch", view.pitch}, {"depth", view.depth}, {"scale", view.scale}, {"true", now.mix}, {"mode", look.mode}, {"held", held}, {"under", under}, {"rings", marked}, {"cell", measure}, {"extents", extents(now)}, {"posts", posts}, {"belts", clouds}, {"names", names}, {"centred", now.centred}, {"places", reportedPlaces()}}).toJson(QJsonDocument::Compact);
+    if (std::exchange(told, QString::fromUtf8(text)) != QString::fromUtf8(text)) link.tell(told);
+}
+
+QJsonArray OrbitsPane::reportedPlaces() const {
     QJsonArray places;
     for (const auto& s : spots) {
         const auto point = s.box.isNull() ? s.middle : s.box.center();
@@ -1087,8 +1144,7 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
         else place["word"] = s.word;
         places << place;
     }
-    const auto text = QJsonDocument(QJsonObject{{"orbits", at}, {"stands", stand}, {"moving", moving.isActive()}, {"yaw", view.yaw}, {"pitch", view.pitch}, {"depth", view.depth}, {"scale", view.scale}, {"true", now.mix}, {"mode", look.mode}, {"held", held}, {"under", under}, {"rings", marked}, {"cell", measure}, {"extents", extents(now)}, {"posts", posts}, {"belts", clouds}, {"names", names}, {"places", places}}).toJson(QJsonDocument::Compact);
-    if (std::exchange(told, QString::fromUtf8(text)) != QString::fromUtf8(text)) link.tell(told);
+    return places;
 }
 
 // A word where there is one, the last one drawn first. Or else the nearest body.
@@ -1147,7 +1203,9 @@ void OrbitsPane::mouseMoveEvent(QMouseEvent* e) {
         const auto* spot = hit(e->position());
         const auto id = spot && spot->box.isNull() ? spot->id : QString();
         const auto* sign = spot ? nullptr : signAt(e->position());
-        if (sign) QToolTip::showText(e->globalPosition().toPoint(), sign->id +
+        if (spot && spot->word == "focus")
+            QToolTip::showText(e->globalPosition().toPoint(), now.centred ? "Release focus to zoom at the pointer" : "Centre and lock on " + stand, this);
+        else if (sign) QToolTip::showText(e->globalPosition().toPoint(), sign->id +
             (sign->peer ? "  ·  Double-click to open system" : "  ·  Double-click to open parent"), this);
         else QToolTip::hideText();
         setCursor(sign || (spot && !(spot->id.isEmpty() && spot->word.isEmpty())) ? Qt::PointingHandCursor : Qt::ArrowCursor);
@@ -1160,7 +1218,10 @@ void OrbitsPane::mouseMoveEvent(QMouseEvent* e) {
     const auto by = e->position() - *last;
     last = e->position();
     const auto stood = now.view.target = placeOf(stand, now.mix) + now.away;
-    if (e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) fitted = false;
+    if (e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) {
+        fitted = false;
+        now.centred = false;
+    } else if (now.centred) now.away = {};
     if (e->modifiers() & Qt::ShiftModifier) now.view.slide(by.x(), by.y());
     else if (e->modifiers() & Qt::ControlModifier) now.view.push(by.x(), by.y());
     else now.view.spin(by.x(), by.y());
@@ -1244,32 +1305,31 @@ void OrbitsPane::wheelEvent(QWheelEvent* e) {
     }
     const double notches = e->angleDelta().y() / 120.;
     if (!notches) return e->ignore();
-    // Finish a scale change before interpreting the wheel in physical units.
-    if (moving.isActive() && now.mix != to.mix) now = to;
+    // A wheel gesture may arrive before a double-click fit finishes.
+    if (moving.isActive() && (now.mix != to.mix || to.centred)) now = to;
     moving.stop();
-    const auto stood = now.view.target = placeOf(stand, now.mix) + now.away;
     fitted = false;
     const double factor = std::pow(e->modifiers() & Qt::ControlModifier ? 10. : 1.2, std::clamp(notches, -40., 40.));
-    if (now.mix == 1 && now.view.scale < 8 && now.view.scale * factor < 8) {
-        // No local orbit or belt traversal during a distant zoom.
-        if (notches > 0) now.view.zoom(factor, e->position());
-        else {
-            now.view.scale *= std::max(factor, metresAcross() / 1e27);
-            now.view.target = {};
-        }
-    } else if (notches > 0) {
+    auto& view = now.view;
+    double next = view.scale * factor;
+    if (notches > 0 && (now.mix != 1 || next >= 8)) {
         const double limit = std::max(extents(now), fit(now, stand, Alone)) * 16;
-        now.view.zoom(std::clamp(factor, 1., std::max(1., limit / now.view.scale)), e->position());
+        next = std::clamp(next, view.scale, std::max(view.scale, limit));
+    } else if (notches < 0) {
+        const double floor = now.mix == 1 ? width() * most * card::kilometers * 1000 / 1e27 : extents(now);
+        next = std::max(floor, next);
+        if (now.mix != 1 && next == floor) now.centred = true;
     }
-    else {
-        // Even spacing ends at the system. True scale continues out to the reality view.
-        const double least = extents(now);
-        const double floor = now.mix == 1 ? width() * most * card::kilometers * 1000 / 1e27 : least;
-        const double next = std::max(floor, now.view.scale * factor);
-        const double share = now.view.scale > least * (1 + 1e-9) ? (1 / next - 1 / least) / (1 / now.view.scale - 1 / least) : 0;
-        now.view.target = now.view.target * std::clamp(share, 0., 1.), now.view.scale = next;
+    if (now.centred) {
+        // Preserve even a subpixel moon offset across a trip to stellar scales.
+        now.away = {};
+        view.scale = next;
+    } else {
+        view.target = placeOf(stand, now.mix) + now.away;
+        view.zoom(next / view.scale, e->position());
+        now.away = view.target - placeOf(stand, now.mix);
     }
-    now.away = now.away + (now.view.target - stood);
+    view.target = placeOf(stand, now.mix) + now.away;
     reportScope();
     update();
 }

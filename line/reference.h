@@ -23,7 +23,6 @@ class ReferencePane : public QWidget {
   public:
     struct Camera {
         double yaw = .32, tilt = .98, zoom = 1.;
-        QPointF pan;
         int scroll = 0;
         orbits::Vec offset{};
         orbits::Plane plane;

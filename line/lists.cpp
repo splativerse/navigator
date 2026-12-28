@@ -179,7 +179,7 @@ QString Line::list(const QString& of, QString& said) {
     if (of == "systems") {
         const auto files = kept();
         for (const auto& n : names) row({n, files[n], QFileInfo(files[n]) == QFileInfo(state.seed) && !state.file.isEmpty() ? "here" : ""}, "load " + n);
-        return done(number(int(names.size()), "kept system") + ". seed NUMBER makes any other", {"system", "file", ""});
+        return done(number(int(names.size()), "saved system") + ". Use seed NUMBER to generate a new system.", {"system", "file", ""});
     }
     if (of == "settings") {
         for (const auto& n : names) {
@@ -204,16 +204,16 @@ QString Line::list(const QString& of, QString& said) {
     }
     if (of == "scenes") {
         for (const auto& n : names) row({n}, "scene " + n);
-        return done(number(int(names.size()), "scene") + " of Ray", {"scene"}, 12);
+        return done(number(int(names.size()), "Ray scene"), {"scene"}, 12);
     }
     if (of == "commands") {
         for (const auto& n : names) {
             const auto* w = find(n);
             row({n, w ? w->usage.section(' ', 1) : "", w ? helpOf(*w) : Ray::help(n).section('\n', 1).simplified().section(". ", 0, 0)}, "help " + n);
         }
-        return done(number(int(words.size()), "word") + ", and " + QString::number(names.size() - words.size()) + " of Ray", {"word", "takes", "what it does"}, int(words.size()));
+        return done(number(int(words.size()), "session command") + ", " + number(int(names.size() - words.size()), "Ray command"), {"command", "arguments", "description"}, int(words.size()));
     }
     QStringList all;
     for (const auto& [name, help] : lists()) all << name;
-    return "There is no list of " + of + ". There are " + all.join(", ") + ", and what circles a body: list, or list BODY.";
+    return "There is no list of " + of + ". Choose from " + all.join(", ") + ". Use list or list BODY to see orbiting objects.";
 }

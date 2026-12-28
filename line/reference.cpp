@@ -64,7 +64,6 @@ void ReferencePane::display(const QJsonObject& result) {
     targets.clear();
     view.scroll = 0;
     view.zoom = 1.;
-    view.pan = {};
     view.offset = {};
     view.plane = {};
     turning = false;
@@ -116,7 +115,7 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     const double st = std::sin(view.tilt);
     const double factor = span > 0 ? 2*r*view.zoom/span : 1.;
     projection = {-view.yaw, view.tilt, view.offset, factor, 0, centre.x()*2, centre.y()*2};
-    const auto screen = [&](orbits::Vec point) { return *projection.project(point) + view.pan; };
+    const auto screen = [&](orbits::Vec point) { return *projection.project(point); };
     const QPointF c = screen({});
     // The atlas authors its disc in the first two axes, with the third
     // pointing north. Rotate into the shared Y-up display frame once.
@@ -146,12 +145,15 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         field = QRectF(0, 76*u, split*u, (base-100)*u);
         const auto raised = screen({0,view.plane.y,0});
         g.setClipRect(QRectF(0,76,split,base-100));
+        g.save();
+        if (!view.plane.mark && !view.plane.y) g.setOpacity(.35);
         g.setPen(QPen(faint, 1.));
         for (int k = 1; k <= 4; ++k) g.drawEllipse(raised, k*r*view.zoom/4, k*r*view.zoom*std::abs(st)/4);
         for (int i = 0; i < 12; ++i) {
             const double a = tau*i/12+view.yaw;
             g.drawLine(raised, raised + r*view.zoom*QPointF(std::cos(a), std::sin(a)*st));
         }
+        g.restore();
         g.setPen(thin);
         g.drawLine(c-QPointF(5,0), c+QPointF(5,0));
         g.drawLine(c-QPointF(0,5), c+QPointF(0,5));
@@ -331,7 +333,7 @@ void ReferencePane::mousePressEvent(QMouseEvent* e) {
 void ReferencePane::mouseReleaseEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton || !std::exchange(turning,false) || dragged || e->modifiers()) return;
     if (!field.contains(e->position()) || !hit(e->position()).isEmpty()) return;
-    const auto at = e->position()/letters::unit(look.small,look.scale) - view.pan;
+    const auto at = e->position()/letters::unit(look.small,look.scale);
     const auto mark = projection.onPlane(at,view.plane.y);
     if (mark && std::hypot((*mark)[0],(*mark)[2]) <= radius) {
         view.plane.mark = *mark;
@@ -387,16 +389,12 @@ void ReferencePane::wheelEvent(QWheelEvent* e) {
     }
     const int dy = e->angleDelta().y();
     if (!dy) return;
-    const auto id = hit(e->position());
     if (e->position().x() >= listStart && canScroll) {
         view.scroll += dy < 0 ? 1 : -1;
     } else if (spatial) {
-        if (dy > 0 && !id.isEmpty() && browse) return browse(id);
-        if (dy < 0 && view.zoom <= 1. && !parentId.isEmpty() && browse) return browse(parentId);
-        const auto next = std::clamp(view.zoom * std::pow(1.25, dy/120.), 1., 32.);
-        const auto pointer = e->position()/letters::unit(look.small, look.scale) - centre;
-        view.pan = next == 1. ? QPointF() : pointer - (pointer - view.pan) * (next / view.zoom);
-        view.zoom = next;
+        // Browsing a different entity requires opening it explicitly.
+        // Preserve the focused origin (or the deliberate X/Z pan) through zoom.
+        view.zoom = std::clamp(view.zoom * std::pow(1.25, dy/120.), 1., 32.);
     } else view.scroll += dy < 0 ? 1 : -1;
     update();
 }

@@ -86,7 +86,7 @@ flight. The session host knows nothing about the movie format.
 
 **Select** a body with one click. The card identifies the selection while the breadcrumb keeps showing the enclosing frame. **Open** or a double-click enters that body. Choose the preceding breadcrumb to open the parent. Choose **Inspect** and click a property to see how it was computed. The CLI provides the same calculation through `why p12.water`. **Back** and **Forward** retrace the frames you actually visited, including their selections and Spatial cameras. [Navigation design and examples](navigation.md) explain these distinctions.
 
-The shared strip above System and Spatial combines scope names with powers of ten. Click either an available object name or its exponent to open it. Hover a tick for the width it represents. Returning to a parent keeps its visited child on the strip. **Nearby stars** puts the current system at the centre. System projects the neighbourhood onto the X–Z plane. Spatial uses all three coordinates. Bodies supplies the stellar positions in parsecs. Navigator keeps up to 256 nearest neighbours and fills the rest of its 2,048 slots with the brightest remaining stars. The catalogue count covers the full generator result. The display sample favours nearby and bright stars and cannot estimate population density.
+The shared strip above System and Spatial combines scope names with powers of ten. Click either an available object name or its exponent to open it. Hover a tick for the width it represents. Returning to a parent keeps its visited child on the strip. **Nearby stars** puts the current system at the centre. System projects the neighbourhood onto the X–Z plane. Spatial uses all three coordinates. Bodies supplies the stellar positions in parsecs. Navigator keeps the nearest 256 neighbours and up to 1,792 bright stars, then adds the nearest remaining stars up to 4,096 total. Spatial’s **Radius** menu filters this sample by 3D distance from the view centre. Auto uses half the view width. A fixed radius in parsecs stays constant as you zoom. Changing the radius does not generate planetary systems. The catalogue count covers the full generator result. The display sample favours nearby and bright stars and cannot estimate population density.
 
 Galaxy through Reality are reference scales. System shows reference distances while zooming through unpopulated scales. Spatial draws the galaxy centre when available and leaves missing structures empty. Selecting a reference scale leaves graph relationships and travel targets unchanged. Use **Return to** in a distant view to return to the local focus. Browsing leaves Ray alone. Choose a destination on a body card or enter `go p12 coast` to explore in Ray. The saved pane ID remains `Orbits`.
 
@@ -111,7 +111,7 @@ measured children when their bounds give a positive diameter.
 
 ![The binary diagram with grid zero at the barycentre and a separate parent inset](figures/binary-spatial.png)
 
-Click an item to highlight it in both views. Double-click or press Enter to enter it. Right-click for navigation options. In Spatial, drag to turn, roll up on a marker to enter it, or roll down from the full extent to go up. The strip shows your branch at measured widths and dims unavailable choices. Click a name or wheel on the strip to retrace the path. Backspace opens the parent. Esc clears the selection. **Explore → Return to local system** returns to the generated system. A separate inspection query cannot replace a pinned browse path.
+Click an item to highlight it in both views. Double-click or press Enter to enter it. Right-click for navigation options. In Spatial, drag to rotate and roll the wheel to zoom around the current focus. Open a child explicitly to change focus. The strip shows your branch at measured widths and dims unavailable choices. Click a name or wheel on the strip to retrace the path. Backspace opens the parent. Esc clears the selection. **Explore → Return to local system** returns to the generated system. A separate inspection query cannot replace a pinned browse path.
 
 ### Inspect a graph path
 
@@ -127,27 +127,27 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 
 | Word | What it does |
 | --- | --- |
-| `at BODY`, `up` | look at a body, or at what it circles |
-| `state BODY.PROPERTY VALUE` | state one value, and what depends on it follows |
-| `why BODY.PROPERTY` | where a value comes from. `why p12.map` says what the map of its surface is based on |
-| `snapshot [BODY] [> FILE]` | the figure of a body as things are now, between the lines |
-| `picture [BODY]` | a body large, as it looks from space. `--plate` names the program that draws it, and it comes into the history when it is ready |
-| `seed NUMBER`, `load FILE`, `keep FILE` | another system, one from a file, or this one into a new file. The kept ones have short names: `load 1797`, `load 190`, `load kinds` for one made-up planet of each kind, and `load sun` for our own system |
-| `sort well`, `sort orbit` | the order of the table |
-| `filter [CONDITION ...]` | let the bodies step back that do not meet all of them. Alone, it takes the filter away |
-| `pan COLUMNS` | move along a figure that does not fit |
-| `undo` | take back the last change |
-| `show [NUMBER]` | all that an answer holds, by the number behind it, or the last one that has more to say |
-| `list [WHAT]` | what is here: what circles the body, or `places`, `systems`, `settings`, `mappings`, `changes`, `scenes`, `history`, `commands`. With a body, what circles that one |
-| `tree [-a] [BODY]` | all that is below a body, indented by what circles what |
-| `grep TEXT` | the bodies with a text in their name, kind or class, or in what they have |
+| `at BODY`, `up` | Focus Navigator on a body. Use `up` to return to its parent. |
+| `state BODY.PROPERTY VALUE` | Set a property and recalculate values that depend on it. |
+| `why BODY.PROPERTY` | Explain how a property was calculated. Try `why p12.map` to inspect the source of its surface map. |
+| `snapshot [BODY] [> FILE]` | Add the current diagram to the history. Use `> FILE` to save a PNG. |
+| `picture [BODY]` | Generate a portrait and add it to history when ready. The launcher selects the portrait program with `--plate`. |
+| `seed NUMBER`, `load FILE`, `keep FILE` | Generate a system, load a file or save the current system. Try `load 1797`, `load 190`, `load kinds` or `load sun`. |
+| `sort well`, `sort orbit` | Sort the table by gravity well or orbital distance. |
+| `filter [CONDITION ...]` | Dim bodies that fail any condition. Use `filter` alone to clear the filter. |
+| `pan COLUMNS` | Scroll a wide diagram horizontally. |
+| `undo` | Undo the last change. |
+| `show [NUMBER]` | Show the full reply for a numbered entry. Omit NUMBER for the latest reply with details. |
+| `list [WHAT]` | List objects orbiting the current or named body. Other options include `places`, `systems`, `settings`, `mappings`, `changes`, `scenes`, `history` and `commands`. |
+| `tree [-a] [BODY]` | Show nested orbits. Use `-a` to include small moons and faint rings individually. |
+| `grep TEXT` | Search the current system by name, type or feature. |
 | `go BODY PLACE [fly]` | Jump to a named place or coordinates. Try `go p12 coast`, then `go p12 31.5 N 14 W fly`. Add `orbit` before `fly` for a high view. Press Esc in Ray or use `ray stop-flight` to stop here. |
-| `set [NAME VALUE]` | how the navigator looks and what it tells Ray, kept for the next time |
+| `set [NAME VALUE]` | View or change saved preferences for Navigator and Ray. |
 | `mapping NAME CHANGE` | change which light becomes which color, or `copy`, `save`, `rename` and `remove` one |
-| `navigator` | open a window. There can be several |
-| `ray COMMAND` | a command of Ray |
-| `where` | the body one looks at, with the way to it: `/p4/m1` |
-| `values [BODY]` | all values of a body, and where each comes from |
+| `navigator` | Open another Navigator window for this session. |
+| `ray COMMAND` | Send a command to Ray. |
+| `where` | Show the path to the current body, such as `/p4/m1`. |
+| `values [BODY]` | Show the properties of a body and their sources. |
 | `frame` | Ask a running Ray for the current view. Show it in the Line pane and compatible terminals such as Kitty. Other terminals get the temporary file path. |
 | `help [WORD]`, `quit yes` | Show command help or explicitly close the whole session. |
 
@@ -283,9 +283,9 @@ The Spatial pane ([orbits.h](orbits.h)) shows the system in space, with the axes
 | click open grid | mark a point on the displayed plane. Esc clears the mark |
 | Shift and wheel | raise or lower the grid and mark. A ring indicates an alignment with a visible object. Keep scrolling to move past it |
 | reset Y | return the plane to the focus height, keeping the marked X and Z |
-| wheel | it zooms toward the pointer and back out, beyond the system in true scale |
-| Shift and drag | it moves in the plane of the picture |
-| Ctrl and drag | it moves along the plane of reference, x and z |
+| wheel | Zoom around the focused body. In true scale, keep rolling out to see nearby stars. Click **Locked on** or pan to release focus and zoom at the pointer. **Refocus** centres the body again. |
+| Shift and drag | Pan across the screen and release focus. |
+| Ctrl and drag | Pan along the X/Z plane and release focus. |
 | point at a body | a card says what one asks for first, with the signs of the figure: `*` for drawn, `=` for what follows |
 | click on it | Keep the [selection card](navigation.md#selection-card). Zoom to fits its extent. System view opens its diagram. Inspect opens a temporary property list. Travel in Ray lists destinations. Esc or a click beside it closes the card. |
 | double-click a body | Fit the body, rings and immediate satellite paths in the view. Back restores the previous scope. |

@@ -82,7 +82,7 @@ int main(int argc, char** argv) {
     };
     shows("front", {1, 0, 0}, {0, 1, 0}), shows("back", {-1, 0, 0}, {0, 1, 0}), shows("right", {0, 0, -1}, {0, 1, 0});
     shows("left", {0, 0, 1}, {0, 1, 0}), shows("bottom", {1, 0, 0}, {0, 0, 1}), shows("top", {1, 0, 0}, {0, 0, -1});
-    // Whatever one does with the mouse, what was below it stays below it.
+    // In a freely panned view the point under the pointer stays there.
     for (const double depth : {0., 1.}) {
         view = {.4, .5, {.1, .2, .3}, 100, depth, 400, 300};
         const auto held = view.target + view.right() * .5 + view.up() * .3;
@@ -169,6 +169,11 @@ int main(int argc, char** argv) {
         pointer(QEvent::MouseButtonPress,{30,548});
         pointer(QEvent::MouseButtonRelease,{30,548});
         check(atlas.camera().plane.mark==mark, "atlas Y reset preserves X/Z after panning");
+
+        const auto offset = atlas.camera().offset;
+        QWheelEvent zoom(blank*u,atlas.mapToGlobal(blank*u),{},{0,120},Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(&atlas,&zoom);
+        check(atlas.camera().zoom > 1 && atlas.camera().offset == offset, "atlas zoom lost the chosen centre");
 
         // Neither the frame's width nor the grid's zero is implicit here.
         // The provider has shifted a child from (850,0,32) to (50,0,2).
@@ -397,12 +402,18 @@ int main(int argc, char** argv) {
     check(told["stands"] == "p4" && sizeOf("p4") < 40, "nor does Shift lead back to its moons");
     click(place("body", "p4"), Qt::ShiftModifier), wait(800);
     check(told["stands"] == "star" && near(place("body", "star").x(), 620, 1), "nor to the star");
-    // Somebody who came by the wheel goes out from what is in view.
-    const auto turn = [&](QPointF at, int notches) {
-        QWheelEvent e(at, pane.mapToGlobal(at), {}, {0, 120 * notches}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    const auto turn = [&](QPointF at, int notches, Qt::KeyboardModifiers keys = {}) {
+        QWheelEvent e(at, pane.mapToGlobal(at), {}, {0, 120 * notches}, Qt::NoButton, keys, Qt::NoScrollPhase, false);
         QApplication::sendEvent(&pane, &e), pane.repaint();
     };
-    wait(400), turn(place("body", "p4"), 24);
+    // Pointing at another body leaves the anchor alone until an explicit pan.
+    wait(400);
+    const auto starCentre = place("body", "star");
+    turn(place("body", "p4"), 2);
+    check((place("body", "star") - starCentre).manhattanLength() < 1, "a wheel over p4 displaced the focused star");
+    turn({900, 240}, -2);
+    drag({12, 8}, Qt::ShiftModifier);
+    turn(place("body", "p4"), 24);
     check(told["stands"] == "star" && place("body", "p4.m1").x() > 0, "the wheel does not come to p4");
     click({900, 60}, Qt::ShiftModifier), wait(1200); // beside all bodies
     check(told["stands"] == "p4" && sizeOf("p4") < 40, "after the wheel, Shift leaves out the moons of p4");
@@ -444,8 +455,17 @@ int main(int argc, char** argv) {
     check(told["cell"].toString().endsWith(" au") && told["scale"].toDouble() > 2 * told["extents"].toDouble(), "the view does not open on the main group: cell " + told["cell"].toString());
     click({900, 500}, Qt::ShiftModifier), wait(800);
     check(near(told["scale"].toDouble() / told["extents"].toDouble(), 1, 1e-6) && place("body", "p8").x() > 0, "the last step out does not show all");
-    say("at", "p4"), wait(800), keep("true p4");
+    say("at", "p4"), wait(1200), keep("true p4");
     check(told["cell"].toString().endsWith(" km"), "cells around a planet are in km: " + told["cell"].toString());
+    // Out across the system boundary and back with the pointer on opposite sides.
+    const auto home = place("body", "p4");
+    const double homeScale = told["scale"].toDouble();
+    sent.clear();
+    turn({180, 250}, -8, Qt::ControlModifier);
+    check(told["widthMetres"].toDouble() >= 1e16 && pane.camera()->stand == "p4", "the distant view lost the planet anchor");
+    turn({1050, 470}, 8, Qt::ControlModifier);
+    check(told["stands"] == "p4" && (place("body", "p4") - home).manhattanLength() < 1 &&
+          near(told["scale"].toDouble() / homeScale, 1, 1e-6) && sent.isEmpty(), "returning from nearby stars lost the focused view");
     say("at", "star"), wait(800);
     click(place("word", "perspective")), click(place("word", "even scale")), wait(400);
     check(near(told["depth"].toDouble(), 1) && near(told["true"].toDouble(), 0), "two clicks one after the other");
@@ -569,14 +589,23 @@ int main(int argc, char** argv) {
     check(place("word", "slanted").x() < 1240 && place("word", "ortho").x() > 0 && near(place("body", "p4").y(), (620 + 110 - 42) / 2., 1), "large letters push the drawing out of its place");
     sent.clear();
     QJsonArray points;
-    for (int i = 0; i < 3000; ++i) points << QJsonArray{QString::number(i), i * .001, 0., 0.};
+    for (int i = 1; i <= 3000; ++i) points << QJsonArray{QString::number(i), i * .001, 0., 0.};
+    // On screen in both views, but outside the first radius along the line of sight.
+    const auto axis = pane.camera()->state.view.toward();
+    for (double distance : {-25., 25.}) {
+        const auto offset = axis * distance;
+        points << QJsonArray{QString::number(distance) + "pc", offset[0], offset[1], offset[2]};
+    }
     say("neighborhood", QJsonObject{{"unit", "pc"}, {"points", points}});
     wait(120);
     pane.focusScope(18), wait(40);
-    check(near(told["widthMetres"].toDouble() / 1e18, 1, .001) && told["sample"] == 2048, "stellar projection exceeds its sample or width");
+    check(near(told["widthMetres"].toDouble() / 1e18, 1, .001) && told["sample"] == 3002, "stellar projection lost samples or width");
+    check(near(told["radiusMetres"].toDouble() / 1e18, .5, .001) && told["visibleStars"] == 3000,
+          "stars behind or in front of the focus volume leaked into the view");
     QWheelEvent out(pane.rect().center(), pane.mapToGlobal(pane.rect().center()), {}, {0, -120}, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
     QCoreApplication::sendEvent(&pane, &out), wait(40);
     check(near(told["widthMetres"].toDouble() / 1e19, 1, .001), "control-wheel did not step a decade");
+    check(told["visibleStars"] == 3002, "widening the view did not reveal the distant stars");
     pane.focusScope(27), wait(40);
     check(told["visibleStars"] == 0 && sent.isEmpty(), "a distant scope includes local stars or moves the observer");
     if (!bad) printf("The orbits are ellipses around their parents, and hands and clicks do what they should.\n");

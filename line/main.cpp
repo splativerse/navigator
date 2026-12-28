@@ -190,9 +190,9 @@ int main(int argc, char** argv) {
         };
         first("magnitude"), first("distance");
         for (const auto& s : chosen) sign(s["class"].toString() + (s["giant"].toBool() ? " giant " : " star ") + s["id"].toString(), "star", s);
-        // Keep a local volume of the nearest stars and a bounded sample
-        // of the brightest. These are the same positions used by the sky.
-        constexpr size_t limit = 2048;
+        // Preserve the original 256 nearest + brightest sample as a prefix.
+        // Fill new slots with the closest stars missing from that sample.
+        constexpr size_t prefix = 2048, limit = 4096;
         QJsonArray points;
         QJsonObject hosts;
         const auto include = [&](const QJsonObject& star) {
@@ -207,9 +207,12 @@ int main(int argc, char** argv) {
             points << QJsonArray{star["id"], pc * v[0].toDouble(), pc * v[1].toDouble(), pc * v[2].toDouble()};
         };
         const auto near = stars.begin() + std::min<std::ptrdiff_t>(256, std::ssize(stars));
+        const auto bright = stars.begin() + std::min<std::ptrdiff_t>(prefix, std::ssize(stars));
         const auto end = stars.begin() + std::min<std::ptrdiff_t>(limit, std::ssize(stars));
-        std::partial_sort(stars.begin(), near, stars.end(), [](const auto& a, const auto& b) { return a["distance"].toDouble() < b["distance"].toDouble(); });
-        std::partial_sort(near, end, stars.end(), [](const auto& a, const auto& b) { return a["magnitude"].toDouble() < b["magnitude"].toDouble(); });
+        const auto closer = [](const auto& a, const auto& b) { return a["distance"].toDouble() < b["distance"].toDouble(); };
+        std::partial_sort(stars.begin(), near, stars.end(), closer);
+        std::partial_sort(near, bright, stars.end(), [](const auto& a, const auto& b) { return a["magnitude"].toDouble() < b["magnitude"].toDouble(); });
+        std::partial_sort(bright, end, stars.end(), closer);
         std::for_each(stars.begin(), end, include);
         return Line::Neighborhood{signs, {{"unit", "pc"}, {"points", points}, {"hosts",hosts}, {"current","home"}, {"count", int(stars.size())}}};
     };

@@ -282,6 +282,21 @@ works today.
 
 ## Working in three dimensions
 
+Wheel zoom keeps the focused entity centred, even when the pointer rests
+over a different object. In true scale, roll out from a planet to the
+stellar neighbourhood and back. Ctrl+wheel moves one decade per notch.
+In the orbit view, click **Locked on** to zoom at the pointer, or pan
+with Ctrl+drag or Shift+drag. Choose **Refocus** to centre the original
+entity at the current magnification. Opening another entity locks to it.
+
+At stellar distances, **Radius** limits which sampled stars are drawn and
+pickable. Auto follows half the width of the view. Choose a fixed radius
+in parsecs to hold that distance as you zoom. Distance is measured in
+three dimensions around the camera target, so a star directly behind
+another may still be outside the radius. The count describes visible
+members of a bounded sample. Zooming does not search for planets. The
+grid fades while browsing and becomes clearer when you mark or lift it.
+
 A click on the visible grid intersects the viewing ray with the plane in both
 ortho and perspective. A drag, a hit on an object or a click beyond the grid
 doesn't place a point. A dashed line joins a lifted marker to its original

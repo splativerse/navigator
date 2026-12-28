@@ -64,7 +64,13 @@ class OrbitsPane : public QWidget {
     };
   public:
     enum Step { Alone, Main, All, Cloud, Bounds }; // how much of a body shows: itself with its rings, the main group of what circles it, all of that, or up to the end of a belt
-    struct State { orbits::View view; orbits::Vec away{}; double mix = 0; };
+    struct State {
+        orbits::View view;
+        orbits::Vec away{};
+        double mix = 0;
+        bool centred = true; // only an explicit pan or release detaches the view
+        double radiusPc = 0; // zero follows half the field width
+    };
     struct Camera {
         State state;
         QString at, stand, cloud;
@@ -132,7 +138,9 @@ class OrbitsPane : public QWidget {
     } grid{};
     void drawPlaneTools(QPainter& g);
     void markPlane(QPointF at);
+    double radiusMetres() const;
     void controls(QPainter& g);
+    QJsonArray reportedPlaces() const;
     void outerView(QPainter& g, double span);
     void read();   // the bodies, from what the line says
     void scatter(Belt& belt) const; // the dots of a belt, the same each time

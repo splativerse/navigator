@@ -188,7 +188,7 @@ def by_text():
     around = changed(events, "signs")
     fields = changed(events, "neighborhood")
     assert len(fields) == 2 and fields[0] != fields[1]
-    nearby = fields[0]["points"][0][0]
+    nearby = fields[0]["points"][-1][0]  # Exercise a host from the expanded local volume.
     visit = script(f"near {nearby}\nnear home p4\n")
     home, away, returned = changed(visit, "neighborhood")
     assert away["current"] == nearby and returned == home
@@ -197,8 +197,13 @@ def by_text():
     star = changed(visit, "bodies")[1][0]
     assert abs(star["temperature"]["value"] - home["hosts"][nearby]["temperature"]) < .1
     for field in fields:
-        assert field["unit"] == "pc" and 0 < len(field["points"]) <= min(field["count"], 2048)
-        assert len({point[0] for point in field["points"]}) == len(field["points"])
+        points = field["points"]
+        assert field["unit"] == "pc" and len(points) == min(field["count"], 4096)
+        assert len({point[0] for point in points}) == len(points)
+        assert {point[0] for point in points} == field["hosts"].keys()
+        # Only the added tail is ordered by distance. Allow rounding of direction cosines.
+        radii2 = [x*x + y*y + z*z for _, x, y, z in points[2048:]]
+        assert all(a <= b * 1.00001 for a, b in zip(radii2, radii2[1:]))
     assert len(around) == 2 and around[0] != around[1], "the stars around change with something else than the system, or not with it"
     for signs in around:
         assert [s["kind"] for s in signs].count("galaxy") == 1 and 4 <= len(signs) <= 7 and len({s["name"] for s in signs}) == len(signs), signs

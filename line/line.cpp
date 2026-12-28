@@ -42,21 +42,21 @@ Line::Line() {
         return Ask{};
     };
     words = {
-        {"at", "at BODY", "Look at a body: it stands at the left, and what circles it beside it.", which,
+        {"at", "at BODY", "Focus Navigator on a body and show what orbits it. Ray stays in place.", which,
          [this](const QStringList& w, QString& said) {
              if (!body(w[1])) return "There is no body " + w[1] + ". There are " + ids().join(", ") + ".";
              return focus(w[1], said);
          }},
-        {"up", "up", "Look at what the present body circles.", none,
+        {"up", "up", "Move up to the parent body.", none,
          [this](const QStringList&, QString& said) -> QString {
              const auto* here = body(state.at);
              if (!here || here->parent.isEmpty()) return state.at + " circles nothing here.";
              return focus(here->parent, said);
          }},
-        {"list", "list [WHAT]", "What is here: what circles the body. Or places, systems, settings, mappings, changes, scenes, history, commands. With a body, what circles that one.", none,
+        {"list", "list [WHAT]", "List objects orbiting the current or specified body. You can also list places, systems, settings, mappings, changes, scenes, history or commands.", none,
          [this](const QStringList& w, QString& said) { return list(w.value(1), said); },
          [this](const QStringList& w, const QString& start) { return w.size() > 1 ? QStringList() : start.isEmpty() ? listsHere() : listsHere() + idsFromHere(); }},
-        {"tree", "tree [-a] [BODY]", "All that is below a body, indented by what circles what. A moon from 1,000 km in radius and a ring that takes a tenth of the light have a line each, smaller ones are counted. -a gives each its line.", none,
+        {"tree", "tree [-a] [BODY]", "Show nested orbits. Use -a to list small moons and faint rings individually.", none,
          [this](const QStringList& w, QString& said) -> QString {
              auto rest = w.mid(1);
              const bool all = rest.removeAll("-a") > 0;
@@ -64,7 +64,7 @@ Line::Line() {
              return tree(rest.value(0, state.at), all, said);
          },
          [this](const QStringList& w, const QString& start) { return w.size() < 2 ? (start.startsWith('-') ? QStringList{"-a"} : idsFromHere()) : w.size() == 2 && w[1] == "-a" ? idsFromHere() : QStringList(); }},
-        {"graph", "graph ACTION [ID]", "Read schema, path ID, resolve ID or inspect ID.PROPERTY. In an atlas use browse ID or near KIND X Y Z.", none,
+        {"graph", "graph ACTION [ID]", "Query the graph with schema, path ID, resolve ID or inspect ID.PROPERTY. For an atlas, use browse ID or near KIND X Y Z.", none,
          [this](const QStringList& w, QString& said) -> QString {
              if (!query) return "Start the session through splat to query a graph.";
              const auto action = w.value(1);
@@ -81,10 +81,10 @@ Line::Line() {
              return error;
          },
          [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"schema", "path", "resolve", "inspect", "browse", "near"} : QStringList(); }},
-        {"grep", "grep TEXT", "Find bodies by a part of their name, kind or class, or by what they have: ice, moon, water, ring, belt, liquid. It hides nothing, filter does that.",
+        {"grep", "grep TEXT", "Search the current system by name, type or feature. Try grep ice or grep ring. The search ignores filters.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"grep for what?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) { return search(w.mid(1).join(' '), said); }},
-        {"find", "find [SYSTEMS] KIND | CONDITION ...", "Look through the systems of the seeds from 1 on, 1,000 of them if no number says otherwise, for bodies of a kind, such as lakes, or that meet all conditions, as for filter: class=rock air sea<.2. star.class=G asks about the star. find kinds counts all kinds.",
+        {"find", "find [SYSTEMS] KIND | CONDITION ...", "Search generated systems by kind or conditions, starting at seed 1. The default is 1,000 systems. Try find lakes or find 100 star.class=G class=rock air. Use find kinds for counts.",
          [this](const QStringList& w) {
              QStringList names{"kinds"};
              for (const auto& k : kinds()) names << k.first;
@@ -103,7 +103,7 @@ Line::Line() {
              }
              return all;
          }},
-        {"go", "go BODY PLACE [fly]", "Jump to a named place or coordinates. Try go p12 31.5 N 14 W. Append orbit for a high view. Append fly to coordinates on the current planet for a flight. Esc in Ray stops it.",
+        {"go", "go BODY PLACE [fly]", "Move Ray to a place or coordinates. Try go p12 coast or go p12 31.5 N 14 W. Add orbit for a high view or fly for a flight on the current body. Press Esc in Ray to stop.",
          [this](const QStringList& w) {
              if (w.size() < 2) return Ask{"go to which body?", "body", reachable()}; // Tab offers the places here too
              const auto there = offered("places", w[1]);
@@ -127,32 +127,32 @@ Line::Line() {
              }
              return all;
          }},
-        {"frame", "frame", "Show the current Ray view here. The temporary image lasts for four captures.", none,
+        {"frame", "frame", "Capture Ray's current view. The session keeps the last four images.", none,
          [this](const QStringList& w, QString&) -> QString {
              if (w.size() != 1) return "frame takes no arguments.";
              return frame ? frame() : QString("No renderer here.");
          }},
-        {"snapshot", "snapshot [BODY] [> FILE]", "Put the figure of a body into the history, as things are now. It stays as it was. > FILE keeps the picture.", none,
+        {"snapshot", "snapshot [BODY] [> FILE]", "Add a body diagram to the session history. Use > FILE to save a PNG.", none,
          [this](const QStringList& w, QString& said) { return exportNow(w,said); },
          [this](const QStringList& w, const QString&) { return w.size() < 2 ? idsFromHere() : QStringList(); }},
-        {"picture", "picture [BODY]", "Draw a body large, as it looks from space. It comes into the history after a few seconds.", none,
+        {"picture", "picture [BODY]", "Render a view of the body from space. The image appears in the session history when ready.", none,
          [this](const QStringList& w, QString& said) -> QString {
              const auto of = w.value(1, state.at);
              if (!body(of)) return "There is no body " + of + ".";
              if (!paint) return "Nothing here can draw a body.";
              if (const auto why = paint(data(), of); !why.isEmpty()) return why;
-             said = "The picture of " + of + " comes in a few seconds.";
+             said = "Rendering a picture of " + of + ".";
              return {};
          },
          [this](const QStringList& w, const QString&) { return w.size() < 2 ? idsFromHere() : QStringList(); }},
-        {"filter", "filter [CONDITION ...]", "Let the bodies step back that do not meet all of these: class=ice, mass>1, air. Alone, it takes the filter away.", none,
+        {"filter", "filter [CONDITION ...]", "Highlight bodies that match every condition. Try filter class=ice mass>1. Run filter alone to clear it.", none,
          [this](const QStringList& w, QString& said) -> QString {
              Filter next;
              if (const auto why = next.read(w.mid(1), allProperties()); !why.isEmpty()) return why;
              return look([&] { filter = next; }, said);
          },
          [this](const QStringList&, const QString& start) { return Filter::offers(start, allProperties(), values()); }},
-        {"pan", "pan COLUMNS", "Move along a figure that does not fit, to so many columns from its beginning, or on by +3 or -3.",
+        {"pan", "pan COLUMNS", "Scroll the diagram to a column. Use +3 or -3 to move relative to the current position.",
          [this](const QStringList& w) { return w.size() < 2 ? Ask{"pan to which column, now " + QString::number(from) + "?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              bool number = false;
@@ -161,7 +161,7 @@ Line::Line() {
              const bool on = w[1].startsWith('+') || w[1].startsWith('-');
              return look([&] { from = std::clamp(on ? from + to : to, 0., double(bodies.size())); }, said);
          }},
-        {"set", "set [NAME VALUE]", "How the navigator looks and what it tells Ray, kept for the next time. Alone, it shows all. A name with none forgets its value.",
+        {"set", "set [NAME VALUE]", "View or change saved settings. Run set to list them or set NAME none to restore a default.",
          [this](const QStringList& w) {
              if (w.size() != 2) return Ask{};
              const auto* k = Settings::find(w[1]);
@@ -174,7 +174,7 @@ Line::Line() {
              if (w.size() < 2) {
                  for (const auto& k : Settings::known())
                      if (!k.quiet) said += k.usage.leftJustified(40) + Settings::holds(k.name, settings->value(k.name)) + "\n";
-                 said += "They stand in " + settings->file();
+                 said += "Settings file  " + settings->file();
                  return {};
              }
              const auto to = w.mid(2).join(' ');
@@ -199,7 +199,7 @@ Line::Line() {
              return {};
          },
          [this](const QStringList& w, const QString&) { return w.size() < 2 ? offered("settings") : QStringList(); }},
-        {"mapping", "mapping NAME CHANGE", "Change which light becomes which color: band 1 at 860, range 1 to 450 640, add band 700 40 10 610, drop band 2. Or mapping copy, save, rename, remove NAME. One that comes along stays as it is, and a copy of it changes.",
+        {"mapping", "mapping NAME CHANGE", "Edit a spectral mapping. Try mapping copy vegetation demo, then mapping demo band 1 at 860. Use mapping save NAME, mapping rename OLD NEW or mapping remove NAME.",
          [this](const QStringList& w) {
              const auto next = MappingEdits::next(w.mid(1), mappings);
              return Ask{next.question, "mapping", next.options};
@@ -216,9 +216,9 @@ Line::Line() {
              before.push_back({state, step});
              return {};
          }},
-        {"near", "near STAR [BODY]", "Open a sampled neighboring system, or near home to return.", none,
+        {"near", "near STAR [BODY]", "Browse a neighboring system without moving Ray. Use near home to return.", none,
          [this](const QStringList& w, QString& said) { return visitNeighbor(w,said); }},
-        {"seed", "seed NUMBER [BODY]", "Make another system, and look at a body in it. What was stated about the old one is gone, and undo brings it back.",
+        {"seed", "seed NUMBER [BODY]", "Generate a system from a seed and optionally focus on a body. Use undo to restore the previous system and its edits.",
          [this](const QStringList& w) { return w.size() < 2 ? Ask{"seed, now " + state.seed + "?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              bool number = false;
@@ -230,7 +230,7 @@ Line::Line() {
              if (!next.at.isEmpty() && state.at != next.at) news << "There is no body " + next.at + " in this system.";
              return {};
          }},
-        {"state", "state BODY.PROPERTY VALUE", "State one value, with a unit if it is not the usual one. What depends on it follows.",
+        {"state", "state BODY.PROPERTY VALUE", "Override a property and recalculate dependent values. Include a unit when needed, as in state p4.mass 2 jupiter.",
          [this, value](const QStringList& w) {
              if (const auto first = value(w); !first.question.isEmpty()) return first;
              return w.size() < 4 ? Ask{w[2] + " of " + w[1] + ", now " + now(w[1], w[2]) + ". New value?", "value", {}} : Ask{};
@@ -257,7 +257,7 @@ Line::Line() {
              for (const auto& row : differences(old, {w[1], shown}, w[1] + "." + w[2])) said += "\n" + row;
              return {};
          }},
-        {"why", "why BODY.PROPERTY", "Where a value comes from. why BODY.map says what its map is based on.", value,
+        {"why", "why BODY.PROPERTY", "Explain how a property was determined. Use why BODY.map to inspect the source of a surface map.", value,
          [this](const QStringList& w, QString& said) -> QString {
              if (!body(w[1])) return "There is no body " + w[1] + ".";
              if (w[2] == "map" && mapped(w[1])) return surface(data(), w[1], said);
@@ -265,7 +265,7 @@ Line::Line() {
              said = QString::fromUtf8(ran.out).trimmed();
              return ran.code ? QString::fromUtf8(ran.error).trimmed() : QString();
          }},
-        {"load", "load FILE", "Look at a system from a file, one body on a line as JSON. The kept ones have short names, such as 1797.",
+        {"load", "load FILE", "Load a system from a JSON Lines file or a saved name. Use list systems to see available names.",
          [this](const QStringList& w) { return w.size() < 2 ? Ask{"load which file?", "", offered("systems")} : Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              State next;
@@ -275,17 +275,17 @@ Line::Line() {
              return change(next, said);
          },
          [](const QStringList& w, const QString& start) { return w.size() < 2 && !start.isEmpty() ? files(start) : QStringList(); }},
-        {"keep", "keep FILE", "Write this system into a new file, so that it stays as it is when the generator changes.",
+        {"keep", "keep FILE", "Save the current system to a new file so it can be reopened after the generator changes.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"keep in which file?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) { return exportNow(w,said); }},
-        {"sort", "sort well | orbit", "Order the table by the depth of the gravity well, or from the star outward.",
+        {"sort", "sort well | orbit", "Sort the table by gravity well depth (well) or distance from the star (orbit).",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"sort by what?", "", {"well", "orbit"}} : Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              auto next = state;
              next.sort = pick(w[1], {"well", "orbit"});
              return next.sort.isEmpty() ? "sort takes well or orbit." : change(next, said);
          }},
-        {"undo", "undo", "Take back the last change.", none,
+        {"undo", "undo", "Undo the last change.", none,
          [this](const QStringList&, QString& said) -> QString {
              if (before.empty()) return "There is nothing to take back.";
              if (const auto step = before.back().mapping) {
@@ -316,14 +316,14 @@ Line::Line() {
              before.pop_back();
              return {};
          }},
-        {"where", "where", "The body that one looks at, from where short names go, with the way to it.", none,
+        {"where", "where", "Show the current body and its path in the system. Use whereami for Ray's camera position.", none,
          [this](const QStringList&, QString& said) -> QString {
              QString way;
              for (const auto* b = body(state.at); b && !b->parent.isEmpty(); b = body(b->parent)) way = "/" + b->id.section('.', -1) + way;
              said = (way.isEmpty() ? "/" : way) + "   " + state.at + ", " + what(*body(state.at)) + (state.file.isEmpty() ? ", seed " : ", ") + state.seed.section('/', -1);
              return {};
          }},
-        {"values", "values [BODY [PROPERTY]]", "All values of a body, and where each comes from.", none,
+        {"values", "values [BODY [PROPERTY]]", "Show a body's properties and their sources. Specify a property to see just its value.", none,
          [this](const QStringList& w, QString& said) -> QString {
              const auto id = w.value(1,state.at);
              if (w.size() > 2) {
@@ -357,32 +357,32 @@ Line::Line() {
              said = controls.listing();
              return {};
          }},
-        {"navigator", "navigator", "Open a window with the figure. There can be several.", none,
+        {"navigator", "navigator", "Open another Navigator window for this session.", none,
          [this](const QStringList&, QString&) { return openNavigator ? openNavigator() : "There is no display here."; }},
-        {"ray", "ray COMMAND", "A command of Ray, whatever its word. A word that is not one of these goes there by itself.",
+        {"ray", "ray COMMAND", "Send a command to Ray. You can omit the prefix unless a session command has the same name.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"ray which command?", "", Ray::words()} : Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              if (w[1] == "keys") said = controls.listing();
              if (!Ray::knows(w[1]) && Ray::silent().isEmpty()) return "Ray has no word " + w[1] + ". help ray lists them.";
              return ray ? ray->run(w.mid(1).join(' ')) : "Ray is not here.";
          }},
-        {"show", "show [NUMBER]", "All that an answer holds, by the number behind it. Alone, it takes the last one that has more to say.", none,
+        {"show", "show [NUMBER]", "Show the full reply for a numbered entry. Omit NUMBER for the latest reply with details.", none,
          [this](const QStringList& w, QString& said) -> QString {
              bool number = w.size() < 2;
              const int id = w.value(1).toInt(&number) * (w.size() > 1);
-             if (w.size() > 1 && !number) return w[1] + " is no number.";
+             if (w.size() > 1 && !number) return "Use show followed by an entry number, or show alone.";
              said = entries.text(id);
              answer.open = true;
-             return said.isEmpty() ? w.size() > 1 ? "There is no answer " + w[1] + "." : "No answer has more to say." : QString();
+             return said.isEmpty() ? w.size() > 1 ? "There is no answer " + w[1] + "." : "No replies have additional details yet." : QString();
          }},
         {"log", "log [level LEVEL | console on [SOURCE] | console off | file NAME [LEVEL] [SOURCE] | file off | off]",
-         "Set console level or append to logs/NAME.log. Levels are trace, debug, info, warn, error, critical. Sources are all, session, graph, program, ray, shaders. log off stops both.", none,
+         "Set the log level or append to logs/NAME.log. Choose trace, debug, info, warn, error or critical. Filter by all, session, graph, program, ray or shaders. Use log off to stop logging.", none,
          [this](const QStringList& w, QString& said) { return diagnostics.configure(w,said); }, SessionLog::complete},
-        {"run", "run NAME [--exit]", "Run a command file. Use run list, status or stop. Only --exit closes the session on completion.", none,
+        {"run", "run NAME [--exit]", "Run a command file. Use run list, run status or run stop to manage programs. Add --exit to close the session when the program finishes.", none,
          [this](const QStringList& w, QString& said) { return program ? program(w,said) : QString("No program directory."); }},
-        {"quit", "quit yes", "Confirm with quit yes to end the session and its windows.", none,
+        {"quit", "quit yes", "Close the session and its windows. Type quit yes to confirm.", none,
          [this](const QStringList&, QString&) { return quit ? quit(), QString() : "Nothing here can end."; }},
-        {"help", "help [WORD]", "All words, or one of them. help ray lists those of Ray.", none,
+        {"help", "help [WORD]", "List session commands or explain one command. Use help ray for renderer commands.", none,
          [this](const QStringList& w, QString& said) -> QString {
              said = help(w.mid(1));
              return said.isEmpty() ? "There is no word " + w.mid(1).join(' ') + "." : QString();
@@ -1247,8 +1247,8 @@ bool Line::finish(const QStringList& all, const QString& from, const QString& pa
 QString Line::help(const QStringList& about) const {
     if (about.isEmpty()) {
         QString text;
-        for (const auto& w : words) text += w.usage.leftJustified(28) + helpOf(w) + "\n";
-        return text + "\nA word that lacks something asks for it. An empty line repeats the last command, or ends one that asks. Tab completes.\nhelp ray lists the commands of Ray, which work here too.";
+        for (const auto& w : words) text += w.usage.leftJustified(26) + "  " + helpOf(w) + "\n";
+        return text + "\nPress Tab to complete a command or argument. Press Enter on a blank line to repeat the last command.\nIf a command prompts for a missing argument, press Enter on a blank line to cancel.";
     }
     if (about[0] == "keys") return controls.listing();
     if (about[0] == "ray") return Ray::help();
