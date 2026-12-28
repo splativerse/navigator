@@ -271,7 +271,10 @@ void Ray::sampledView(QJsonObject view) {
             refused("Rendered focus or camera did not match. Ray kept the previous scene and clock.");
             return finish("refused");
         }
-        if (next.file.isEmpty()) return finish("shows");
+        if (next.file.isEmpty()) {
+            focusView = view;
+            return finish("shows");
+        }
     }
     if (!next.stay) return open(); // a newer explicit destination won
     const auto terrain = view.value("terrain");
@@ -310,6 +313,7 @@ QJsonObject Ray::loading() const {
 }
 void Ray::begin(const QString& file, SessionClock clock) {
     pendingSun.reset();
+    focusView = {};
     sceneSerial = 0;
     requested = clock;
     if (!since.isValid()) since.start();
@@ -389,7 +393,7 @@ QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
-    if (args[0] == "epoch-sun" || args[0] == "epoch-lights") return "Use clock play to keep the session and Ray at the same instant.";
+    if (args[0] == "epoch-sun" || args[0] == "epoch-lights" || args[0] == "epoch-focus") return "Use clock play to keep the session and Ray at the same instant.";
     if (transferring()) {
         // A script must observe the new camera, including the asynchronous
         // interval before its scene command can be sent.
@@ -492,6 +496,7 @@ void Ray::land() {
 QString Ray::forms(const QString& program) {
     launchViewpoint = false;
     pairedEpoch = false;
+    focusEpoch = false;
     QProcess ask;
     ask.start(program, {"--forms"});
     if (!ask.waitForStarted(2000)) return {};
@@ -502,6 +507,7 @@ QString Ray::forms(const QString& program) {
     for (const auto& line : advertised.split('\n')) {
         const auto words = line.simplified().split(' ');
         if (words.first() == "directional" && words.contains("epoch-lights")) pairedEpoch = true;
+        if (words.first() == "distant" && words.contains("epoch-focus")) focusEpoch = true;
         if (words.first() == "viewpoint" && words.contains("launch")) launchViewpoint = true;
     }
     return advertised;
@@ -539,6 +545,7 @@ QStringList Ray::words() {
     auto names = told().words.names();
     names.removeAll("epoch-sun"); // private transport, advertised by the standalone viewer
     names.removeAll("epoch-lights");
+    names.removeAll("epoch-focus");
     return names;
 }
 QString Ray::help(const QString& about) { return about.isEmpty() && words().isEmpty() ? silent().trimmed() : told().words.help(about); }

@@ -46,9 +46,12 @@ bool FocusFrame::compatible(const FocusFrame& next) const {
     return !data.isEmpty();
 }
 
-bool FocusFrame::matches(const QJsonObject& view, qint64 serial) const {
+bool FocusFrame::matches(const QJsonObject& view, qint64 serial, SessionClock base) const {
+    if (base.epoch) {
+        if (view["epochScope"] != previewScope() || view["sceneEpochSeconds"] != *base.epoch) return false;
+    } else if (view.contains("epochScope")) return false;
     if (serial <= 0 || view["sceneSerial"].toInteger() != serial || view["frame"] != "world" ||
-        view["sample"] != "rendered" || view.contains("epochScope") || view.contains("terrain") ||
+        view["sample"] != "rendered" || view.contains("terrain") ||
         view["epochSeconds"] != data["epochSeconds"] || view["body"] != data["id"] ||
         view["bodyCenter"] != data["center"] || view["bodyRadius"] != data["radius"] ||
         view["metresPerUnit"] != data["metresPerUnit"]) return false;

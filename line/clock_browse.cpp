@@ -66,7 +66,7 @@ QJsonObject Line::previewLights(const Line& sample) const {
     }
     // Quick offers never create new slots. Start only on an actual paired
     // scene, then keep the loaded identities and shadow policies until pause.
-    const auto binding = sample.previewBindings[shown].toObject();
+    const auto binding = sample.previewBindings.lights[shown].toObject();
     const auto secondary = binding["directional"].toObject();
     if (!matchesPair(world.previewLights,world.directionalLights,true) ||
         (!preview && binding != world.previewLights) ||
@@ -117,6 +117,7 @@ void SessionPrograms::sampleClock(Line& line) {
                     QJsonObject motion{{"clock",line.clockState()}, {"positions",line.positions},
                                        {"illumination",line.illumination}, {"debris",line.debris}};
                     if (!view.isEmpty()) motion["applied"] = view;
+                    if (line.followingPreview()) motion["focusFrame"] = line.previewBindings.focus[line.shown];
                     line.tell({{"changed","motion"},{"to",motion}});
                 }
                 runner.resume();
@@ -132,8 +133,22 @@ void SessionPrograms::sampleClock(Line& line) {
                 return publish("The provider changed the set of moving objects.");
             if (!line.preview) return publish({});
 
-            const auto binding = line.previewLights(*sample);
             frameRequest = qint64(ticket->id);
+            if (line.followingPreview()) {
+                const auto frame = line.previewFocus(*sample);
+                if (frame.data.isEmpty() || !line.ray->rotateFocus(frameRequest,line.clock,frame))
+                    return publish("Cannot rotate this focus. Run clock pause to resolve the scene.");
+                awaitingFrame = [&line,sample,publish,frame](const QJsonObject& reply) {
+                    const auto view = reply["view"].toObject();
+                    if (!reply["ok"].toBool() || !line.followingPreview() ||
+                        !line.ray->confirmFocus(view,sample->clock,frame))
+                        return publish(reply["reason"].toString("No matching rendered focus.") +
+                                       " Run clock pause to resolve the scene.");
+                    publish({},view);
+                };
+                return frameLimit.start();
+            }
+            const auto binding = line.previewLights(*sample);
             if (binding.isEmpty() || !line.ray->previewLights(frameRequest,line.clock,sample->clock,binding))
                 return publish("Cannot bind the preview lights. Run clock pause to resolve the scene.");
             awaitingFrame = [&line,sample,publish,binding](const QJsonObject& reply) {

@@ -36,6 +36,8 @@ void SessionPose::clear() { publish({{"clock",line.clockState()}}); }
 bool SessionPose::receive(const QJsonObject& sample) { return accept(sample,false); }
 
 bool SessionPose::accept(const QJsonObject& sample, bool confirmed) {
+    // A live or delayed packet cannot advance or replace the rendered focus receipt.
+    if (!confirmed && line.followingPreview()) return false;
     const auto scene = sample["scene"].toString();
     if (!line.clock.matches(sample) || sample["sample"] != (confirmed ? "rendered" : "live") || (sample["frame"] != "world" && sample["frame"] != "scene") ||
         sample["focalLengthMm"].toDouble() <= 0 || !line.ray || !matchesScene(*line.ray,scene)) return false;

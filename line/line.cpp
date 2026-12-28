@@ -119,7 +119,7 @@ Line::Line() {
              }
              return all;
          }},
-        {"clock", "clock [set SECONDS | reset | speed RATE | play | pause | frame focus|world]", "Play at RATE simulated seconds per second (0 < RATE <= 1000000). With Ray, set an epoch first to preview primary lighting. Pause to resolve the full scene before survey or travel. On a distant view, use clock frame focus to follow the body when stepping time.",
+        {"clock", "clock [set SECONDS | reset | speed RATE | play | pause | frame focus|world]", "Play at RATE simulated seconds per second (0 < RATE <= 1000000). With Ray, set an epoch to preview surface lighting or use clock frame focus on a supported distant body to follow its rotation. Pause to resolve the full scene before survey or travel.",
          [](const QStringList&) { return Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              if (w.value(1) == "frame") return setFrame(w,said);
@@ -706,7 +706,13 @@ void Line::showing(bool browsing) {
         if (tell) tell({{"changed","passage"},{"to",passage}});
     }
     const auto is = ray && ray->shows(world.file) ? shown : QString();
-    if (!attached.isEmpty() && !departure && is != attached) attach({});
+    if (!attached.isEmpty() && !departure && is != attached) {
+        if (preview && (!ray || !ray->running())) {
+            playback.pause();
+            preview = false;
+        }
+        if (!preview) attach({});
+    }
     if (std::exchange(told, is) != is && tell) tell({{"changed", "shown"}, {"to", is}});
     const auto file = is.isEmpty() ? QString() : world.file;
     if (std::exchange(toldFile, file) != file && tell) {

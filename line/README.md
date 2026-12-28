@@ -144,10 +144,9 @@ when the scene supports a camera transfer. Focus keeps your offset and
 orientation relative to the rotating body, including camera roll. Each
 step preserves the lens. The transferred pose uses Cartesian coordinates.
 Opening another body detaches the camera. Browsing in Navigator alone
-does not move it. Return to the world frame before playing or resetting
-the clock.
+does not move it. Return to the world frame before resetting the clock.
 
-Focus works at paused, explicit epochs. The scene provider must supply
+Attach at a paused, explicit epoch. The scene provider must supply
 `render[body].focusFrame` in the same units as Ray's distant sphere.
 Navigator checks the focus, scale, geometry, epoch and scene serial on a
 completed frame. It rejects a missing frame or a change in scale and
@@ -157,6 +156,37 @@ keeps the previous checkpoint. Reopen the body if Ray reports a restore
 failure. Attached sessions carry `clock.frame` set to `focus` and
 `clock.focusId`. Restart checks the saved frame against both the regenerated
 scene and the newly rendered sphere. Older saves use the world frame.
+
+### Preview rotation while following the focus
+
+After `clock frame focus` succeeds on 334 p3 in orbit, try these commands.
+
+```text
+clock speed 2400
+clock play
+clock pause
+```
+
+Let the body rotate for a few seconds before pausing. Ray follows the
+rotating surface with the camera. The focus centre, scale, lighting and
+other geometry in Ray stay at their loaded values. Navigator samples
+the moving system at each confirmed instant. A motion event pairs the
+provider's `focusFrame` with Ray's `applied` frame and reports
+`clock.scope` as `focus-rotation-preview`.
+
+The provider's quick `previewFocus` must initially match the loaded
+`focusFrame`. Ray must advertise `epoch-focus` as a command and a
+`distant` capability. Navigator checks the camera before playback and
+requires each receipt to match the ticket, scene, original and requested
+epochs, and focused sphere. A stale ticket is ignored. A timeout or
+mismatch stops the clock at the last confirmed sample.
+
+Run `clock pause` to rebuild the full scene there, including after
+an interruption. This transfers the last confirmed camera, or the
+starting camera if no tick completed. Wait for Ray to confirm the
+replacement before switching frames, surveying or travelling. Quitting
+during a preview leaves the previous checkpoint intact. If a renderer
+or scene cannot preview rotation, step with `clock set SECONDS`.
 
 ### Play time while browsing
 

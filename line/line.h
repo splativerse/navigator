@@ -41,7 +41,10 @@ class Line {
     void previewLoaded(const QString& status);
     bool confirmPreview(const QJsonObject& view, SessionClock target);
     QJsonObject previewLights(const Line& sample) const;
-    QJsonObject previewBindings; // quick adapter offers by body, outside physical illumination
+    struct { QJsonObject lights, focus; } previewBindings; // quick offers, separate from physical data
+    std::function<void()> startClockTicks;
+    bool followingPreview() const { return preview && !attached.isEmpty(); }
+    FocusFrame previewFocus(const Line& sample) const;
     QJsonObject clockState() const;
     QString clockText() const;
     void adoptSample(Line& staged, const QJsonObject& frame = {});
@@ -144,6 +147,7 @@ class Line {
     QString attached;
     std::function<void()> commitFocus;
     QString setFrame(const QStringList& words, QString& said);
+    QString playFrame(QString& said);
     QString stepFrame(Line& staged, QString& said);
     void attach(QString id);
     QJsonObject savedClock() const;

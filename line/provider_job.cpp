@@ -40,7 +40,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
             if (!line.places) refusal = "Clock playback requires a provider for moving positions.";
             else if (line.preview && !line.playback.running())
                 refusal = "Run clock pause to resolve the interrupted preview first.";
-            else if (line.ray && line.ray->running()) {
+            else if (line.attached.isEmpty() && line.ray && line.ray->running()) {
                 if (!line.ray->canPreview(line.world.lights.size() == 2))
                     refusal = "This renderer cannot preview the loaded lights. Browse without Ray to play time.";
                 else if (!line.clock.epoch)
@@ -54,8 +54,8 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
         staged.playback = line.playback;
         staged.preview = line.preview;
         staged.attached = line.attached;
-        if (!line.attached.isEmpty() && (words[1] == "play" || words[1] == "reset"))
-            refusal = "Run clock frame world before playing or resetting time.";
+        if (!line.attached.isEmpty() && words[1] == "reset")
+            refusal = "Run clock frame world before resetting time.";
     }
     if (words.first() == "tool") {
         staged.tools = line.tools;
@@ -153,11 +153,19 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
         }
         if (!play && !staged.shown.isEmpty() && staged.world.datum != line.world.datum)
             return "Changing time would change the terrain reference. Ray kept its current scene and clock.";
-        if (!line.attached.isEmpty()) return line.stepFrame(staged,said);
+        if (!line.attached.isEmpty()) {
+            if (play) return line.playFrame(said);
+            if (pause) {
+                line.playback.pause();
+                if (line.clockChanged) line.clockChanged({});
+            }
+            return line.stepFrame(staged,said);
+        }
         const auto was = line.json();
         if (play) {
             line.preview = !staged.shown.isEmpty();
             line.playback.play(*staged.clock.epoch);
+            if (line.startClockTicks) line.startClockTicks();
         }
         if (pause) line.playback.pause();
         if (pause && staged.shown.isEmpty()) line.preview = false;
@@ -293,17 +301,18 @@ QJsonObject Line::savedClock() const {
 
 QJsonObject Line::clockState() const {
     auto state = savedClock();
-    if (preview) state["scope"] = Ray::previewScope(world.lights.size() == 2);
+    if (preview) state["scope"] = followingPreview() ? FocusFrame::previewScope() : Ray::previewScope(world.lights.size() == 2);
     if (playback.running()) state["paused"] = false;
     if (playback.running() || playback.speed() != 1) state["speed"] = playback.speed();
     return state;
 }
 
 QString Line::clockText() const {
-    if (!attached.isEmpty()) return clock.text() + " · following " + attached;
+    if (!attached.isEmpty() && !preview) return clock.text() + " · following " + attached;
     if (preview) return QString::number(clock.epoch.value_or(0),'g',12) +
         (playback.running() ? " s · playing" : " s · stopped") +
-        (world.lights.size() == 2 ? " · two-light preview" : " · primary light preview") +
+        (followingPreview() ? " · following " + attached + " rotation only" :
+         world.lights.size() == 2 ? " · two-light preview" : " · primary light preview") +
         " · speed " + QString::number(playback.speed(),'g',12) +
         " · clock pause resolves the full scene";
     if (!playback.running() && playback.speed() == 1) return clock.text();

@@ -27,12 +27,14 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args, system=None, canonical=False, preview=False, pair=None, focus=False, wrong_turn=False):
+def viewer(folder, *args, system=None, canonical=False, preview=False, pair=None, focus=False, wrong_turn=False, rotate=False):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
     if focus:
         (folder / "focus").touch()
+    if rotate:
+        (folder / "rotating").touch()
     if wrong_turn:
         (folder / "wrong-turn").touch()
     if canonical:
@@ -582,3 +584,91 @@ with TemporaryDirectory() as tmp:
         client.send("go p5 orbit")
         loaded(client, 2)
         assert changed(client.heard(), "session")[-1]["clock"] == clock(2400)
+
+
+def play_focus(host, client):
+    client.send("clock set 0")
+    client.send("go p3 orbit")
+    loaded(client)
+    distant_live(host, client, 0)
+    client.send("clock frame focus")
+    loaded(client, 2)
+    client.send("clock speed 2400")
+    client.send("clock play")
+
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    with viewer(root / "no-rotation", system="334", focus=True) as host:
+        client = Visitor(host.folder / "s", "legacy")
+        play_focus(host, client)
+        until(lambda: any("rotation preview" in s for s in all_of(client.heard(), "refused")), "legacy preview allowed")
+        assert '["epoch-focus",' not in host.read("ray.in")
+        finish(host, client, 1)
+
+    with viewer(root / "rotation", "--restore", system="334", focus=True, rotate=True) as host:
+        client = Visitor(host.folder / "s", "spin")
+        play_focus(host, client)
+        until(lambda: len(changed(client.heard(), "motion")) >= 2, "no focus receipts")
+        assert not all_of(client.heard(), "refused")
+        client.send("clock frame world")
+        client.send("survey")
+        until(lambda: len([s for s in all_of(client.heard(), "refused") if "clock pause" in s]) == 2,
+              "preview allowed survey or frame switch")
+        assert '["scene",' not in host.read("ray.in")
+        client.send("clock pause")
+        loaded(client, 4)
+        motion = changed(client.heard(), "motion")
+        for event in motion:
+            stamp, view, focus = event["clock"], event["applied"], event["focusFrame"]
+            assert stamp["scope"] == view["epochScope"] == "focus-rotation-preview" and not stamp["paused"]
+            assert stamp["frame"] == "focus" and stamp["focusId"] == view["body"] == focus["id"] == "p3"
+            assert stamp["seconds"] == view["epochSeconds"] == focus["epochSeconds"] > 0
+            assert view["sceneEpochSeconds"] == 0 and view["sceneSerial"] == 41
+            sphere, = view["distant"]["spheres"]
+            assert all(focus[key] == sphere[key] for key in ("center","radius","axis","turnDeg"))
+        assert motion[0]["focusFrame"]["turnDeg"] != focus["turnDeg"]
+        assert host.read("ray.in").count('["scene",') == 1
+        paused = frame_clock(stamp["seconds"])
+        assert changed(client.heard(), "session")[-1]["clock"] == dict(paused,speed=2400)
+        finish(host, client, 1)
+    path, = (root / "profile").glob("sessions/*/session.json")
+    saved = json.loads(path.read_bytes())
+    assert saved["clock"] == paused and saved["anchor"]["focusFrame"] == focus
+    assert "epochScope" not in saved["camera"] and saved["camera"]["sceneSerial"] == 42
+    assert math.dist(saved["camera"]["position"], view["position"]) < 1e-6
+    assert saved["camera"]["focalLengthMm"] == 48 and saved["camera"]["exposureStops"] == -2.25
+
+    with viewer(root / "resume-spin", "--restore", system="334", focus=True, rotate=True) as host:
+        client = Visitor(host.folder / "s", "again")
+        loaded(client)
+        assert changed(client.heard(), "session")[-1]["clock"] == paused
+        client.send("clock play")
+        until(lambda: changed(client.heard(), "motion"), "restart lost the attached frame")
+        finish(host, client)
+    assert json.loads(path.read_bytes()) == saved
+
+    # The renderer advanced and moved its camera. A bad first receipt must
+    # never become the source for a reload of the original scene.
+    for bad in ("bad-turn", "bad-serial", "bad-scene-epoch", "lost-focus"):
+        with viewer(root / bad, system="334", focus=True, rotate=True) as host:
+            (host.folder / bad).touch()
+            client = Visitor(host.folder / "s", "stop")
+            play_focus(host, client)
+            if bad == "lost-focus":
+                until(lambda: '["epoch-focus",' in host.read("ray.in"), "no outstanding rotation")
+                client.send("\x1b")
+            until(lambda: any("Clock paused" in r for r in all_of(client.heard(), "refused")), bad)
+            assert not changed(client.heard(), "motion")
+            assert changed(client.heard(), "session")[-1]["clock"] == dict(
+                frame_clock(0), scope="focus-rotation-preview", speed=2400)
+            client.send("clock pause")
+            loaded(client, 4)
+            commands = [json.loads(s) for s in host.read("ray.in").splitlines()]
+            assert [c[1] for c in commands if c[0] == "scene"] == [host.read("ray.args").splitlines()[-1]]
+            token, = [c[1] for c in commands if c[0] == "restore-view"]
+            restored = json.loads(base64.urlsafe_b64decode(token + "==="))
+            assert math.dist(restored["position"], [1,2,3]) < 1e-6
+            assert not {"epochSeconds","epochScope","sceneEpochSeconds","sceneSerial","distant"}.intersection(restored)
+            assert changed(client.heard(), "session")[-1]["clock"] == dict(frame_clock(0),speed=2400)
+            finish(host, client, 1)

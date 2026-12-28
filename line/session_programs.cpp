@@ -17,6 +17,7 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, con
         frameLimit.stop();
         std::exchange(awaitingFrame, {})(reply);
     };
+    line.startClockTicks = [this] { ticks.start(); };
     ticks.setInterval(250);
     ticks.setTimerType(Qt::PreciseTimer);
     ticks.callOnTimeout([this,&line] { sampleClock(line); });
@@ -58,7 +59,6 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, con
             const auto ok = job->finish(line,from,pane,typed,cancelled,moreEdits);
             if (!ok) line.flushFollow();
             if (!line.playback.running()) ticks.stop();
-            else if (!ticks.isActive()) ticks.start();
             line.preparing = {};
             line.tell({{"changed","preparing"},{"to",line.preparing}});
             if (auto next = std::exchange(restored, {}); next && !next(ok)) return;
