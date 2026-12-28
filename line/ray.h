@@ -54,7 +54,9 @@ class Ray {
     std::function<void(const QString&)> acknowledged;
     std::function<void(const QJsonObject&)> epochReply;
     qint64 sceneSerial = 0; // from a checked observer packet for this load
-    bool previewSun(qint64 id, SessionClock before, SessionClock after, const QJsonObject& sun);
+    static QString previewScope(bool pair) { return pair ? "directional-light-preview" : "primary-light-preview"; }
+    bool canPreview(bool pair) const;
+    bool previewLights(qint64 id, SessionClock before, SessionClock after, const QJsonObject& binding);
     bool confirmSun(const QJsonObject& view, SessionClock target, const SurfaceDatum& datum);
     QString checkFocus(const FocusFrame& current, const QString& file = {}, SessionClock clock = {}, FocusFrame destination = {});
     void highlight(const QString& id);
@@ -109,7 +111,9 @@ class Ray {
     struct Receipt { QString file; SessionClock clock; };
     QList<Receipt> unanswered; // scene requests in probe order
     SessionClock requested, active;
-    std::optional<double> pendingSun;
+    std::atomic_bool pairedEpoch{false};
+    struct LightRequest { double seconds; QString scope; };
+    std::optional<LightRequest> pendingSun;
     QElapsedTimer since;    // it loads
     void begin(const QString& file, SessionClock clock = {});
     void finish(const QString& how);

@@ -346,7 +346,7 @@ int main(int argc, char** argv) {
         const auto reply = looks(bodies, QStringList{"--quick"} + session.clock.arguments());
         const auto unavailable = QString("This provider could not resolve the selected epoch.");
         if (reply.code && session.clock.epoch) return unavailable;
-        QJsonObject worlds, notes, lights, positions, debris;
+        QJsonObject worlds, notes, lights, positions, debris, offers;
         for (const auto& row : reply.out.split('\n')) {
             if (row.trimmed().isEmpty()) continue;
             const auto o = QJsonDocument::fromJson(row).object();
@@ -358,6 +358,7 @@ int main(int argc, char** argv) {
                 for (const auto& light : o["illumination"].toArray())
                     if (light.toObject().contains("epochSeconds") && !session.clock.matches(light.toObject())) return unavailable;
                 lights[id] = o["illumination"];
+                if (o["previewLights"].isObject()) offers[id] = o["previewLights"];
             }
             const auto sample = o["debris"].toObject();
             if (sample["frame"] == "parent" && sample["seconds"] == session.clock.epoch.value_or(0)
@@ -368,6 +369,7 @@ int main(int argc, char** argv) {
         if (session.clock.epoch && reply.out.trimmed().isEmpty()) return unavailable;
         session.worlds = worlds;
         session.illumination = lights;
+        session.previewBindings = offers;
         session.placeNotes = notes;
         session.debris = debris;
         session.positions = positions;
@@ -458,6 +460,10 @@ int main(int argc, char** argv) {
         }
         Line::Scene out{file, o["ground"].toString(), list("places"), list("said"), {},o["illumination"].toArray()};
         out.datum = *datum;
+        if (ground) {
+            out.previewLights = o["previewLights"].toObject();
+            out.directionalLights = o["directionalLights"].toArray();
+        }
         if (!ground && clock.epoch)
             out.focus.data = o["render"].toObject()[of].toObject()["focusFrame"].toObject();
         if (const auto s = o["stand"].toObject(); !s.isEmpty())

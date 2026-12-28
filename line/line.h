@@ -40,7 +40,8 @@ class Line {
     bool preview = false; // incomplete scene until clock pause resolves the full snapshot
     void previewLoaded(const QString& status);
     bool confirmPreview(const QJsonObject& view, SessionClock target);
-    QJsonObject previewSun(const QString& id) const;
+    QJsonObject previewLights(const Line& sample) const;
+    QJsonObject previewBindings; // quick adapter offers by body, outside physical illumination
     QJsonObject clockState() const;
     QString clockText() const;
     void adoptSample(Line& staged, const QJsonObject& frame = {});
@@ -99,6 +100,8 @@ class Line {
         std::optional<Ray::Goal> spot = {}; // if the place is not one of these
         SurfaceDatum datum = {};
         FocusFrame focus = {};
+        QJsonObject previewLights = {}; // full scene's numeric offer
+        QJsonArray directionalLights = {}; // slots present in the loaded scene
     };
     std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place, SessionClock)> scene; // the hour can depend on the place
     std::function<decltype(scene)()> workerScene; // freeze renderer capabilities on the session thread

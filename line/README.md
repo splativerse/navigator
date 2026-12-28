@@ -187,13 +187,28 @@ the existing paused clock.
 
 ### Preview surface illumination in Ray
 
-At a paused physical instant with a supported single-light scene open,
-try `clock speed 3600` followed by `clock play`. A motion event carries
-the graph sample and the matching completed frame in `applied`. Its
-`primary-light-preview` scope identifies a partial update. The primary
-light and anchored sea phases change while distant geometry and thermal
-inputs retain their loaded values. You can inspect graph sites while
-playing. Live surveys and movement between systems require a full scene.
+At a paused physical instant with a supported surface scene open, try
+`clock speed 3600` followed by `clock play`. A motion event carries the
+graph sample and the matching completed frame in `applied`. Read
+`clock.scope` to see which parts of the scene update.
+
+| Scope | Changes during playback |
+| --- | --- |
+| `primary-light-preview` | The primary light and anchored sea phases |
+| `directional-light-preview` | Both direct lights on dry, airless terrain, including the second light’s local hard shadows |
+
+For a two-light example, start system 406 with `--with companions`, run
+`clock set 0`, then `go p1.m1 orbit`. Wait for Ray to display the moon
+before starting playback. The scene adapter supplies the source identities
+and the numeric settings for both lights. Ray must advertise `epoch-lights`
+in its commands and its directional capabilities. Navigator checks both
+slots in `applied.terrain.directionalLights` against the requested frame.
+A missing source or a changed shadow policy stops playback at the last
+confirmed instant.
+
+Distant geometry and thermal inputs retain their loaded values. You can
+inspect graph sites while playing. Live surveys and movement between
+systems require a full scene.
 
 Use `clock pause` to load that scene at the last confirmed observation.
 Wait for the viewer to restore the camera before surveying. After a failed

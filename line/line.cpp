@@ -602,6 +602,7 @@ void Line::adoptData(Line& initial) {
     neighborhood = std::move(initial.neighborhood);
     worlds = std::move(initial.worlds);
     illumination = std::move(initial.illumination);
+    previewBindings = std::move(initial.previewBindings);
     placeNotes = std::move(initial.placeNotes);
     letThrough();
 }
@@ -1009,7 +1010,8 @@ QJsonObject Line::json() const {
         }
     }
     auto lights = illumination;
-    if (!shown.isEmpty() && !world.lights.isEmpty() && ray && ray->shows(world.file)) lights[shown] = world.lights;
+    // During playback the last acknowledged sample supersedes the loaded scene.
+    if (!preview && !shown.isEmpty() && !world.lights.isEmpty() && ray && ray->shows(world.file)) lights[shown] = world.lights;
     QJsonObject actions;
     static const QRegularExpression token("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\\z");
     for (const auto& b : bodies) {

@@ -2,17 +2,42 @@
 #include "line.h"
 
 namespace {
-bool applied(const QJsonObject& sun, const QJsonObject& terrain) {
-    const auto close = [](QJsonValue a, QJsonValue b) {
-        return a.isDouble() && b.isDouble() &&
-            std::abs(a.toDouble() - b.toDouble()) <= 1e-5 * std::max(1., std::abs(a.toDouble()));
-    };
-    const auto triple = [&](const char* key, const char* field) {
-        const auto a = sun[key].toArray(), b = terrain[field].toArray();
-        return a.size() == 3 && b.size() == 3 &&
-            close(a[0],b[0]) && close(a[1],b[1]) && close(a[2],b[2]);
-    };
-    return triple("towardWorld","primaryTowardWorld") && triple("color","primaryColor") &&
+bool close(QJsonValue a, QJsonValue b) {
+    return a.isDouble() && b.isDouble() &&
+        std::abs(a.toDouble() - b.toDouble()) <= 2e-6 * std::max(1., std::abs(a.toDouble()));
+}
+
+bool triple(QJsonValue x, QJsonValue y) {
+    const auto a = x.toArray(), b = y.toArray();
+    return a.size() == 3 && b.size() == 3 &&
+        close(a[0],b[0]) && close(a[1],b[1]) && close(a[2],b[2]);
+}
+
+// Ray reports logical slots. Source identifiers stay with the provider.
+bool matchesPair(const QJsonObject& binding, const QJsonArray& entries, bool checkIds) {
+    if (entries.size() != 2) return false;
+    for (int i : {0,1}) {
+        const auto source = binding[i ? "directional" : "primary"].toObject();
+        const auto actual = entries[i].toObject();
+        const auto intensity = source["intensity"];
+        // Faint companions need a relative comparison, including below 1e-6.
+        if (actual["slot"] != i || !actual["enabled"].toBool() ||
+            actual["shadow"] != (i ? "local-hard" : "primary") ||
+            (checkIds && source["id"] != actual["id"]) ||
+            !triple(source["towardWorld"],actual["towardWorld"]) || !triple(source["color"],actual["color"]) ||
+            !(intensity.toDouble() > 0) || !actual["intensity"].isDouble() ||
+            std::abs(intensity.toDouble() - actual["intensity"].toDouble()) > 2e-6 * intensity.toDouble())
+            return false;
+    }
+    return true;
+}
+
+bool applied(const QJsonObject& binding, const QJsonObject& terrain) {
+    const auto sun = binding["primary"].toObject();
+    if (binding.contains("directional") &&
+        (terrain["epochScope"] != Ray::previewScope(true) ||
+         !matchesPair(binding,terrain["directionalLights"].toArray(),false))) return false;
+    return triple(sun["towardWorld"],terrain["primaryTowardWorld"]) && triple(sun["color"],terrain["primaryColor"]) &&
         close(sun["ambient"],terrain["primaryAmbient"]) &&
         close(sun["intensity"],terrain["primaryIntensity"]) &&
         close(sun["radiusDeg"],terrain["primaryRadiusDeg"]);
@@ -25,12 +50,34 @@ bool Line::confirmPreview(const QJsonObject& view, SessionClock target) {
 
 // The binding belongs to the adapter. Never infer display parameters
 // from astronomical flux or silently substitute a different light.
-QJsonObject Line::previewSun(const QString& id) const {
-    const auto sources = illumination[id].toArray();
-    if (sources.size() != 1) return {};
-    const auto source = sources.first().toObject();
-    if (!clock.epoch || !clock.matches(source)) return {};
-    return source["previewSun"].toObject();
+QJsonObject Line::previewLights(const Line& sample) const {
+    const auto sources = sample.illumination[shown].toArray();
+    if (!sample.clock.epoch || world.ground.isEmpty() || sources.size() != world.lights.size() ||
+        (sources.size() != 1 && sources.size() != 2)) return {};
+    for (int i = 0; i < sources.size(); ++i) {
+        const auto source = sources[i].toObject();
+        if (source["id"].toString().isEmpty() || source["id"] != world.lights[i].toObject()["id"] ||
+            !sample.clock.matches(source)) return {};
+    }
+    if (sources.size() == 1) {
+        const auto sun = sources[0].toObject()["previewSun"].toObject();
+        if (sun.isEmpty() || !world.lights[0].toObject().contains("previewSun")) return {};
+        return {{"primary",sun}};
+    }
+    // Quick offers never create new slots. Start only on an actual paired
+    // scene, then keep the loaded identities and shadow policies until pause.
+    const auto binding = sample.previewBindings[shown].toObject();
+    const auto secondary = binding["directional"].toObject();
+    if (!matchesPair(world.previewLights,world.directionalLights,true) ||
+        (!preview && binding != world.previewLights) ||
+        secondary["slot"] != 1 || !secondary["enabled"].toBool() || secondary["shadow"] != "local-hard" ||
+        sources[0].toObject()["id"] == sources[1].toObject()["id"]) return {};
+    for (int i : {0,1}) {
+        const auto source = sources[i].toObject(), slot = binding[i ? "directional" : "primary"].toObject();
+        if (source["id"] != slot["id"] || !triple(source["toward"],slot["towardWorld"]) ||
+            !(slot["intensity"].toDouble() > 0)) return {};
+    }
+    return binding;
 }
 
 // A tick never writes a temporary scene or reloads the renderer.
@@ -85,15 +132,10 @@ void SessionPrograms::sampleClock(Line& line) {
                 return publish("The provider changed the set of moving objects.");
             if (!line.preview) return publish({});
 
-            const auto binding = sample->previewSun(line.shown);
-            const auto source = [](const Line& owner, const QString& id) {
-                return owner.illumination[id].toArray().at(0).toObject()["id"].toString();
-            };
-            const auto name = source(line,line.shown);
+            const auto binding = line.previewLights(*sample);
             frameRequest = qint64(ticket->id);
-            if (binding.isEmpty() || name.isEmpty() || name != source(*sample,line.shown) ||
-                !line.ray->previewSun(frameRequest,line.clock,sample->clock,binding))
-                return publish("Cannot bind the preview light. Run clock pause to resolve the scene.");
+            if (binding.isEmpty() || !line.ray->previewLights(frameRequest,line.clock,sample->clock,binding))
+                return publish("Cannot bind the preview lights. Run clock pause to resolve the scene.");
             awaitingFrame = [&line,sample,publish,binding](const QJsonObject& reply) {
                 const auto view = reply["view"].toObject();
                 if (!reply["ok"].toBool() || !applied(binding,view["terrain"].toObject()) ||

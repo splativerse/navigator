@@ -35,6 +35,8 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     if os.path.exists("{folder}/overlay"): print("  overlay LAYER on/off")
     if os.path.exists("{folder}/epoch"): print("  view-sample\\n  restore-view TOKEN")
     if os.path.exists("{folder}/preview"): print("  epoch-sun REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS")
+    if os.path.exists("{folder}/pair") and not os.path.exists("{folder}/no-pair-command"):
+        print("  epoch-lights REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS U V W RED GREEN BLUE POWER")
     if os.path.exists("{folder}/tool-pose"): print("  barrier TOKEN")
     if os.path.exists("{folder}/crossing"): print("  pose X Y Z FX FY FZ UX UY UZ FOCAL [SECONDS]\\n  stop-flight")
     if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]\\n  hud [MODE]")
@@ -45,7 +47,10 @@ if "--help" in sys.argv:
     sys.exit()
 if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
     if os.path.exists("{folder}/launch"): print("viewpoint launch")
-    if os.path.exists("{folder}/focus"):
+    if os.path.exists("{folder}/pair"):
+        print("planet ground height-map radius bare ice air cover-zero\\nsun toward\\ndistant light\\nfar-lights")
+        print("directional toward color intensity shadow epoch-lights")
+    elif os.path.exists("{folder}/focus"):
         print("planet ground\\nsun toward\\ndistant light track focus\\nfar-lights")
     elif os.path.exists("{folder}/canonical"):
         print("planet ground frame-canonical\\nsun toward color intensity ambient radius\\ndistant at r color light focus\\ncamera\\nviewpoint\\nphysics\\nrender")
@@ -76,10 +81,12 @@ for line in sys.stdin:
             import base64
             restored = json.loads(base64.urlsafe_b64decode(json.loads(line)[1] + "==="))
         if line.startswith('["restore-view",') and not os.path.exists("{folder}/silent"): print("Ray restored view", flush=True)
-        advancing = line.startswith('["epoch-sun",')
+        advancing = line.startswith(('["epoch-sun",', '["epoch-lights",'))
         if advancing:
             command = json.loads(line)
-            assert len(command) == 14 and command[2] == serial
+            pair = command[0] == "epoch-lights"
+            assert len(command) == (21 if pair else 14) and command[2] == serial
+            assert pair == ("(directional " in open(scene).read())
             assert command[3] == (preview[4] if preview else epoch["epochSeconds"])
             preview = command
         if advancing or line.startswith('["view-sample"'):
@@ -108,12 +115,23 @@ for line in sys.stdin:
                             bodyRadius=sphere["radius"], metresPerUnit=scale,
                             distant=dict(focusId=sphere["id"], spheres=[sphere], metresPerUnit=scale), **epoch)
             if preview:
+                radius = view["terrain"].get("referenceRadiusM", 6371000)
                 view.update(epochScope="primary-light-preview", sceneEpochSeconds=epoch["epochSeconds"],
                             epochSeconds=preview[4], lastRecordedFrame=5 + preview[1])
                 view["terrain"].update(epochSeconds=preview[4], primaryEnabled=True, primaryTowardWorld=preview[5:8],
                     primaryColor=preview[8:11], primaryIntensity=preview[11], primaryAmbient=preview[12],
-                    primaryRadiusDeg=preview[13], referenceRadiusM=6371000)
+                    primaryRadiusDeg=preview[13], referenceRadiusM=radius)
+                if preview[0] == "epoch-lights":
+                    view["epochScope"] = view["terrain"]["epochScope"] = "directional-light-preview"
+                    view["terrain"]["sceneEpochSeconds"] = epoch["epochSeconds"]
+                    view["terrain"]["directionalLights"] = [
+                        dict(slot=0, enabled=True, towardWorld=preview[5:8], color=preview[8:11],
+                             intensity=preview[11], shadow="primary"),
+                        dict(slot=1, enabled=True, towardWorld=preview[14:17], color=preview[17:20],
+                             intensity=preview[20], shadow="local-hard")]
             if advancing:
+                if os.path.exists("{folder}/bad-shadow"):
+                    view["terrain"]["directionalLights"][1]["shadow"] = "off"
                 # A delayed rejection for another ticket cannot consume the pending reply.
                 print("Ray epoch", json.dumps(dict(requestId=preview[1]+1000, ok=False, reason="stale ticket")), flush=True)
                 if os.path.exists("{folder}/bad-ack"):

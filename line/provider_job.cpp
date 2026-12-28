@@ -41,13 +41,12 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
             else if (line.preview && !line.playback.running())
                 refusal = "Run clock pause to resolve the interrupted preview first.";
             else if (line.ray && line.ray->running()) {
-                if (!Ray::knows("epoch-sun") || !Ray::knows("restore-view") || !Ray::knows("view-sample"))
-                    refusal = "This renderer supports clock playback only while browsing without Ray.";
+                if (!line.ray->canPreview(line.world.lights.size() == 2))
+                    refusal = "This renderer cannot preview the loaded lights. Browse without Ray to play time.";
                 else if (!line.clock.epoch)
                     refusal = "Run clock set 0 and wait for the physical scene before playing.";
-                else if (line.previewSun(line.shown).isEmpty() || line.world.ground.isEmpty() ||
-                         line.world.lights.size() != 1 || !line.world.lights.first().toObject().contains("previewSun"))
-                    refusal = "This view lacks a single resolved surface light. Browse without Ray to play time.";
+                else if (line.previewLights(line).isEmpty())
+                    refusal = "This view lacks matching surface light bindings. Browse without Ray to play time.";
                 else if (line.ray->sceneSerial <= 0)
                     refusal = "Wait for the first camera sample before playing.";
             }
@@ -100,6 +99,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     staged.neighborhood = line.neighborhood;
     staged.nextPage = line.nextPage;
     staged.worlds = line.worlds;
+    staged.previewBindings = line.previewBindings;
     staged.illumination = line.illumination;
     staged.debris = line.debris;
     staged.positions = line.positions;
@@ -276,6 +276,7 @@ void Line::adoptSample(Line& staged, const QJsonObject& frame) {
     debris = std::move(staged.debris);
     positions = std::move(staged.positions);
     illumination = std::move(staged.illumination);
+    previewBindings = std::move(staged.previewBindings);
     placeNotes = std::move(staged.placeNotes);
     clock = staged.clock;
     if (clockChanged) clockChanged(frame);
@@ -292,7 +293,7 @@ QJsonObject Line::savedClock() const {
 
 QJsonObject Line::clockState() const {
     auto state = savedClock();
-    if (preview) state["scope"] = "primary-light-preview";
+    if (preview) state["scope"] = Ray::previewScope(world.lights.size() == 2);
     if (playback.running()) state["paused"] = false;
     if (playback.running() || playback.speed() != 1) state["speed"] = playback.speed();
     return state;
@@ -302,7 +303,8 @@ QString Line::clockText() const {
     if (!attached.isEmpty()) return clock.text() + " · following " + attached;
     if (preview) return QString::number(clock.epoch.value_or(0),'g',12) +
         (playback.running() ? " s · playing" : " s · stopped") +
-        " · primary light preview · speed " + QString::number(playback.speed(),'g',12) +
+        (world.lights.size() == 2 ? " · two-light preview" : " · primary light preview") +
+        " · speed " + QString::number(playback.speed(),'g',12) +
         " · clock pause resolves the full scene";
     if (!playback.running() && playback.speed() == 1) return clock.text();
     const auto seconds = QString::number(clock.epoch.value_or(0),'g',12);

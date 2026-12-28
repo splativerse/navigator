@@ -1,6 +1,8 @@
 """Browsing and paused simulation time are independent of Ray tracks and flight duration."""
 import base64
 import json
+import math
+import re
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,7 +27,7 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args, system=None, canonical=False, preview=False, focus=False, wrong_turn=False):
+def viewer(folder, *args, system=None, canonical=False, preview=False, pair=None, focus=False, wrong_turn=False):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
@@ -35,7 +37,10 @@ def viewer(folder, *args, system=None, canonical=False, preview=False, focus=Fal
         (folder / "wrong-turn").touch()
     if canonical:
         (folder / "canonical").touch()
-    if preview:
+    if pair:
+        (folder / "pair").touch()
+        (folder / pair).touch()
+    if preview or pair:
         (folder / "preview").touch()
     return Whole(folder, "--settings", folder.parent / "profile", *args, system=system)
 
@@ -56,6 +61,15 @@ def play_surface(host, client):
     live = dict(sample="live", frame="world", scene=scene, sceneSerial=41, epochSeconds=0,
                 position=[1,2,3], forward=[1,0,0], up=[0,0,1], focalLengthMm=48,
                 terrain=dict(epochSeconds=0, referenceRadiusM=6371000))
+    if (host.folder / "pair").exists():
+        planet = next(line for line in Path(scene).read_text().splitlines() if line.startswith("(planet "))
+        source, radius = re.search(r'\(height-map "[^"]+" "([^"]+)" .*?\(radius (\d+)\)', planet).groups()
+        camera = dict(position=[0, 0, int(radius)+5000000], target=[4, 0, int(radius)+5000000],
+                      heightM=5000000, address=f"1-map-{source}-r{radius}@0,0,5000000,0,0",
+                      terrain=dict(referenceRadiusM=int(radius)))
+        (host.folder / "view.json").write_text(json.dumps(camera))
+        live.update(camera)
+        live["terrain"]["epochSeconds"] = 0
     renderer = Visitor(host.folder / "s", "ray-viewer")
     renderer.send("@observer " + json.dumps(live))
     # A late pose from another load of the same scene must not replace the serial.
@@ -73,7 +87,8 @@ def resolve_surface(host, client):
     scene, = [c[1] for c in commands if c[0] == "scene"]
     token = [c[1] for c in commands if c[0] == "restore-view"][-1]
     camera = json.loads(base64.urlsafe_b64decode(token + "==="))
-    assert camera["position"] == [1,2,3] and camera["rolled"] and camera["timeSeconds"] == 4.5
+    expected = json.loads(host.read("view.json") or "{}").get("position", [1,2,3])
+    assert camera["position"] == expected and camera["rolled"] and camera["timeSeconds"] == 4.5
     assert not {"scene", "sceneSerial", "epochSeconds", "epochScope", "sceneEpochSeconds"}.intersection(camera)
     return scene
 
@@ -141,6 +156,49 @@ with TemporaryDirectory() as tmp:
         finish(host, client, status=1)
     saved = json.loads(path.read_bytes())
     assert saved["clock"] == paused and "epochScope" not in saved["camera"]
+
+
+# Both stars use one receipt. Keep the old epoch on a wrong shadow, even
+# when the primary is correct and Ray has advanced its rendered camera.
+for mode in ("paired", "bad-shadow", "no-pair-command"):
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "test"
+        with viewer(folder, "--with", "companions", "--plate", "unused", system="406", pair=mode) as host:
+            client = Visitor(folder / "s", mode)
+            client.send("clock set 0")
+            client.send("go p1.m1 orbit")
+            original = play_surface(host, client)
+            if mode == "no-pair-command":
+                until(lambda: all_of(client.heard(), "refused"), "accepted a static-only pair")
+                assert '["epoch-' not in host.read("ray.in")
+                finish(host, client, status=1)
+            elif mode == "bad-shadow":
+                until(lambda: any(e.get("from") == "clock" and "refused" in e for e in client.heard()),
+                      "an unconfirmed secondary shadow was published")
+                assert not changed(client.heard(), "motion")
+                assert resolve_surface(host, client) == original
+                finish(host, client, status=1)
+            else:
+                until(lambda: len(changed(client.heard(), "motion")) >= 2, "no paired motion")
+                late = Visitor(folder / "s", "late")
+                now = until(late.heard, "no preview snapshot")[0]["now"]
+                lights = now["illumination"]["p1.m1"]
+                assert all(light["epochSeconds"] == now["session"]["clock"]["seconds"] > 0 for light in lights)
+                assert '["scene",' not in host.read("ray.in")
+                assert resolve_surface(host, client) != original
+                motion = changed(client.heard(), "motion")
+                for tick in motion:
+                    frame, stamp = tick["applied"], tick["clock"]
+                    assert frame["epochScope"] == stamp["scope"] == "directional-light-preview"
+                    assert frame["epochSeconds"] == stamp["seconds"] > 0
+                    lights = tick["illumination"]["p1.m1"]
+                    assert [v["id"] for v in lights] == ["star", "s1"]
+                    for slot, light in enumerate(lights):
+                        actual = frame["terrain"]["directionalLights"][slot]
+                        assert actual["slot"] == slot and actual["shadow"] == ("primary", "local-hard")[slot]
+                        assert math.dist(light["toward"], actual["towardWorld"]) < 2e-6
+                assert changed(client.heard(), "session")[-1]["clock"] == clock(motion[-1]["clock"]["seconds"])
+                finish(host, client)
 
 
 with TemporaryDirectory() as tmp:

@@ -39,12 +39,13 @@ QString Line::stepFrame(Line& staged, QString& said) {
     commitFocus = [this, scene=staged.world, time=staged.clock,
                    places=std::move(staged.worlds), notes=std::move(staged.placeNotes),
                    lights=std::move(staged.illumination), bodies=std::move(staged.positions),
-                   members=std::move(staged.debris)]() mutable {
+                   offers=std::move(staged.previewBindings), members=std::move(staged.debris)]() mutable {
         const auto was = json();
         world = std::move(scene);
         worlds = std::move(places);
         placeNotes = std::move(notes);
         illumination = std::move(lights);
+        previewBindings = std::move(offers);
         positions = std::move(bodies);
         debris = std::move(members);
         adoptClock(time);

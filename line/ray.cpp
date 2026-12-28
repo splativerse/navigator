@@ -276,10 +276,10 @@ void Ray::sampledView(QJsonObject view) {
     const auto terrain = view.value("terrain");
     // A timed-out light update may still have reached the renderer.
     // Only the camera can be recovered from that exact outstanding tick.
-    const bool pending = pendingSun && view["epochSeconds"] == *pendingSun &&
+    const bool pending = pendingSun && view["epochSeconds"] == pendingSun->seconds &&
         view["sceneSerial"].toInteger() == sceneSerial && sceneSerial > 0 &&
-        view["epochScope"] == "primary-light-preview" && requested.epoch &&
-        view["sceneEpochSeconds"] == *requested.epoch && terrain.toObject()["epochSeconds"] == *pendingSun;
+        view["epochScope"] == pendingSun->scope && requested.epoch &&
+        view["sceneEpochSeconds"] == *requested.epoch && terrain.toObject()["epochSeconds"] == pendingSun->seconds;
     const bool matched = active.matches(view) && (!terrain.isObject() || active.matches(terrain.toObject()));
     if (view["scene"] != scene || !(matched || pending) || !validCamera(view) || !next.datum.matches(view)) {
         retry = next.file;
@@ -388,7 +388,7 @@ QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
-    if (args[0] == "epoch-sun") return "Use clock play to keep the session and Ray at the same instant.";
+    if (args[0] == "epoch-sun" || args[0] == "epoch-lights") return "Use clock play to keep the session and Ray at the same instant.";
     if (transferring()) {
         // A script must observe the new camera, including the asynchronous
         // interval before its scene command can be sent.
@@ -490,6 +490,7 @@ void Ray::land() {
 
 QString Ray::forms(const QString& program) {
     launchViewpoint = false;
+    pairedEpoch = false;
     QProcess ask;
     ask.start(program, {"--forms"});
     if (!ask.waitForStarted(2000)) return {};
@@ -499,6 +500,7 @@ QString Ray::forms(const QString& program) {
     const auto advertised = QString::fromUtf8(ask.readAllStandardOutput());
     for (const auto& line : advertised.split('\n')) {
         const auto words = line.simplified().split(' ');
+        if (words.first() == "directional" && words.contains("epoch-lights")) pairedEpoch = true;
         if (words.first() == "viewpoint" && words.contains("launch")) launchViewpoint = true;
     }
     return advertised;
@@ -535,6 +537,7 @@ bool Ray::knows(const QString& word) { return word == "scene" || told().words.kn
 QStringList Ray::words() {
     auto names = told().words.names();
     names.removeAll("epoch-sun"); // private transport, advertised by the standalone viewer
+    names.removeAll("epoch-lights");
     return names;
 }
 QString Ray::help(const QString& about) { return about.isEmpty() && words().isEmpty() ? silent().trimmed() : told().words.help(about); }
@@ -577,19 +580,32 @@ std::pair<std::string, std::vector<std::string>> Ray::complete(const std::string
     return {(before + common).toStdString(), common == start ? offers() : std::vector<std::string>()};
 }
 
-bool Ray::previewSun(qint64 id, SessionClock before, SessionClock after, const QJsonObject& sun) {
+bool Ray::canPreview(bool pair) const {
+    return knows("restore-view") && knows("view-sample") &&
+        (pair ? pairedEpoch && knows("epoch-lights") : knows("epoch-sun"));
+}
+
+bool Ray::previewLights(qint64 id, SessionClock before, SessionClock after, const QJsonObject& binding) {
+    const bool pair = binding.contains("directional");
     if (!running() || !ready || transferring() || since.isValid() || !next.file.isEmpty() ||
-        sceneSerial <= 0 || active != before || !before.epoch || !after.epoch) return false;
-    QJsonArray command{"epoch-sun",id,sceneSerial,*before.epoch,*after.epoch};
-    for (const auto key : {"towardWorld","color"}) {
-        const auto values = sun[key].toArray();
-        if (values.size() != 3) return false;
-        for (const auto v : values) command.append(v);
-    }
-    for (const auto key : {"intensity","ambient","radiusDeg"}) command.append(sun[key]);
+        sceneSerial <= 0 || active != before || !before.epoch || !after.epoch || !canPreview(pair)) return false;
+    QJsonArray command{pair ? "epoch-lights" : "epoch-sun",id,sceneSerial,*before.epoch,*after.epoch};
+    const auto append = [&](const QJsonObject& source) {
+        for (const auto key : {"towardWorld","color"}) {
+            const auto values = source[key].toArray();
+            if (values.size() != 3) return false;
+            for (const auto v : values) command.append(v);
+        }
+        command.append(source["intensity"]);
+        return true;
+    };
+    const auto sun = binding["primary"].toObject();
+    if (!append(sun)) return false;
+    for (const auto key : {"ambient","radiusDeg"}) command.append(sun[key]);
+    if (pair && !append(binding["directional"].toObject())) return false;
     for (qsizetype i = 5; i < command.size(); ++i)
         if (!command[i].isDouble() || !std::isfinite(command[i].toDouble())) return false;
-    pendingSun = after.epoch;
+    pendingSun = LightRequest{*after.epoch, previewScope(pair)};
     tell(command);
     return true;
 }
@@ -597,10 +613,12 @@ bool Ray::previewSun(qint64 id, SessionClock before, SessionClock after, const Q
 bool Ray::confirmSun(const QJsonObject& view, SessionClock target, const SurfaceDatum& datum) {
     if (!running() || !ready || transferring() || since.isValid() || view["scene"] != scene ||
         view["frame"] != "world" || !datum.matches(view) || !requested.epoch ||
-        view["sceneEpochSeconds"] != *requested.epoch || pendingSun != target.epoch ||
+        view["sceneEpochSeconds"] != *requested.epoch || !pendingSun || pendingSun->seconds != target.epoch ||
         sceneSerial <= 0 || view["sceneSerial"].toInteger() != sceneSerial ||
-        view["epochScope"] != "primary-light-preview" || !validCamera(view) || !target.matches(view) ||
+        view["epochScope"] != pendingSun->scope || !validCamera(view) || !target.matches(view) ||
         !target.matches(view["terrain"].toObject())) return false;
+    if (pendingSun->scope == previewScope(true) &&
+        view["terrain"].toObject()["sceneEpochSeconds"] != *requested.epoch) return false;
     active = target;
     pendingSun.reset();
     return true;
