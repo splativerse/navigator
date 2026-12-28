@@ -44,6 +44,7 @@ if "--help" in sys.argv:
     print("  --walk  Walk or fly from the start" if os.path.exists("{folder}/walks") else "  --view  Open just the scene viewer")
     sys.exit()
 if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
+    if os.path.exists("{folder}/launch"): print("viewpoint launch")
     if os.path.exists("{folder}/focus"):
         print("planet ground\\nsun toward\\ndistant light track focus\\nfar-lights")
     elif os.path.exists("{folder}/canonical"):
@@ -1526,6 +1527,7 @@ def anywhere(folder):
         # Once deep, once closer for another digit, and then on the ground.
         assert [float(a.split(",")[2]) for a in gone()] == [-1000, 312, 814.4], gone()
         assert ["viewpoint", "there"] in inside() and "(viewpoint there " in Path(whole.read("ray.args").splitlines()[-1]).read_text()
+        assert "--viewpoint" not in whole.read("ray.args").splitlines()
         assert {"line": "go p12 31.5 N 14 E", "from": "terminal"} in one.heard() and "the sun stands 10 degrees high" in said(), said()
         assert "below the ground" not in said() and "is-this" not in str([a for a in one.heard() if "ray" not in a]), "what the line asks for itself is heard"
         whole.type("go p12 31.5 S 14 W")
@@ -1533,9 +1535,11 @@ def anywhere(folder):
         until(lambda: "There is sea. The camera is 30 m above the water." in said(), "nobody says that this is the sea")
         whole.type("go p12 31.5 S 14 W orbit")
         assert lands(7, "the orbit").endswith(",5000000.00,0.00,-90.00"), gone()
-        # A change of the light leaves somebody there. While the camera is on its way, it goes on to the same place.
+        # Without camera transfer the session replays the requested
+        # destination after a light change. Leave the clipboard alone.
         whole.type("state star.mass 0.6 sun")
-        assert lands(8, "where it was") == "terra@1,2,3,4,5"
+        assert lands(8, "where it was") == gone()[6], gone()
+        assert ["copy-address"] not in inside()
         # A Ray that says nothing about heights gets a camera above all mountains.
         (folder / "says-no-height").touch()
         whole.type("go p12 10 N 20 E")
@@ -1647,6 +1651,7 @@ def loading(folder):
 
 
 def sky(folder):
+    (folder / "launch").touch()
     """A Ray that can draw other bodies gets them, and a night of its own."""
     (folder / "sky").touch()
     (folder / "walks").touch()
@@ -1678,6 +1683,7 @@ if sys.argv[1] in ("--surface-map", "--map"):
         help_text = subprocess.check_output([BODIES / "build/bin/looks", "--help"], text=True)
         assert ("(surface-gravity " in day) == ("--ray-forms" in help_text)
         assert "--walk" in whole.read("ray.args").splitlines(), "nobody can fly from the start"
+        assert whole.read("ray.args").splitlines()[-3:-1] == ["--viewpoint", "surface"]
         assert '(distant "p4" ' in day and '(distant "p4.m1" ' not in day
         maps = lambda: [line.split() for line in whole.read("maps").splitlines()]
         assert [m[:2] for m in maps()] == [["p4", "2048"], ["p4.m2", "512"]] and maps()[0][2:] == ["star", "p4"], maps()

@@ -35,6 +35,10 @@ In an interactive terminal or with `--navigator`, the command line opens while
 the providers prepare the first system. Try `help` right away. Commands that
 need a system wait in the foreground queue. You can browse the diagram as soon
 as the bodies arrive, even while the first Ray scene is being prepared.
+When Ray advertises `viewpoint launch`, the first named destination also
+guides tile preparation before the first draw. The usual arrival check
+still runs. Home returns to the scene's authored camera. Earlier renderers
+receive the destination after launch.
 Headless sessions and scripts piped in without Navigator still receive a
 complete first system.
 

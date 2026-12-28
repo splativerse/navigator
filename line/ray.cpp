@@ -341,11 +341,11 @@ void Ray::open() {
     begin(file,clock);
     if (stay && !was.isEmpty()) retry = file;
     if (running()) write({"scene", scene}), probe(transfer == Transfer::Idle);
-    else start();
+    else start({}, {}, to.name);
     if (transfer == Transfer::Idle) arrive(to);
 }
 
-void Ray::start(const QByteArray& restoredCamera, FocusFrame restoredFrame) {
+void Ray::start(const QByteArray& restoredCamera, FocusFrame restoredFrame, const QString& initial) {
     asked.invalidate(), transfer = Transfer::Idle, landing.reset(), trouble.clear(), last.clear(), unanswered.clear(), probing = 0;
     stays = false;
     process = child([this](const QString& text) { hear(text); }, [this](const QString& how) {
@@ -367,7 +367,12 @@ void Ray::start(const QByteArray& restoredCamera, FocusFrame restoredFrame) {
     if (!endpoint.isEmpty()) env.insert("SPLATIVERSE_CONTROL",endpoint);
     if (!profile.isEmpty()) env.insert("SPLATIVERSE_SETTINGS",profile);
     process->setProcessEnvironment(env);
-    process->start(program, QStringList{"--control-stdin"} << (*walking ? QStringList{"--walk"} : QStringList()) << scene);
+    QStringList arguments{"--control-stdin"};
+    if (*walking) arguments << "--walk";
+    // Select the initial tile footprint before the first draw. The queued
+    // viewpoint and any subsequent landing still confirm ordinary arrival.
+    if (launchViewpoint && !initial.isEmpty()) arguments << "--viewpoint" << initial;
+    process->start(program, arguments << scene);
     // Ray queues the readiness probe behind the restored camera frame.
     if (!restoredFrame.data.isEmpty()) {
         focusCheck = FocusCheck{{},std::move(restoredFrame),0};
@@ -484,13 +489,19 @@ void Ray::land() {
 }
 
 QString Ray::forms(const QString& program) {
+    launchViewpoint = false;
     QProcess ask;
     ask.start(program, {"--forms"});
     if (!ask.waitForStarted(2000)) return {};
     ask.closeWriteChannel();
     if (!ask.waitForFinished(3000)) return ask.kill(), ask.waitForFinished(), QString{};
     if (ask.exitStatus() != QProcess::NormalExit || ask.exitCode()) return {};
-    return QString::fromUtf8(ask.readAllStandardOutput());
+    const auto advertised = QString::fromUtf8(ask.readAllStandardOutput());
+    for (const auto& line : advertised.split('\n')) {
+        const auto words = line.simplified().split(' ');
+        if (words.first() == "viewpoint" && words.contains("launch")) launchViewpoint = true;
+    }
+    return advertised;
 }
 
 QStringList Ray::legacyForms(const QString& forms) {

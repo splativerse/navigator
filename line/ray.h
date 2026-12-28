@@ -9,6 +9,7 @@
 #include <QJsonValue>
 #include <QProcess>
 #include <QStringList>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -85,7 +86,7 @@ class Ray {
     static QString lacks(const QString& setting, const QString& value);
 
     // What the scenes of this program can hold. It says so itself, and an older one does not know the question.
-    static QString forms(const QString& program);
+    QString forms(const QString& program);
     // Compatibility with earlier versions of looks that only accept --can.
     static QStringList legacyForms(const QString& forms);
     // Whether one can walk and fly there from the start. Such a Ray has to be told, since a program steers it.
@@ -100,6 +101,7 @@ class Ray {
 
   private:
     std::optional<bool> walking;
+    std::atomic_bool launchViewpoint{false}; // forms can be read on the provider worker
     QString retry;
     QString scene, was;     // was: the one that shows while another one loads by name
     QString trouble, last;  // the last error that it printed, and the last line before its scene came
@@ -146,5 +148,5 @@ class Ray {
     void tell(const QJsonArray& command);
     QElapsedTimer asked; // since the last command that can have an answer
     void hear(const QString& text);
-    void start(const QByteArray& restoredCamera = {}, FocusFrame restoredFrame = {});
+    void start(const QByteArray& restoredCamera = {}, FocusFrame restoredFrame = {}, const QString& initial = {});
 };

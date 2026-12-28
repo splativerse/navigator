@@ -318,9 +318,10 @@ int main(int argc, char** argv) {
     // looks says what a body looks like, in the words of a scene file for Ray.
     const auto scenes = options.isSet("scenes") ? options.value("scenes") : QDir::cleanPath(QFileInfo(options.value("ray")).absolutePath() + "/../scenes");
     std::optional<QStringList> capabilities;
-    const auto looks = [&capabilities, scenes, renderer=options.value("ray"), provider=options.value("looks")](const QJsonArray& bodies, const QStringList& asked) {
+    Ray ray;
+    const auto looks = [&capabilities, &ray, scenes, renderer=options.value("ray"), provider=options.value("looks")](const QJsonArray& bodies, const QStringList& asked) {
         if (!capabilities) {
-            const auto forms = Ray::forms(renderer);
+            const auto forms = ray.forms(renderer);
             // Current adapters select their own supported forms. Keep older looks usable.
             const auto help = ran(provider, {"--help"});
             if (!help.code && help.out.contains("--ray-forms"))
@@ -599,7 +600,6 @@ int main(int argc, char** argv) {
     GraphQuery graph(line, options.value("graph-host"), options.value("profile"));
 
     std::vector<std::unique_ptr<QProcess>> windows;
-    Ray ray;
     line.ray = &ray;
     SessionPrograms programs(line,ray,session,options.value("programs"));
     sockets.checkSiteCapabilities = [&] { programs.checkSiteCapabilities(line); };
