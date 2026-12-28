@@ -23,11 +23,15 @@ void SessionPose::publish(const QJsonObject& next) {
     line.tell({{"changed","session"},{"to",state}});
 }
 
-void SessionPose::clear() { publish({{"clock",clock}}); }
+SessionPose::SessionPose(Line& host) : line(host), state{{"clock", host.clock.json()}} {
+    line.clockChanged = [this] { clear(); };
+}
+
+void SessionPose::clear() { publish({{"clock",line.clock.json()}}); }
 
 bool SessionPose::receive(const QJsonObject& sample) {
     const auto scene = sample["scene"].toString();
-    if (sample["sample"] != "live" || (sample["frame"] != "world" && sample["frame"] != "scene") ||
+    if (!line.clock.matches(sample) || sample["sample"] != "live" || (sample["frame"] != "world" && sample["frame"] != "scene") ||
         sample["focalLengthMm"].toDouble() <= 0 || !line.ray || !matchesScene(*line.ray,scene)) return false;
     for (const auto* key : {"position","forward","up"}) {
         const auto vector = sample[key].toArray();
@@ -35,7 +39,7 @@ bool SessionPose::receive(const QJsonObject& sample) {
         for (auto component : vector) if (!component.isDouble()) return false;
     }
     QJsonObject pose;
-    for (const auto* key : {"sample","frame","scene","position","forward","up","focalLengthMm","navigation",
+    for (const auto* key : {"sample","frame","scene","epochSeconds","position","forward","up","focalLengthMm","navigation",
                             "terrain","address","latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg","rollDeg"})
         if (sample.contains(key)) pose[key] = sample[key];
 

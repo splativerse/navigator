@@ -118,6 +118,13 @@ Line::Line() {
              }
              return all;
          }},
+        {"clock", "clock [set SECONDS | reset]", "Inspect the paused session clock. Set seconds from the reality epoch or reset to authored lighting. Ray tracks have their own time.",
+         [](const QStringList&) { return Ask{}; },
+         [this](const QStringList& w, QString& said) -> QString {
+             if (w.size() != 1) return "Wait for system startup to finish before setting the clock.";
+             said = clock.text();
+             return {};
+         }, [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"set","reset"} : QStringList{}; }},
         {"site", "site BODY LAT LON", "Inspect a point on the browsed body without moving Ray. Try site p12 31.5 N 14 W. Use survey to measure under Ray instead.", which,
          [](const QStringList&, QString&) -> QString { return "Wait for system startup to finish before inspecting a site."; }},
         {"go", "go BODY PLACE [fly]", "Move Ray to a place or coordinates. Try go p12 coast or go p12 31.5 N 14 W. Add orbit for a high view or fly for a flight on the current body. Press Esc in Ray to stop.",
@@ -525,7 +532,7 @@ QString Line::change(const State& wanted, QString& said, bool describe) {
     const bool switchHost = !newCatalogue && neighborhood.sample.value("current").toString("home") !=
         (state.home ? state.nearby : QString("home"));
     if (newCatalogue || switchHost) centerNeighborhood();
-    worlds = places ? places(*this, data()) : QJsonObject();
+    if (places) if (const auto why = places(*this, data()); !why.isEmpty()) return why;
     findPlates();
     letThrough();
     if (describe) said = table(state, state.at);
@@ -568,6 +575,8 @@ void Line::adopt(Line& initial) {
 }
 
 void Line::adoptData(Line& initial) {
+    adoptClock(initial.clock);
+    positions = std::move(initial.positions);
     state = std::move(initial.state);
     bodies = std::move(initial.bodies);
     first = std::move(initial.first);
@@ -776,7 +785,7 @@ QString Line::prepareVisit(const QStringList& w, Visit& visit) const {
         if (!at) return why;
         to = at->text();
     }
-    auto next = scene(data(), w[1], to);
+    auto next = scene(data(), w[1], to, clock);
     if (!next.refused.isEmpty()) return next.refused;
     if (to.isEmpty()) return "There is no place " + w.value(2) + " on " + w[1] + ". There are " + next.places.join(", ") + ".";
     visit = {w[1], to, spot, fly, std::move(next)};
@@ -808,7 +817,7 @@ QString Line::travel(const Visit& visit, QString& said) {
 
 void Line::follow() {
     if (!scene || shown.isEmpty()) return;
-    follow(body(shown) ? scene(data(), shown, place) : Scene{{}, {}, {}, {}, "There is no " + shown + " any more."});
+    follow(body(shown) ? scene(data(), shown, place, clock) : Scene{{}, {}, {}, {}, "There is no " + shown + " any more."});
 }
 
 void Line::flushFollow() {
@@ -968,6 +977,18 @@ QStringList Line::causes(const QString& id, const QString& property) const {
 QJsonObject Line::json() const {
     QJsonObject stated;
     for (auto it = state.stated.begin(); it != state.stated.end(); ++it) stated[it.key()] = it.value();
+    // Keep the original graph rows for generation, exports and inspection.
+    // Spatial reads the moving positions supplied by the same provider as Ray.
+    auto displayed = data();
+    if (!positions.isEmpty()) {
+        for (qsizetype i = 0; i < displayed.size(); ++i) {
+            auto row = displayed.at(i).toObject();
+            const auto place = positions.value(row["id"].toString());
+            if (!place.isObject()) continue;
+            row["place"] = place;
+            displayed[i] = row;
+        }
+    }
     auto lights = illumination;
     if (!shown.isEmpty() && !world.lights.isEmpty() && ray && ray->shows(world.file)) lights[shown] = world.lights;
     QJsonObject actions;
@@ -979,7 +1000,7 @@ QJsonObject Line::json() const {
             available.append(QJsonObject{{"label","Orbit " + b.id},{"command","go " + b.id + " orbit"}});
         actions[b.id] = available;
     }
-    return {{"guideActions",actions},{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", data()}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"placeNotes", placeNotes}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
+    return {{"guideActions",actions},{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", displayed}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"placeNotes", placeNotes}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
 }
 QJsonObject Line::everything(const QJsonObject& session) const {
     auto o = json();

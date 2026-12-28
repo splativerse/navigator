@@ -32,6 +32,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
         commands = commands.replace("  goto ADDRESS", "  goto ADDRESS [LANDING]")
     print(commands, end="")
     if os.path.exists("{folder}/survey"): print("  site-sample")
+    if os.path.exists("{folder}/epoch"): print("  view-sample\\n  restore-view TOKEN")
     if os.path.exists("{folder}/tool-pose"): print("  barrier TOKEN")
     if os.path.exists("{folder}/crossing"): print("  pose X Y Z FX FY FZ UX UY UZ FOCAL [SECONDS]\\n  stop-flight")
     if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]\\n  hud [MODE]")
@@ -42,6 +43,7 @@ if "--help" in sys.argv:
     sys.exit()
 if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
     if os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights\\nsurface-gravity")
+    if os.path.exists("{folder}/epoch"): print("epoch")
     sys.exit(0 if os.path.exists("{folder}/sky") else 1)
 if "--control-stdin" in sys.argv:
     assert os.environ.get("QT_FORCE_STDERR_LOGGING") == "1"
@@ -55,6 +57,16 @@ scene = sys.argv[-1]
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
     if line.startswith('["scene",'): scene = json.loads(line)[1]
+    epoch = dict()
+    if os.path.exists("{folder}/epoch"):
+        import re
+        match = re.search(r"\\(epoch ([^ )]+)\\)",open(scene).read())
+        if match: epoch["epochSeconds"] = float(match[1])
+        if line.startswith('["restore-view",'): print("Ray restored view", flush=True)
+        if line.startswith('["view-sample"'):
+            if os.path.exists("{folder}/stale"): epoch["epochSeconds"] = 17
+            print(json.dumps(dict(sample="rendered", scene=scene, frame="world", timeSeconds=4.5, paused=False,
+                  lastRecordedFrame=5, position=[1,2,3], target=[0,0,0], forward=[1,0,0], up=[0,0,1], **epoch)), flush=True)
     if line.startswith('["barrier",') and os.path.exists("{folder}/tool-pose"):
         token = json.loads(line)[1]
         assert token.startswith("pose-")
@@ -62,7 +74,7 @@ for line in sys.stdin:
                     forward=[1,0,0], up=[0,0,1], focalLengthMm=42)
         print("Ray barrier", token, json.dumps(pose), flush=True)
     if line.startswith('["stop-flight"'):
-        stopped = dict(scene=scene, arrived=False, position=[21.25,4000000,-450000000],
+        stopped = dict(scene=scene, arrived=False, **epoch, position=[21.25,4000000,-450000000],
                        forward=[1,0,0], up=[0,0,1], focalLengthMm=42)
         print("Ray coast " + json.dumps(stopped), flush=True)
     if line.startswith('["pose",') and os.path.exists("{folder}/finish"):

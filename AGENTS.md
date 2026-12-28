@@ -24,6 +24,10 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   focus with `./splat journey prompt`. Use `./splat journey recovery` to
   compare a rendered camera across processes. Keep observer checkpoints
   separate from selection and from the held route in Passage.
+- Keep the session clock independent of Ray tracks and flight duration.
+  Preserve explicit zero and authored lighting as distinct states. Run
+  `ctest --test-dir build -R '^clock$'` with matching Bodies tools after
+  changing epoch handling, scene preparation or recovery.
 - Preview drafts in Light. Publish only saved, validated profiles to the
   viewer. Expose the difference between requested and rendered mappings.
 - Build with cmake --build build --target ray_line after configuring as in

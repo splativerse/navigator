@@ -2,6 +2,7 @@
 
 bool ProviderJob::needed(const Line& line, const QStringList& words) {
     const auto& command = words.first();
+    if (command == "clock") return words.size() > 1;
     if (command == "site") return true;
     if (command == "tool") return words.size() > 1;
     if (command == "cross") return line.crossing && line.signsOf && Ray::knows("pose") &&
@@ -14,6 +15,8 @@ bool ProviderJob::needed(const Line& line, const QStringList& words) {
 }
 
 ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject& session) : words(std::move(input)) {
+    staged.clock = line.clock;
+    if (words.first() == "clock") refusal = line.clockBlocked();
     if (words.first() == "tool") {
         staged.tools = line.tools;
         sessionSnapshot = session;
@@ -53,19 +56,24 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     staged.nextPage = line.nextPage;
     staged.worlds = line.worlds;
     staged.illumination = line.illumination;
+    staged.positions = line.positions;
     staged.placeNotes = line.placeNotes;
     staged.been = line.been;
     staged.filter = line.filter;
     staged.passing = line.passing;
     staged.shown = line.shown;
     staged.place = line.place;
+    if (words.first() == "clock" && (!line.ray || !line.ray->shows(line.world.file)))
+        staged.shown.clear();
     if (words.first() == "undo") staged.before.push_back(line.before.back());
 }
 
 void ProviderJob::prepare() {
     // Only the commands listed in needed() can run here. In particular,
     // travel, mapping edits and all device operations stay with the owner.
-    if (words.first() == "go") refusal = staged.prepareVisit(words, visit);
+    if (!refusal.isEmpty()) return;
+    if (words.first() == "clock") refusal = staged.prepareClock(words, result);
+    else if (words.first() == "go") refusal = staged.prepareVisit(words, visit);
     else if (words.first() == "tool") refusal = staged.tools.run(words, sessionSnapshot, result, staged.answer);
     else if (words.first() == "site") refusal = staged.inspectSite(words, sessionSnapshot["clock"].toObject(), result);
     else if (words.first() == "cross") refusal = staged.crossing(staged, words[1] == "resume", plan);
@@ -82,6 +90,20 @@ bool ProviderJob::finish(Line& line, const QString& from, const QString& pane, c
 
 QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     const auto& verb = words.first();
+    if (verb == "clock") {
+        if (const auto why = line.clockBlocked(); !why.isEmpty()) return why;
+        said = result;
+        if (staged.clock == line.clock) return {};
+        const auto was = line.json();
+        line.adoptClock(staged.clock);
+        line.worlds = std::move(staged.worlds);
+        line.positions = std::move(staged.positions);
+        line.illumination = std::move(staged.illumination);
+        line.placeNotes = std::move(staged.placeNotes);
+        if (!staged.shown.isEmpty()) line.follow(std::move(staged.world));
+        line.publishChanges(was);
+        return {};
+    }
     if (verb == "go") return line.travel(visit, said);
     if (verb == "cross") return line.openCrossing(words, said, plan, staged);
     if (verb == "keep" || verb == "snapshot") return line.exportResult(output, said);
@@ -120,4 +142,42 @@ void Line::applySystem(Line& staged, bool undo, bool moreEdits) {
         if (!moreEdits) flushFollow();
     }
     publishChanges(was, switched);
+}
+
+QString Line::clockBlocked() const {
+    if (!passage.isEmpty()) return "Leave the crossing with go before changing the clock.";
+    if (ray && !ray->loading().isEmpty()) return "Wait for Ray to finish loading before changing the clock.";
+    if (departure) return "Return to the system shown in Ray before changing the clock.";
+    if (ray && ray->running() && !ray->shows(world.file))
+        return "Open a generated body or close Ray before changing the session clock.";
+    return {};
+}
+
+QString Line::prepareClock(const QStringList& words, QString& said) {
+    SessionClock wanted;
+    if (words.size() == 3 && words[1] == "set") {
+        bool ok = false;
+        const double seconds = words[2].toDouble(&ok);
+        if (!ok || !SessionClock::valid(seconds)) return "Use finite seconds from -1e12 to 1e12.";
+        wanted.epoch = seconds;
+    } else if (words.size() != 2 || words[1] != "reset") {
+        return "Use clock, clock set SECONDS or clock reset.";
+    }
+    said = wanted.text();
+    if (clock == wanted) return {};
+    clock = wanted;
+    if (places) {
+        if (const auto why = places(*this, data()); !why.isEmpty()) return why;
+    }
+    if (!shown.isEmpty()) {
+        world = scene(data(), shown, place, clock);
+        if (!world.refused.isEmpty()) return world.refused;
+    }
+    return {};
+}
+
+void Line::adoptClock(SessionClock next) {
+    if (next == clock) return;
+    clock = next;
+    if (clockChanged) clockChanged();
 }

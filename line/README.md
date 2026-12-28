@@ -65,6 +65,45 @@ and external scene paths cannot be reconstructed.
 
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
+### Inspect a physical instant
+
+`clock` reports the paused session time. Use a body with a known day and
+compare two times from the same place.
+
+```text
+clock set 0
+site p12 27.6936909 -86.8752053
+clock set 21600
+site p12 27.6936909 -86.8752053
+clock reset
+```
+
+Seconds count from the generated reality's epoch. Negative and fractional
+values work from −10¹² through 10¹². At explicit zero the provider uses
+its reference meridian. Reset restores the authored lighting chosen for
+each view. The clock stays paused as you fly. Ray animation tracks and
+recording time advance separately.
+
+A change asks the provider for updated positions and light directions.
+Spatial uses the sampled positions. With a generated body open in Ray,
+the session also prepares a new scene and uses the existing address to
+return to the same ground. A copied address retains position, heading
+and pitch. Lens settings and roll can change during this reload. Wait for
+Ray to finish loading and for a matching live camera before running a
+diagnostic. Changes while browsing away from Ray's system require
+returning to that system first. Finish a crossing and open a body before
+changing the clock again.
+
+The clock can drive site queries without opening Ray. An older provider
+that cannot resolve the requested instant rejects the change. Viewing
+an explicit instant in Ray also requires its `epoch` scene form.
+
+A confirmed body checkpoint stores the physical clock separately from
+the local track clock. Restore reconstructs the scene at that epoch
+before checking its revision. Older checkpoints restore their track
+time under authored lighting. Held crossings preserve their own paused
+epoch through `cross resume`.
+
 ## Session programs
 
 `run list` lists the installed command files. `run NAME` shares the same
@@ -174,6 +213,7 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 | Word | What it does |
 | --- | --- |
 | `at BODY`, `up` | Focus Navigator on a body. Use `up` to return to its parent. |
+| `clock`, `clock set SECONDS`, `clock reset` | Read the paused clock, evaluate a physical instant or restore authored lighting. |
 | `state BODY.PROPERTY VALUE` | Set a property and recalculate values that depend on it. |
 | `why BODY.PROPERTY` | Explain how a property was calculated. Use `why star.map`, `why p4.map` or `why p12.map` to inspect the Standpoint profile, layers and model limits. |
 | `snapshot [BODY] [> FILE]` | Add the current diagram to the history. Use `> FILE` to save a PNG. |
@@ -453,8 +493,10 @@ When the application provides `--graph-host FILE`, use `graph schema`, `graph pa
 With `--watch-socket FILE`, a local client receives the same initial `now` snapshot and subsequent events as the command socket below. Read the snapshot first. Its `at` is the browser selection. Ray's actual view can change independently. The stream may include history, typed commands and local paths. Share it only with trusted clients on the same account.
 
 Start with `now.session`. Replace it with `to` on each `changed: session`
-event. The session clock currently stays at `{"seconds":0,"paused":true}`
-while Ray can move the camera and animate a scene independently.
+event. The default clock is `{"seconds":0,"paused":true}`. An explicit
+instant also includes `"explicit":true`. In that mode a live pose must
+report a matching `epochSeconds`. An earlier camera is discarded when
+the clock changes. Travel duration and animation tracks remain local.
 
 When Ray supplies a live camera, `session.pose` includes `sample: live`,
 `scene`, `frame` (`world` or `scene`), `position`, `forward`, `up` and

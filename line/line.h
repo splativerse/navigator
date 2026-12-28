@@ -7,6 +7,7 @@
 #include "ray.h"
 #include "settings.h"
 #include "session_controls.h"
+#include "session_clock.h"
 #include "session_log.h"
 #include "session_tools.h"
 #include <QJsonArray>
@@ -33,6 +34,9 @@ class Line {
     std::function<QString(const QStringList&,QString&,const Passage::Prepared&,Line&)> openCrossing;
     friend class Survey;
   public:
+    SessionClock clock;
+    std::function<void()> clockChanged;
+    QJsonObject positions; // epoch-specific orbital positions for published snapshots
     SessionLog diagnostics;
     SessionTools tools;
     struct Ran { int code = 0; QByteArray out, error; };
@@ -67,7 +71,7 @@ class Line {
     std::function<void()> keep;                         // the settings have changed
     std::function<bool()> watched;                      // whether a window says that Ray loads
     SessionControls controls;
-    QJsonObject illumination, observer, placeNotes;
+    QJsonObject illumination, observer, placeNotes, worlds;
     void observe(const QJsonObject& pose);
     void pickBody(const QString& id, bool fromRay, const QString& spot = {});
     bool hasStandpoint() const;
@@ -82,9 +86,9 @@ class Line {
         QJsonArray lights = {};
         std::optional<Ray::Goal> spot = {}; // if the place is not one of these
     };
-    std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place)> scene; // the hour can depend on the place
+    std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place, SessionClock)> scene; // the hour can depend on the place
     std::function<decltype(scene)()> workerScene; // freeze renderer capabilities on the session thread
-    std::function<QJsonObject(Line&,const QJsonArray& bodies)> places; // the same for all bodies without files: the places by body, where one can go
+    std::function<QString(Line&,const QJsonArray& bodies)> places; // the same for all bodies without files: the places by body, where one can go
     // A folder with pictures of the bodies that have one now, as ID.png, or
     // nothing. same: those that are as they were before anybody stated anything.
     std::function<QString(const QString& seed, const QJsonArray& bodies, const QStringList& same)> pictures;
@@ -118,6 +122,9 @@ class Line {
     void remember(const QStringList& remarks); // the settings have been read, and this was wrong with them
 
   private:
+    QString clockBlocked() const;
+    QString prepareClock(const QStringList&, QString&);
+    void adoptClock(SessionClock);
     struct State {
         QString seed = "1", at, sort = "well"; // seed: or the name of a file
         QByteArray file; // what stood in it
@@ -177,7 +184,6 @@ class Line {
     QString visitNeighbor(const QStringList& words, QString& said);
     void centerNeighborhood();
     std::optional<quint64> signsOf;        // the seed that they belong to
-    QJsonObject worlds;                    // where Ray can go: the places by body
     QString plates;
     bool canCross = false;
     QString toldFile; // the scene hour can change without changing the body

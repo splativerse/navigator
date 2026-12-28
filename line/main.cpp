@@ -321,33 +321,44 @@ int main(int argc, char** argv) {
         for (const auto& b : bodies) lines += json(b.toObject());
         return ran(provider, QStringList{"--scenes", scenes} + *capabilities + asked, lines);
     };
-    const auto places = [looks](Line& session, const QJsonArray& bodies) {
-        QJsonObject all;
-        session.illumination = {};
-        session.placeNotes = {};
-        for (const auto& row : looks(bodies, {"--quick"}).out.split('\n')) {
+    const auto places = [looks](Line& session, const QJsonArray& bodies) -> QString {
+        const auto reply = looks(bodies, QStringList{"--quick"} + session.clock.arguments());
+        const auto unavailable = QString("This provider could not resolve the selected epoch.");
+        if (reply.code && session.clock.epoch) return unavailable;
+        QJsonObject worlds, notes, lights, positions;
+        for (const auto& row : reply.out.split('\n')) {
+            if (row.trimmed().isEmpty()) continue;
             const auto o = QJsonDocument::fromJson(row).object();
             const auto id = o["id"].toString();
-            if (!o["places"].toArray().isEmpty()) all[id] = o["places"];
-            if (o.contains("placeNotes")) session.placeNotes[id] = o["placeNotes"];
-            if (o.contains("illumination")) session.illumination[id] = o["illumination"];
+            if (session.clock.epoch && (id.isEmpty() || !session.clock.matches(o))) return unavailable;
+            if (!o["places"].toArray().isEmpty()) worlds[id] = o["places"];
+            if (o.contains("placeNotes")) notes[id] = o["placeNotes"];
+            if (o.contains("illumination")) lights[id] = o["illumination"];
+            if (session.clock.epoch && o["place"].isObject()) positions[id] = o["place"];
         }
-        return all;
+        if (session.clock.epoch && reply.out.trimmed().isEmpty()) return unavailable;
+        session.worlds = worlds;
+        session.illumination = lights;
+        session.placeNotes = notes;
+        session.positions = positions;
+        return {};
     };
     line.places = places;
     int made = 0;
     QHash<QByteArray, QString> written; // the scene with this text and these files beside it
     const auto prepareScene = [looks, &written, &made, plate=options.value("plate"), regions=options.value("regions"),
-                               folder=own.path()](const QJsonArray& bodies, const QString& of, const QString& place, bool overlay) -> Line::Scene {
+                               folder=own.path()](const QJsonArray& bodies, const QString& of, const QString& place, bool overlay, SessionClock clock) -> Line::Scene {
         const auto refuse = [](const QString& why) { return Line::Scene{{}, {}, {}, {}, why}; };
         QStringList asked{of};
         if (const auto at = Coordinates::read(place)) asked << QString("--at=%1,%2%3").arg(at->latitude, 0, 'g', 10).arg(at->longitude, 0, 'g', 10).arg(at->orbit ? ",orbit" : "");
         else if (!place.isEmpty()) asked << "--place" << place;
         if (!plate.isEmpty()) asked << "--plate" << plate << "--maps" << QDir(folder).filePath("maps"); // for the bodies in its sky
-        const auto answer = looks(bodies, asked);
+        const auto answer = looks(bodies, asked + clock.arguments());
         const auto o = QJsonDocument::fromJson(answer.out).object();
         if (answer.code || o.isEmpty()) return refuse("looks does not answer: " + QString::fromUtf8(answer.error).trimmed());
         if (const auto why = o["refused"].toString(); !why.isEmpty()) return refuse(why);
+        if (clock.epoch && (!clock.matches(o) || !o["epochBound"].toBool()))
+            return refuse("The scene provider and Ray must both support the requested epoch. Use clock reset for authored lighting.");
         const auto list = [&](const char* key) { return o[key].toVariant().toStringList(); };
         auto files = o["files"].toObject();
         // Surface guides share the same provider and spherical coordinates
@@ -391,12 +402,12 @@ int main(int argc, char** argv) {
             out.spot = Ray::Goal{"there", Ray::Goal::Spot{s["planet"].toString(), s["latitude"].toDouble(), s["longitude"].toDouble(), s["heading"].toDouble(), s["pitch"].toDouble(), s.contains("height") ? std::optional(s["height"].toDouble()) : std::nullopt}};
         return out;
     };
-    line.scene = [&](const QJsonArray& bodies, const QString& of, const QString& place) {
-        return prepareScene(bodies, of, place, Ray::knows("overlay"));
+    line.scene = [&](const QJsonArray& bodies, const QString& of, const QString& place, SessionClock clock) {
+        return prepareScene(bodies, of, place, Ray::knows("overlay"), clock);
     };
     line.workerScene = [prepareScene] {
-        return [prepareScene,overlay=Ray::knows("overlay")](const QJsonArray& bodies, const QString& of, const QString& place) {
-            return prepareScene(bodies, of, place, overlay);
+        return [prepareScene,overlay=Ray::knows("overlay")](const QJsonArray& bodies, const QString& of, const QString& place, SessionClock clock) {
+            return prepareScene(bodies, of, place, overlay, clock);
         };
     };
     // What the words under a map say in short.
@@ -540,8 +551,8 @@ int main(int argc, char** argv) {
     line.ray = &ray;
     SessionPrograms programs(line,ray,session,options.value("programs"));
     Survey survey(line,ray,programs,session);
-    Passage passage(line,ray,own.path(),settings.folder(),options.value("profile"),[provider=options.value("looks")](quint64 seed,const QString& host) {
-        const auto result = ran(provider, {"--crossing",QString::number(seed),host});
+    Passage passage(line,ray,own.path(),settings.folder(),options.value("profile"),[looks](quint64 seed,const QString& host,SessionClock clock) {
+        const auto result = looks({}, QStringList{"--crossing",QString::number(seed),host} + clock.arguments());
         return result.code ? QJsonObject{} : QJsonDocument::fromJson(result.out).object();
     });
     auto& automation = programs.runner;
@@ -758,8 +769,8 @@ int main(int argc, char** argv) {
         systemJob.reset(QThread::create([&,overlay=restore && Ray::knows("overlay")] {
             failure = initial->begin(system);
             if (failure.isEmpty()) initial->tools.discover(toolRunner);
-            if (failure.isEmpty()) observer.prepare(*initial,restore,[&](const QJsonArray& bodies,const QString& id,const QString& view) {
-                return prepareScene(bodies,id,view,overlay);
+            if (failure.isEmpty()) observer.prepare(*initial,restore,[&](const QJsonArray& bodies,const QString& id,const QString& view, SessionClock clock) {
+                return prepareScene(bodies,id,view,overlay,clock);
             });
         }));
         QObject::connect(systemJob.get(), &QThread::finished, &app, [&] {
@@ -774,14 +785,14 @@ int main(int argc, char** argv) {
             if (observer.open() || !orbit) return ready();
             phase("scene");
             programs.drain(line);
-            sceneJob.reset(QThread::create([&, bodies=line.data(), overlay=Ray::knows("overlay")] {
-                opening = prepareScene(bodies, target, "orbit", overlay);
+            sceneJob.reset(QThread::create([&, bodies=line.data(), overlay=Ray::knows("overlay"), clock=line.clock] {
+                opening = prepareScene(bodies, target, "orbit", overlay, clock);
             }));
             QObject::connect(sceneJob.get(), &QThread::finished, &app, [&] {
                 // Use the ordinary go command for validation, history and
                 // dispatch, supplying its already prepared scene exactly once.
                 line.startup = {};
-                auto normal = std::exchange(line.scene, [&](const QJsonArray&, const QString&, const QString&) { return opening; });
+                auto normal = std::exchange(line.scene, [&](const QJsonArray&, const QString&, const QString&, SessionClock) { return opening; });
                 line.takePrepared("go " + target + " orbit");
                 line.scene = std::move(normal);
                 ready();

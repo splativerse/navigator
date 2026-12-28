@@ -75,14 +75,23 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
     auto stored = QJsonDocument::fromJson(file.readAll()).object();
     const auto camera = stored["camera"].toObject();
     const auto check = stored.take("checksum").toString();
-    if (stored["format"]!=1 || stored["profile"]!=profile || stored["reality"]!=reality ||
-        stored["revision"].toString().isEmpty() || !valid(camera) || digest(json(stored))!=check ||
-        stored["clock"].toObject()["seconds"]!=camera["timeSeconds"] ||
-        stored["clock"].toObject()["paused"]!=camera["paused"]) return;
+    if (stored["profile"]!=profile || stored["reality"]!=reality ||
+        stored["revision"].toString().isEmpty() || !valid(camera) || digest(json(stored))!=check) return;
+    SessionClock saved;
+    const auto clock = stored["clock"].toObject();
+    if (stored["format"] == 1) {
+        // Legacy saves contain only Ray's local track clock.
+        if (clock["seconds"] != camera["timeSeconds"] || clock["paused"] != camera["paused"]) return;
+    } else if (stored["format"] == 2) {
+        if (!clock["seconds"].isDouble() || !SessionClock::valid(clock["seconds"].toDouble())) return;
+        saved.epoch = clock["seconds"].toDouble();
+        if (saved.json() != clock) return;
+    } else return;
+    if (!saved.matches(camera)) return;
     const auto anchor = stored["anchor"].toObject();
     if (anchor["kind"]=="scene") {
         const auto file = catalogue(anchor["path"].toString());
-        if (file.isEmpty() || revision(file)!=stored["revision"]) return;
+        if (saved.epoch || file.isEmpty() || revision(file)!=stored["revision"]) return;
         scene = file;
     } else if (anchor["kind"]=="body") {
         const auto host = anchor["host"].toString();
@@ -91,8 +100,11 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
         QString said;
         if (!host.isEmpty() && !initial.visitNeighbor({"near",host},said).isEmpty()) return;
         if (initial.body(id) && (Coordinates::read(view) || initial.worlds[id].toVariant().toStringList().contains(view)))
-            prepared = build(initial.data(),id,view);
-        if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"]) {
+            prepared = build(initial.data(),id,view,saved);
+        initial.clock = saved;
+        if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"] ||
+            (saved.epoch && !initial.places(initial,initial.data()).isEmpty())) {
+            initial.clock = {};
             if (!host.isEmpty()) initial.visitNeighbor({"near","home"},said);
             return;
         }
@@ -178,7 +190,7 @@ bool Observer::sample(QJsonObject camera, bool final) {
 
 bool Observer::save(QJsonObject camera) {
     const auto actual = camera.take("scene").toString();
-    if (path.isEmpty() || actual.isEmpty()) return false;
+    if (path.isEmpty() || actual.isEmpty() || !line.clock.matches(camera)) return false;
     const auto& source = line.departure ? line.departure->scene : line.world;
     QJsonObject anchor;
     if (source.file == actual && ray.scene==actual) {
@@ -190,13 +202,14 @@ bool Observer::save(QJsonObject camera) {
                   {"place",line.departure ? line.departure->place : line.place}};
     } else {
         const auto file = QDir(Ray::scenes).relativeFilePath(actual);
-        if (catalogue(file).isEmpty() || catalogue(file)!=QFileInfo(actual).canonicalFilePath()) return false;
+        if (line.clock.epoch || catalogue(file).isEmpty() || catalogue(file)!=QFileInfo(actual).canonicalFilePath()) return false;
         anchor = {{"kind","scene"},{"path",file}};
     }
     const auto key = revision(actual);
     if (key.isEmpty()) return false;
-    const QJsonObject clock{{"seconds",camera["timeSeconds"]},{"paused",camera["paused"]}};
-    QJsonObject next{{"format",1},{"profile",profile},{"reality",reality},{"revision",key},
+    const auto clock = line.clock.epoch ? line.clock.json()
+        : QJsonObject{{"seconds",camera["timeSeconds"]},{"paused",camera["paused"]}};
+    QJsonObject next{{"format",line.clock.epoch ? 2 : 1},{"profile",profile},{"reality",reality},{"revision",key},
                      {"anchor",anchor},{"clock",clock},{"camera",camera}};
     next["checksum"] = digest(json(next));
     const auto bytes = json(next) + '\n';

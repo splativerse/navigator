@@ -1,4 +1,5 @@
 #pragma once
+#include "session_clock.h"
 #include <QJsonObject>
 #include <QStringList>
 #include <functional>
@@ -10,7 +11,7 @@ class Ray;
 // time. It selects a destination only when the operator starts travel.
 class Passage {
 public:
-    using Build = std::function<QJsonObject(quint64,const QString&)>;
+    using Build = std::function<QJsonObject(quint64,const QString&,SessionClock)>;
     struct Prepared { QString file; QJsonObject route; };
     Passage(Line&, Ray&, QString scratch, QString settings, QString profile, Build);
 private:

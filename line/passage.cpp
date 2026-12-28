@@ -1,4 +1,3 @@
-#include "session_pose.h"
 #include "passage.h"
 #include "line.h"
 #include "session_storage.h"
@@ -71,7 +70,7 @@ void Passage::publish(const QString& state, const QString& message) {
 
 void Passage::coast(const QJsonObject& camera) {
     if (file.isEmpty() || !ray.shows(file) || camera["scene"] != file ||
-        line.passage["state"] != "flying" || pose(camera).isEmpty()) return;
+        line.passage["state"] != "flying" || !line.clock.matches(camera) || pose(camera).isEmpty()) return;
     auto saved = camera;
     saved.remove("scene");
     // Use the home bound at departure even if browsing has moved elsewhere.
@@ -132,7 +131,8 @@ QString Passage::command(const QStringList& w, QString& said, const Prepared* pr
     if (!resume && (!line.departure || line.departure->origin.home || !ray.shows(line.departure->scene.file)))
         return "Begin in a home-system view in Ray, then browse a neighboring star.";
     if (!prepared || !staged) return "No prepared passage.";
-    if (resume && staged->state.nearby != line.state.nearby) line.applySystem(*staged, false, false);
+    if (resume && (staged->state.nearby != line.state.nearby || staged->clock != line.clock))
+        line.applySystem(*staged, false, false);
     route = prepared->route;
     file = prepared->file;
     line.departure.reset();
@@ -155,6 +155,7 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
     if (!home.stated.isEmpty()) return "Crossings require the unedited home catalogue.";
     const auto seed = *line.signsOf;
     const auto reality = session_storage::sourceId(home.file,home.seed);
+    const auto originalClock = line.clock;
     QJsonObject previous;
     QString host = line.state.nearby;
     if (resume) {
@@ -174,15 +175,25 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
         host = previous["host"].toString();
         if ((legacy ? previous.contains("profile") : previous["profile"] != profile) ||
             previous["reality"] != expected || previous["catalogue"] != QString::number(seed) ||
-            previous["revision"] != 1 || previous["clockSeconds"] != SessionPose::epochSeconds)
+            previous["revision"] != 1)
             return "Invalid crossing or different home reality.";
         if (previous.contains("completed")) return "This crossing is complete. Start a new crossing.";
-        if (pose(previous["camera"].toObject()).isEmpty()) return "Invalid crossing camera.";
+        const auto epoch = previous.value("epochSeconds");
+        line.clock = {};
+        if (!epoch.isUndefined()) {
+            if (legacy || !epoch.isDouble() || !SessionClock::valid(epoch.toDouble())) return "Invalid crossing epoch.";
+            line.clock.epoch = epoch.toDouble();
+        }
+        if (previous["clockSeconds"] != line.clock.epoch.value_or(0)) return "Invalid crossing clock.";
+        const auto camera = previous["camera"].toObject();
+        if (!line.clock.matches(camera) || pose(camera).isEmpty()) return "Invalid crossing camera.";
     }
     const auto system = line.catalogue.hosts.value(host).system;
     if (!system["seed"].isDouble())
         return "Browse a neighboring star first, for example near s16-1.";
-    auto plan = build(seed,host);
+    auto plan = build(seed,host,line.clock);
+    if (line.clock.epoch && (!line.clock.matches(plan) || !plan["epochBound"].toBool()))
+        return "This crossing requires epoch support in the provider and Ray.";
     if (plan["revision"]!=1 || plan["host"]!=host || plan["catalogue"]!=QString::number(seed) ||
         plan["systemSeed"]!=QString::number(system["seed"].toInteger()) ||
         pose(plan["start"].toObject()).isEmpty() || pose(plan["end"].toObject()).isEmpty())
@@ -195,7 +206,7 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
     if (scene.isEmpty() || sky.isEmpty() || !folder.isValid() ||
         !writeFile(folder.filePath("passage.scene"),scene) ||
         !writeFile(folder.filePath("passage.lights"),sky)) return "Cannot prepare the passage.";
-    if (resume && host!=line.state.nearby) {
+    if (resume && (host != line.state.nearby || line.clock != originalClock)) {
         QString description;
         if (const auto error = line.visitNeighbor({"near",host},description); !error.isEmpty()) return error;
     }
@@ -204,7 +215,7 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
     route["profile"] = profile;
     route["reality"] = reality;
     route["provider"] = key;
-    route["clockSeconds"] = SessionPose::epochSeconds;
+    route["clockSeconds"] = line.clock.epoch.value_or(0);
     route["camera"] = resume ? previous.value("camera") : plan.value("start");
     out.file = folder.filePath("passage.scene");
     folder.setAutoRemove(false); // owned by the session scratch directory
