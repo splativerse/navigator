@@ -57,6 +57,15 @@ Launch `./splat 190 --profile atlas` from the application workspace. Choose **Ex
 
 Try `graph browse spiral`. System shows morphology, age, components and a route to the parent group. Spatial uses the same graph snapshot for the grid and parent inset. Marker centres follow module offsets, while small markers remain visible at a minimum size. Entries with missing positions stay in the list. The atlas example uses invented positions and viewing widths. A viewing width can encompass children and differs from a physical diameter.
 
+Try `graph browse binary` and choose Spatial. **Zero at centre** identifies
+the common orbital centre supplied by the atlas. The grid, height stops
+and marker use positions relative to that node. The parent inset keeps
+the system's position in the enclosing frame. Without a common reference,
+the focus frame supplies zero. If its width is missing, Spatial fits the
+measured children when their bounds give a positive diameter.
+
+![The binary diagram with grid zero at the barycentre and a separate parent inset](figures/binary-spatial.png)
+
 Click an item to highlight it in both views. Double-click or press Enter to enter it. Right-click for navigation options. In Spatial, drag to turn, roll up on a marker to enter it, or roll down from the full extent to go up. The strip shows your branch at measured widths and dims unavailable choices. Click a name or wheel on the strip to retrace the path. Backspace opens the parent. Esc clears the selection. **Explore → Return to local system** returns to the generated system. A separate inspection query cannot replace a pinned browse path.
 
 ### Inspect a graph path

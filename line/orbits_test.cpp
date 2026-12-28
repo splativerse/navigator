@@ -169,6 +169,23 @@ int main(int argc, char** argv) {
         pointer(QEvent::MouseButtonPress,{30,548});
         pointer(QEvent::MouseButtonRelease,{30,548});
         check(atlas.camera().plane.mark==mark, "atlas Y reset preserves X/Z after panning");
+
+        // Neither the frame's width nor the grid's zero is implicit here.
+        // The provider has shifted a child from (850,0,32) to (50,0,2).
+        const QJsonObject centre{{"id","pair"},{"offset",QJsonArray{800,0,30}}};
+        atlas.display({{"focus",QJsonObject{{"id","binary"}}},{"reference",centre},
+                       {"childrenCount",2},{"children",QJsonArray{
+                           QJsonObject{{"id","pair"},{"offset",QJsonArray{800,0,30}},{"relative",QJsonArray{0,0,0}}},
+                           QJsonObject{{"id","first"},{"offset",QJsonArray{850,0,32}},{"relative",QJsonArray{50,0,2}}}}}});
+        atlas.repaint();
+        QString selected;
+        atlas.select = [&](const QString& id) { selected = id; };
+        pointer(QEvent::MouseButtonPress,{301.5,322});
+        pointer(QEvent::MouseButtonRelease,{301.5,322});
+        check(selected=="pair","pick the shifted centre at grid zero");
+        QApplication::sendEvent(&atlas,&wheel);
+        check(atlas.camera().plane.aligned=="first" && atlas.camera().plane.y==2,
+              "derive a width from placements and stop relative to the provider centre");
     }
     // Optional real provider snapshots for the illustrated walkthrough.
     for (int i=3; i<argc; ++i) {

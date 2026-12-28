@@ -13,6 +13,11 @@
 namespace {
 constexpr double tau = 2 * std::numbers::pi;
 QString idOf(const QJsonValue& item) { return item.toObject()["id"].toString(); }
+QJsonArray placement(const QJsonObject& child, bool spatial) {
+    // The provider chooses a common centre. Parent and peer insets
+    // continue to use unshifted offsets in their enclosing frame.
+    return child[spatial && child.contains("relative") ? "relative" : "offset"].toArray();
+}
 QString role(const QJsonObject& item) {
     return item["component"].toString(item["morphology"].toString(item["kind"].toString())).replace('-', ' ');
 }
@@ -36,8 +41,8 @@ void ReferencePane::display(const QJsonObject& result) {
     // Include complete child bounds even if the authored span is too small.
     for (const auto& value : result["children"].toArray()) {
         const auto child = value.toObject();
-        const auto p = child["offset"].toArray();
-        if (p.size() == 3 && frameSpan > 0)
+        const auto p = placement(child,spatial);
+        if (p.size() == 3)
             frameSpan = std::max(frameSpan, 2*std::hypot(p[0].toDouble(),p[1].toDouble(),p[2].toDouble()) +
                                  std::max(0.,child["span"].toDouble()));
     }
@@ -96,7 +101,10 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     };
     const double split = w > 570 ? w - std::clamp(.33*w, 244., 350.) : w*.56;
     text({16,8,split-28,35}, idOf(focus) + "  /  " + focus["kind"].toString(), ink, true);
-    text({16,44,split-28,22}, across(span) + (snapshot["reason"] == "nearest" ? "   ·   nearest" : ""), blue);
+    const auto reference = spatial ? idOf(snapshot["reference"]) : QString();
+    const auto origin = reference.isEmpty() ? idOf(focus) : reference;
+    text({16,44,split-28,22}, across(span) + (snapshot["reason"] == "nearest" ? "   ·   nearest" : "")
+        + (reference.isEmpty() ? QString() : "   ·   zero at " + reference), blue);
     const int count = snapshot["childrenCount"].toInt();
     text({split+10,44,w-split-20,22}, QString("Children  %1    Peers  %2").arg(count).arg(snapshot["siblingsCount"].toInt()), thin);
     g.setPen(faint);
@@ -147,8 +155,8 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         g.setPen(thin);
         g.drawLine(c-QPointF(5,0), c+QPointF(5,0));
         g.drawLine(c-QPointF(0,5), c+QPointF(0,5));
-        if (field.contains(c*u)) heights.emplace_back(idOf(focus), 0);
-        if (view.plane.aligned == idOf(focus)) g.setPen(accent), g.drawEllipse(c, 9., 9.);
+        if (field.contains(c*u)) heights.emplace_back(origin, 0);
+        if (view.plane.aligned == origin) g.setPen(accent), g.drawEllipse(c, 9., 9.);
         if (view.plane.y) g.drawLine(c,raised);
         feet << raised;
     } else if (!spatial && tracers.empty()) {
@@ -176,9 +184,10 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         }
     }
     const int shown = std::min(10, int(children.size()));
+    const QFontMetrics labels(letters::font(look.small,look.scale));
     for (int i = 0; i < children.size(); ++i) {
         const auto item = children[i].toObject();
-        const auto offset = item["offset"].toArray();
+        const auto offset = placement(item,spatial);
         QPointF p;
         double radius = 4.;
         if (spatial) {
@@ -186,7 +195,8 @@ void ReferencePane::paintEvent(QPaintEvent*) {
             const auto point = axes(offset);
             p = screen(point);
             if (!field.contains(p*u)) continue;
-            if (std::hypot(point[0],point[2]) <= span/2) heights.emplace_back(idOf(item),point[1]);
+            if (idOf(item) != origin && std::hypot(point[0],point[2]) <= span/2)
+                heights.emplace_back(idOf(item),point[1]);
             const auto foot = screen({point[0],view.plane.y,point[2]});
             g.setPen(thin);
             g.drawLine(p, foot);
@@ -209,7 +219,9 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         if (i < 10 || id == selected) {
             const double below = p.y() + std::max(9.,radius+5);
             const double top = spatial && below + 20 > base-24 ? p.y()-radius-25 : below;
-            QRectF label(std::clamp(p.x()-52, 4., split-108), top, 104, 20);
+            // Short names near a common origin need only their own background.
+            const double width = std::clamp(labels.horizontalAdvance(id)/u+4., 20., 104.);
+            QRectF label(std::clamp(p.x()-width/2, 4., split-width-4), top, width, 20);
             g.fillRect(label, QColor::fromRgb(page.red(),page.green(),page.blue(),165));
             text(label, id, id == selected ? accent : ink, false, true);
             target(label, id);
@@ -290,7 +302,8 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         QRectF box(x,y,right,28);
         if (on) g.fillRect(box, faint);
         text({x+3,y,right*.43,28}, (i < children.size() ? "+ " : "= ") + id, on ? accent : ink);
-        const auto info = spatial ? (row.contains("offset") ? across(row["span"].toDouble()) : "Unplaced") : role(row);
+        const auto info = !spatial || (id == reference && !row.contains("span")) ? role(row)
+                         : row.contains("offset") ? across(row["span"].toDouble()) : "Unplaced";
         text({x+right*.45,y,right*.55,28}, info, on ? ink : thin);
         target(box,id);
         y += 29;
