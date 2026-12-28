@@ -274,6 +274,14 @@ bodies outside the view. A changed roster, radius or missing field stops
 the preview. The transport accepts up to 128 spheres and 128 KiB per
 encoded update.
 
+Each playback tick keeps the physical light samples, positions and
+debris for the full system. Renderer bindings in `motion.illumination`
+belong only to the body Ray is displaying. Browser-only ticks carry no
+renderer bindings. When the provider advertises `--preview-only`,
+Navigator requests just that viewpoint or `-` while browsing. For older
+providers Navigator filters the extra bindings before publishing.
+Discovery and paused snapshots keep their ordinary quick queries.
+
 Earlier providers and renderers retain the preview features they
 support. Without sphere updates, distant positions remain fixed until
 pause. Loaded textures, ring descriptors and thermal inputs always

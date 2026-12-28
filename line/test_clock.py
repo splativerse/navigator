@@ -120,10 +120,26 @@ with TemporaryDirectory() as tmp:
     baseline = path.read_bytes()
     assert json.loads(baseline)["clock"] == clock(0)
 
-    with viewer(root / "interrupted", "--restore", preview=True, sky_axes=True) as host:
+    # A legacy provider still returns a renderer binding for every surface.
+    # Preserve the visible one and avoid forwarding all the other skies.
+    legacy_provider = root / "unscoped"
+    legacy_provider.write_text(f"""#!/usr/bin/env python3
+import os, sys
+if '--help' in sys.argv:
+    print('--ray-forms')
+    sys.exit()
+assert '--preview-only' not in sys.argv
+provider = {str(BODIES / 'build/bin/looks')!r}
+os.execv(provider, [provider, *sys.argv[1:]])
+""")
+    legacy_provider.chmod(0o700)
+    with viewer(root / "interrupted", "--restore", "--looks", legacy_provider, preview=True, sky_axes=True) as host:
         client = Visitor(host.folder / "s", "two")
         play_surface(host, client)
-        until(lambda: changed(client.heard(), "motion"), "no acknowledged light")
+        tick = until(lambda: changed(client.heard(), "motion"), "no acknowledged light")[0]
+        sky = tick["illumination"]["p12"][0]["previewSky"]
+        assert sky["body"] == "p12" and "spheres" not in sky
+        assert "previewSky" not in tick["illumination"]["p5"][0]
         finish(host, client)
     assert path.read_bytes() == baseline
 
@@ -164,6 +180,9 @@ with TemporaryDirectory() as tmp:
             assert view["epochScope"] == stamp["scope"] == "primary-light-preview" and not stamp["paused"]
             assert view["sceneSerial"] == 41 and view["sceneEpochSeconds"] == 0
             light, = motion["illumination"]["p12"]
+            assert motion["illumination"]["p5"][0]["epochSeconds"] == stamp["seconds"]
+            assert {body for body,sources in motion["illumination"].items()
+                    if any("previewSky" in s or "previewSun" in s for s in sources)} == {"p12"}
             assert view["epochSeconds"] == light["epochSeconds"] == stamp["seconds"] > 0
             assert view["terrain"]["primaryTowardWorld"] == light["previewSun"]["towardWorld"]
             assert view["distant"]["epochSeconds"] == stamp["seconds"]
@@ -492,6 +511,8 @@ with TemporaryDirectory() as tmp:
             stamp = sample["clock"]
             assert stamp["explicit"] and not stamp["paused"] and stamp["speed"] == 2000
             assert stamp["seconds"] == sample["illumination"]["p1"][0]["epochSeconds"] == sample["debris"]["b2"]["seconds"]
+            assert all("previewSky" not in s and "previewSun" not in s
+                       for sources in sample["illumination"].values() for s in sources)
         # Only the initial switch to physical time sends whole catalogue rows.
         assert len(changed(client.heard(), "bodies")) <= 1
         late = Visitor(host.folder / "s", "second")

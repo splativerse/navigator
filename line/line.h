@@ -39,6 +39,7 @@ class Line {
     SessionClock clock;
     ClockPlayback playback;
     bool preview = false; // incomplete scene until clock pause resolves the full snapshot
+    QString previewOnly; // detached playback query only. Empty for discovery, "-" for browsing
     void previewLoaded(const QString& status);
     bool confirmPreview(const QJsonObject& view, SessionClock target);
     QJsonObject previewLights(const Line& sample) const;

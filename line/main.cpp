@@ -331,23 +331,27 @@ int main(int argc, char** argv) {
     // looks says what a body looks like, in the words of a scene file for Ray.
     const auto scenes = options.isSet("scenes") ? options.value("scenes") : QDir::cleanPath(QFileInfo(options.value("ray")).absolutePath() + "/../scenes");
     std::optional<QStringList> capabilities;
+    bool scopedPreview = false;
     Ray ray;
-    const auto looks = [&capabilities, &ray, scenes, renderer=options.value("ray"), provider=options.value("looks")](const QJsonArray& bodies, const QStringList& asked) {
+    const auto looks = [&capabilities, &scopedPreview, &ray, scenes, renderer=options.value("ray"), provider=options.value("looks")]
+                       (const QJsonArray& bodies, QStringList asked, const QString& previewOnly = {}) {
         if (!capabilities) {
             const auto forms = ray.forms(renderer);
             // Current adapters select their own supported forms. Keep older looks usable.
             const auto help = ran(provider, {"--help"});
+            scopedPreview = !help.code && help.out.contains("--preview-only");
             if (!help.code && help.out.contains("--ray-forms"))
                 capabilities = QStringList{"--ray-forms", forms};
             else
                 capabilities = QStringList{"--can", Ray::legacyForms(forms).join(',')};
         }
+        if (scopedPreview && !previewOnly.isEmpty()) asked << "--preview-only" << previewOnly;
         QByteArray lines;
         for (const auto& b : bodies) lines += json(b.toObject());
         return ran(provider, QStringList{"--scenes", scenes} + *capabilities + asked, lines);
     };
     const auto places = [looks](Line& session, const QJsonArray& bodies) -> QString {
-        const auto reply = looks(bodies, QStringList{"--quick"} + session.clock.arguments());
+        const auto reply = looks(bodies, QStringList{"--quick"} + session.clock.arguments(), session.previewOnly);
         const auto unavailable = QString("This provider could not resolve the selected epoch.");
         if (reply.code && session.clock.epoch) return unavailable;
         QJsonObject worlds, notes, lights, positions, debris, offers, focus;
@@ -358,12 +362,23 @@ int main(int argc, char** argv) {
             if (session.clock.epoch && (id.isEmpty() || !session.clock.matches(o))) return unavailable;
             if (!o["places"].toArray().isEmpty()) worlds[id] = o["places"];
             if (o.contains("placeNotes")) notes[id] = o["placeNotes"];
-            if (o["previewFocus"].isObject()) focus[id] = o["previewFocus"];
+            const bool bindings = session.previewOnly.isEmpty() || id == session.previewOnly;
+            if (bindings && o["previewFocus"].isObject()) focus[id] = o["previewFocus"];
             if (o.contains("illumination")) {
-                for (const auto& light : o["illumination"].toArray())
-                    if (light.toObject().contains("epochSeconds") && !session.clock.matches(light.toObject())) return unavailable;
-                lights[id] = o["illumination"];
-                if (o["previewLights"].isObject()) offers[id] = o["previewLights"];
+                auto sources = o["illumination"].toArray();
+                for (qsizetype i = 0; i < sources.size(); ++i) {
+                    auto light = sources.at(i).toObject();
+                    if (light.contains("epochSeconds") && !session.clock.matches(light)) return unavailable;
+                    // Older providers may send a whole sky for each surface.
+                    // Keep their physical samples without broadcasting all those lists.
+                    if (!bindings && (light.contains("previewSky") || light.contains("previewSun"))) {
+                        light.remove("previewSky");
+                        light.remove("previewSun");
+                        sources[i] = light;
+                    }
+                }
+                lights[id] = sources;
+                if (bindings && o["previewLights"].isObject()) offers[id] = o["previewLights"];
             }
             const auto sample = o["debris"].toObject();
             if (sample["frame"] == "parent" && sample["seconds"] == session.clock.epoch.value_or(0)

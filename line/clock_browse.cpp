@@ -121,6 +121,7 @@ void SessionPrograms::sampleClock(Line& line) {
 
     auto sample = std::make_shared<Line>();
     sample->clock.epoch = ticket->seconds;
+    sample->previewOnly = line.preview ? line.shown : QStringLiteral("-");
     sample->places = line.places;
     auto failure = std::make_shared<QString>();
     cancelled = false;
