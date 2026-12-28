@@ -279,12 +279,20 @@ void Ray::sampledView(QJsonObject view) {
     }
     if (!next.stay) return open(); // a newer explicit destination won
     const auto terrain = view.value("terrain");
-    // A timed-out light update may still have reached the renderer.
-    // Only the camera can be recovered from that exact outstanding tick.
-    const bool pending = pendingSun && view["epochSeconds"] == pendingSun->seconds &&
+    // A failed tick can leave an endpoint or a partially displayed
+    // segment. Recover only the camera during the full scene reload.
+    // Never commit this intermediate time as a resolved provider sample.
+    const auto seconds = view.value("epochSeconds");
+    const auto span = view.value("epochInterval").toObject();
+    const bool intermediate = pendingSun && !pendingSun->spheres.isEmpty() && active.epoch &&
+        span["requestId"].toInteger() == pendingSun->request && span["from"] == *active.epoch &&
+        span["to"] == pendingSun->seconds && seconds.isDouble() &&
+        seconds.toDouble() > std::min(*active.epoch,pendingSun->seconds) &&
+        seconds.toDouble() < std::max(*active.epoch,pendingSun->seconds);
+    const bool pending = pendingSun && (seconds == pendingSun->seconds || intermediate) &&
         view["sceneSerial"].toInteger() == sceneSerial && sceneSerial > 0 &&
         view["epochScope"] == pendingSun->scope && requested.epoch &&
-        view["sceneEpochSeconds"] == *requested.epoch && terrain.toObject()["epochSeconds"] == pendingSun->seconds;
+        view["sceneEpochSeconds"] == *requested.epoch && terrain.toObject()["epochSeconds"] == seconds;
     // Reloading the same file at the same epoch creates a different
     // camera owner. Older viewers may never have supplied a serial.
     const bool matched = (!sceneSerial || view["sceneSerial"].toInteger() == sceneSerial) &&
@@ -300,7 +308,7 @@ void Ray::sampledView(QJsonObject view) {
     // paused are local track state, independent of the physical clock.
     // A full moving sphere receipt can exceed the camera token budget.
     // The destination supplies its own sky and sphere bindings.
-    for (const auto key : {"scene","epochSeconds","terrain","sceneSerial","epochScope","sceneEpochSeconds","distant","farLights"})
+    for (const auto key : {"scene","epochSeconds","terrain","sceneSerial","epochScope","sceneEpochSeconds","distant","farLights","epochInterval","epochSegment"})
         view.remove(key);
     // Preserve just the datum for Ray to validate against the new scene.
     const auto radius = terrain.toObject().value("referenceRadiusM");
@@ -654,12 +662,16 @@ bool Ray::previewLights(qint64 id, SessionClock before, SessionClock after, cons
         if (sky.isEmpty() || !sphereEpoch || !knows("epoch-spheres")) return false;
         QJsonArray lighting;
         for (qsizetype i=5;i<command.size();++i) lighting.append(command[i]);
-        const QJsonObject packet{{"epochSeconds",*after.epoch},{"lighting",lighting},{"spheres",spheres}};
+        QJsonObject packet{{"epochSeconds",*after.epoch},{"lighting",lighting},{"spheres",spheres}};
+        // Leave time in the 250 ms service period for generation, display
+        // and acknowledgement. The renderer can decline a long angular arc.
+        if (qEnvironmentVariableIsSet("SPLATIVERSE_CLOCK_BLEND_MS"))
+            packet["blendMs"] = std::clamp(qEnvironmentVariableIntValue("SPLATIVERSE_CLOCK_BLEND_MS"),0,200);
         const auto token = QJsonDocument(packet).toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding);
         if (token.size() > 128 * 1024) return false;
         command = {"epoch-spheres",id,sceneSerial,*before.epoch,*after.epoch,QString::fromLatin1(token)};
     }
-    pendingSun = LightRequest{*after.epoch,previewScope(pair),sky,spheres};
+    pendingSun = LightRequest{id,*after.epoch,previewScope(pair),sky,spheres};
     tell(command);
     return true;
 }

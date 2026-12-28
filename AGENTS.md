@@ -40,6 +40,8 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   changing epoch handling, scene preparation or recovery. Require a
   matching completed frame for a live preview tick. Keep the previous
   checkpoint until full scene and camera restoration succeed.
+  For interpolated sphere updates, exercise interruption between endpoints.
+  Transfer only a camera from the same interval, request and scene serial.
 - Preview drafts in Light. Publish only saved, validated profiles to the
   viewer. Expose the difference between requested and rendered mappings.
 - Build with cmake --build build --target ray_line after configuring as in

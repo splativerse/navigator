@@ -274,6 +274,19 @@ bodies outside the view. A changed roster, radius or missing field stops
 the preview. The transport accepts up to 128 spheres and 128 KiB per
 encoded update.
 
+To preview the intervening frames, launch with
+`SPLATIVERSE_CLOCK_BLEND_MS=148`. This asks Ray to spend up to 148 ms
+moving from a submitted sky to the next bounded sphere snapshot.
+The allowed range is 0–200 ms. Zero is the default. Older renderers
+can ignore the request. Check `applied.epochSegment.intermediateFrames`
+for what the renderer actually submitted. Time spent resolving the
+next sample can still produce a visible pause.
+
+The session commits only the exact endpoint. If a display change
+interrupts the segment, use `clock pause`. Navigator may recover the
+camera from a matching in-flight interval on the same scene and request.
+The new scene takes its physical time from the last confirmed endpoint.
+
 Each playback tick keeps the physical light samples, positions and
 debris for the full system. Renderer bindings in `motion.illumination`
 belong only to the body Ray is displaying. Browser-only ticks carry no

@@ -162,6 +162,9 @@ for line in sys.stdin:
                 if os.path.exists("{folder}/sky-axes"):
                     view["farLights"] = dict(sceneEpochSeconds=preview[-10], epochSeconds=preview[4],
                                              loadedFromWorld=preview[-9:], submitted=True)
+                if os.path.exists("{folder}/mid-blend"):
+                    view["epochSeconds"] = view["terrain"]["epochSeconds"] = (preview[3] + preview[4]) / 2
+                    view["epochInterval"] = {{"requestId":preview[1], "from":preview[3], "to":preview[4]}}
                 if preview[0] == "epoch-lights":
                     view["epochScope"] = view["terrain"]["epochScope"] = "directional-light-preview"
                     view["terrain"]["sceneEpochSeconds"] = epoch["epochSeconds"]

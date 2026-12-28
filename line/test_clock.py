@@ -104,7 +104,7 @@ def resolve_surface(host, client):
     assert camera["forward"] == [1, 0, 0] and camera["up"] == [0, 0, 1] and camera["focalLengthMm"] == 48
     assert len(token) <= 32768
     assert not {"scene", "sceneSerial", "epochSeconds", "epochScope", "sceneEpochSeconds",
-                "distant", "farLights"}.intersection(camera)
+                "distant", "farLights", "epochInterval", "epochSegment"}.intersection(camera)
     return scene
 
 
@@ -154,6 +154,19 @@ os.execv(provider, [provider, *sys.argv[1:]])
         assert not changed(client.heard(), "motion")
         stopped = changed(client.heard(), "session")[-1]["clock"]
         assert stopped["paused"] and stopped["seconds"] == 0 and stopped["scope"] == "primary-light-preview"
+        assert resolve_surface(host, client) == original
+        assert changed(client.heard(), "session")[-1]["clock"] == clock(0)
+        finish(host, client, status=1)
+
+    # A lens change aborted a validated segment halfway through. Its camera
+    # can cross the scene reload but its timestamp cannot become a checkpoint.
+    with viewer(root / "partial", "--restore", preview=True, spheres=True) as host:
+        client = Visitor(host.folder / "s", "mid")
+        (host.folder / "mid-blend").touch()
+        original = play_surface(host, client)
+        until(lambda: any(e.get("from") == "clock" and "refused" in e for e in client.heard()),
+              "an intermediate view was confirmed as a provider endpoint")
+        assert not changed(client.heard(), "motion")
         assert resolve_surface(host, client) == original
         assert changed(client.heard(), "session")[-1]["clock"] == clock(0)
         finish(host, client, status=1)

@@ -117,7 +117,7 @@ class Ray {
     SessionClock requested, active;
     std::atomic_bool pairedEpoch{false}, focusEpoch{false}, skyEpoch{false}, sphereEpoch{false};
     QJsonObject focusView; // latest confirmed camera for a rotation, never an unsolicited live pose
-    struct LightRequest { double seconds; QString scope; QJsonArray sky, spheres; };
+    struct LightRequest { qint64 request; double seconds; QString scope; QJsonArray sky, spheres; };
     std::optional<LightRequest> pendingSun;
     QElapsedTimer since;    // it loads
     void begin(const QString& file, SessionClock clock = {});
