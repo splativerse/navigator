@@ -1,6 +1,7 @@
 #include "survey.h"
 #include "line.h"
 #include "session_programs.h"
+#include "session_pose.h"
 #include <QDir>
 #include <QSaveFile>
 #include <QUuid>
@@ -47,9 +48,13 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
              report["host"].toString().isEmpty() ? "home" : report["host"].toString().toHtmlEscaped(),
              QString::number(camera["latitudeDeg"].toDouble(),'f',7),
              QString::number(camera["longitudeDeg"].toDouble(),'f',7),metres(camera["heightM"].toDouble()));
+    const auto clock = report["clock"].toObject();
+    if (clock["seconds"].isDouble())
+        html += QString("<p>Session epoch %1 s%2</p>").arg(QString::number(clock["seconds"].toDouble(),'g',15),
+            clock["paused"].toBool() ? " · paused" : "");
     html += QString("<h2>Local terrain · %1 radius</h2><p>%2 sampled relief · %3 camera clearance</p>")
         .arg(metres(terrain["radiusM"].toDouble()),metres(report["reliefM"].toDouble()),metres(report["clearanceM"].toDouble()));
-    html += "<section><table><tr><th>Site<th>Ground<th>Rise from center<th>Water depth</tr>";
+    html += "<section><table><tr><th>Site<th>Ground<th>Rise from center<th>Model depth</tr>";
     const auto center = terrain["center"].toObject()["groundM"].toDouble();
     for (auto key : points) {
         const auto point = terrain[key].toObject();
@@ -67,6 +72,27 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
                         "<p>Terrain revision <code>%3</code></p>")
             .arg(metres(map["heightM"].toDouble()), QString::number(map["renderScale"].toDouble(), 'g', 6),
                  map["id"].toString().toHtmlEscaped());
+    }
+    if (terrain["seaFraction"].toDouble() > 0 && terrain["frozenSea"].isBool()) {
+        const bool ice = terrain["frozenSea"].toBool();
+        html += QString("<h2>Rendered sea</h2><p>%1% coverage · %2</p>")
+            .arg(QString::number(100 * terrain["seaFraction"].toDouble()), ice ? "frozen" : "liquid");
+        if (terrain["assumedDepthM"].isDouble())
+            html += "<p>Ray assumes a seabed depth of " + metres(terrain["assumedDepthM"].toDouble()) +
+                    ". This value gives no information about ice thickness.</p>";
+        if (!ice) {
+            html += "<section><table><tr><th>Applied setting<th>Value</tr>";
+            const auto applied = [&](const char* key, const char* label, const char* unit) {
+                if (terrain[key].isDouble())
+                    html += tableRow({label,QString::number(terrain[key].toDouble(),'g',7) + unit});
+            };
+            applied("densityKgM3", "Density", " kg/m³");
+            applied("tensionNPerM", "Surface tension", " N/m");
+            applied("refractiveIndex", "Refractive index", "");
+            applied("windSpeedMps", "Wind speed", " m/s");
+            applied("fetchM", "Wave fetch", " m");
+            html += "</table></section>";
+        }
     }
     html += "<h2>Body properties</h2><p>These graph estimates apply to the whole body. "
             "The rendered terrain can differ in scale and composition.</p>"
@@ -96,8 +122,8 @@ QString save(const QJsonObject& report) {
 }
 }
 
-Survey::Survey(Line& session, Ray& renderer, SessionPrograms& scripts)
-    : line(session), ray(renderer), programs(scripts) {
+Survey::Survey(Line& session, Ray& renderer, SessionPrograms& scripts, const SessionPose& pose)
+    : line(session), ray(renderer), programs(scripts), observer(pose) {
     line.words.push_back({"survey","survey","Sample the ground under Ray and save a local field report.",
         [](const QStringList&) { return Line::Ask{}; },
         [this](const QStringList& w, QString&) -> QString {
@@ -118,10 +144,12 @@ QString Survey::start() {
     if (const auto why = ray.run("site-sample"); !why.isEmpty()) return why;
     file = line.world.file;
     QJsonObject properties;
-    for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light"})
+    for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light",
+                     "sea","sea-of","sea-phase","sea-density","sea-index","sea-tension"})
         if (body->data[key].isObject()) properties[key] = body->data[key];
     report = {{"body",body->id},{"host",line.state.nearby},{"system",QFileInfo(line.state.seed).fileName()},
-              {"properties",properties},{"notes",QJsonArray::fromStringList(line.world.said)}};
+              {"hostId",line.state.nearby.isEmpty() ? QString("home") : line.state.nearby},
+              {"clock",observer.current()["clock"]},{"properties",properties},{"notes",QJsonArray::fromStringList(line.world.said)}};
     deadline.start(5000);
     programs.started(SessionPrograms::Work::Survey);
     return {};

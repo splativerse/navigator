@@ -36,7 +36,7 @@ bool SessionPose::receive(const QJsonObject& sample) {
     }
     QJsonObject pose;
     for (const auto* key : {"sample","frame","scene","position","forward","up","focalLengthMm","navigation",
-                            "address","latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg","rollDeg"})
+                            "terrain","address","latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg","rollDeg"})
         if (sample.contains(key)) pose[key] = sample[key];
 
     // Browsing another host must never reparent Ray's current camera.

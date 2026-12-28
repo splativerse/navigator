@@ -539,7 +539,7 @@ int main(int argc, char** argv) {
     Ray ray;
     line.ray = &ray;
     SessionPrograms programs(line,ray,session,options.value("programs"));
-    Survey survey(line,ray,programs);
+    Survey survey(line,ray,programs,session);
     Passage passage(line,ray,own.path(),settings.folder(),options.value("profile"),[provider=options.value("looks")](quint64 seed,const QString& host) {
         const auto result = ran(provider, {"--crossing",QString::number(seed),host});
         return result.code ? QJsonObject{} : QJsonDocument::fromJson(result.out).object();
