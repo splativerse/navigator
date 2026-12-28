@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QTemporaryDir>
 #include <cmath>
 
 namespace {
@@ -46,16 +47,19 @@ QJsonArray pose(const QJsonObject& view, double seconds = 0) {
 }
 
 Passage::Passage(Line& owner, Ray& viewer, QString directory, QString settings, Build provider)
-    : line(owner), ray(viewer), scratch(directory), profile(settings), build(std::move(provider)) {
+    : line(owner), ray(viewer), profile(settings) {
     line.words.push_back({"cross","cross start [SECONDS] | stop | resume | continue [SECONDS] | status",
         "Travel from home to a browsed star. Esc or cross stop saves the current crossing. Resume there after restart, then continue.",
         [](const QStringList&){ return Line::Ask{}; },
         [this](const QStringList& w,QString& said){ return command(w,said); },
         [](const QStringList& w,const QString&){ return w.size()==1 ?
             QStringList{"start","stop","resume","continue","status"} : QStringList{}; }});
-    line.crossing = build;
-    line.openCrossing = [this](const QStringList& words, QString& said, const QJsonObject& prepared) {
-        return command(words, said, &prepared);
+    // All inputs captured here are safe to use with the detached Line.
+    line.crossing = [directory, settings, provider](Line& staged, bool resume, Prepared& out) {
+        return prepare(staged, resume, directory, settings, provider, out);
+    };
+    line.openCrossing = [this](const QStringList& words, QString& said, const Prepared& prepared, Line& staged) {
+        return command(words, said, &prepared, &staged);
     };
     ray.coasted = [this](const QJsonObject& camera) { coast(camera); };
 }
@@ -87,7 +91,7 @@ void Passage::coast(const QJsonObject& camera) {
     publish("held","Stopped in space. Saved the crossing. Use cross continue or restart with --resume.");
 }
 
-QString Passage::command(const QStringList& w, QString& said, const QJsonObject* prepared) {
+QString Passage::command(const QStringList& w, QString& said, const Prepared* prepared, Line* staged) {
     const auto action = w.value(1);
     const auto stage = line.passage["state"].toString();
     const bool here = !file.isEmpty() && ray.shows(file);
@@ -114,6 +118,29 @@ QString Passage::command(const QStringList& w, QString& said, const QJsonObject*
         said = "Continuing to " + route["host"].toString() + ".";
         return {};
     }
+    if (!line.signsOf) return "No neighborhood for this system.";
+    if (!resume && line.state.nearby.isEmpty()) return "Browse a neighboring star first, for example near s16-1.";
+    if (!resume && (!line.departure || line.departure->origin.home || !ray.shows(line.departure->scene.file)))
+        return "Begin in a home-system view in Ray, then browse a neighboring star.";
+    if (!prepared || !staged) return "No prepared passage.";
+    if (resume && staged->state.nearby != line.state.nearby) line.applySystem(*staged, false, false);
+    route = prepared->route;
+    file = prepared->file;
+    line.departure.reset();
+    line.shown.clear();
+    line.world = {};
+    line.observe({});
+    ray.show(file,{},false);
+    ray.tell(pose(route["camera"].toObject()));
+    if (!resume) ray.tell(pose(route["end"].toObject(),seconds));
+    publish(resume ? "held" : "flying",{});
+    said = (resume ? "Restoring passage to " : "Crossing to ") + route["host"].toString() + " (" +
+           QString::number(route["distancePc"].toDouble(),'g',5) + " pc).";
+    return {};
+}
+
+QString Passage::prepare(Line& line, bool resume, const QString& scratch, const QString& profile,
+                         const Build& build, Prepared& out) {
     if (!line.signsOf || scratch.isEmpty()) return "No neighborhood for this system.";
     const auto& home = line.state.home ? *line.state.home : line.state;
     if (!home.stated.isEmpty()) return "Crossings require the unedited home catalogue.";
@@ -133,9 +160,7 @@ QString Passage::command(const QStringList& w, QString& said, const QJsonObject*
     const auto system = line.catalogue.hosts.value(host).system;
     if (!system["seed"].isDouble())
         return "Browse a neighboring star first, for example near s16-1.";
-    if (!resume && (!line.departure || line.departure->origin.home || !ray.shows(line.departure->scene.file)))
-        return "Begin in a home-system view in Ray, then browse a neighboring star.";
-    auto plan = prepared ? *prepared : build(seed,host);
+    auto plan = build(seed,host);
     if (plan["revision"]!=1 || plan["host"]!=host || plan["catalogue"]!=QString::number(seed) ||
         plan["systemSeed"]!=QString::number(system["seed"].toInteger()) ||
         pose(plan["start"].toObject()).isEmpty() || pose(plan["end"].toObject()).isEmpty())
@@ -144,29 +169,21 @@ QString Passage::command(const QStringList& w, QString& said, const QJsonObject*
     if (resume && previous["provider"] != key) return "The saved crossing uses a different sky.";
     const auto scene = plan.take("scene").toString().toUtf8();
     const auto sky = plan.take("lights").toString().toUtf8();
-    const auto folder = QDir(scratch).filePath("passage-" + QString::number(++serial));
-    const auto path = folder + "/passage.scene";
-    if (scene.isEmpty() || sky.isEmpty() || !QDir().mkpath(folder) ||
-        !writeFile(path,scene) || !writeFile(folder+"/passage.lights",sky)) return "Cannot prepare the passage.";
+    QTemporaryDir folder(QDir(scratch).filePath("passage-XXXXXX"));
+    if (scene.isEmpty() || sky.isEmpty() || !folder.isValid() ||
+        !writeFile(folder.filePath("passage.scene"),scene) ||
+        !writeFile(folder.filePath("passage.lights"),sky)) return "Cannot prepare the passage.";
     if (resume && host!=line.state.nearby) {
         QString description;
         if (const auto error = line.visitNeighbor({"near",host},description); !error.isEmpty()) return error;
     }
+    auto& route = out.route;
     route = plan;
     route["reality"] = reality;
     route["provider"] = key;
     route["clockSeconds"] = 0;
     route["camera"] = resume ? previous.value("camera") : plan.value("start");
-    file = path;
-    line.departure.reset();
-    line.shown.clear();
-    line.world = {};
-    line.observe({});
-    ray.show(file,{},false);
-    ray.tell(pose(route["camera"].toObject()));
-    if (!resume) ray.tell(pose(route["end"].toObject(),seconds));
-    publish(resume ? "held" : "flying",{});
-    said = (resume ? "Restoring passage to " : "Crossing to ") + host + " (" +
-           QString::number(plan["distancePc"].toDouble(),'g',5) + " pc).";
+    out.file = folder.filePath("passage.scene");
+    folder.setAutoRemove(false); // owned by the session scratch directory
     return {};
 }

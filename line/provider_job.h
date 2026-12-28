@@ -16,7 +16,7 @@ class ProviderJob {
     Line staged;
     Line::Visit visit{};
     Line::Export output;
-    QJsonObject plan;
+    Passage::Prepared plan;
     QStringList words;
     QString refusal, result;
 };

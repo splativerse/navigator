@@ -14,6 +14,8 @@ public:
     ~SessionPrograms() { shutdown(); }
     Automation runner;
     std::function<void()> finished;
+    // One-shot handoff after a requested startup restore and before queued input.
+    std::function<bool(bool)> restored;
     enum class Work { None, Graph, Frame, Survey, Provider };
     void drain(Line& line);
     void started(Work kind);

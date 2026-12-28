@@ -12,7 +12,7 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory)
             // Interactive help and exit must remain usable. A piped script
             // keeps strict order, including a final quit after its commands.
             if (!script && (command == "help" || command == "man" || command == "quit" ||
-                            command == "exit" || command == "log" || command == "run")) return false;
+                            command == "exit" || command == "log" || (command == "run" && !restored))) return false;
         } else if (!line.startup.isEmpty()) {
             // Navigation and terminal input can arrive before there is a system.
             // Only run commands which cannot race either provider job.
@@ -44,6 +44,7 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory)
             if (!ok) line.flushFollow();
             line.preparing = {};
             line.tell({{"changed","preparing"},{"to",line.preparing}});
+            if (auto next = std::exchange(restored, {}); next && !next(ok)) return;
             if (programmed) {
                 waiting = Work::None;
                 auto token = std::exchange(pending,{});

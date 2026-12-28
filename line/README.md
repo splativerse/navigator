@@ -25,17 +25,19 @@ Headless sessions and scripts piped in without Navigator still receive a
 complete first system.
 
 Later requests share one worker for system generation, scene preparation,
-map queries, snapshots, exports and the route for `cross start`. Commands
+map queries, snapshots, exports and routes for `cross start` and `cross resume`. Commands
 that depend on those results wait in order. While a provider is working,
 try `help`, inspect the log or connect another client. Disconnecting the
 requesting client leaves the session running. Press Esc in the terminal
 to cancel a request, use `run stop` to stop a program or `quit yes` to
 exit. Piped commands keep their order, including a final `quit`.
 
-The session applies results and writes requested exports on completion.
-A program that opens a scene also waits for Ray's acknowledgement before
-its next step. Restoring a checkpoint with `cross resume` still validates
-the saved route synchronously.
+The worker writes `keep` and `snapshot > FILE` exports to a temporary
+file in the destination directory. It publishes the finished file only
+if the name is still available. Cancellation takes effect between blocks
+and before publication. A blocked filesystem call must return first.
+The session sends the result to clients. A program that opens a scene also
+waits for Ray's acknowledgement before its next step.
 
 Add `--start-orbit` to `--navigator --shown p12` to restore a compatible
 observer or issue `go p12 orbit` once.
@@ -250,7 +252,17 @@ After each change of the system the scene is made again. If it is another one an
 
 **Any place on a body** can be written as `31.5 N 14 W` or as `31.5 -14`. `list places` and Tab have the last eight of a body. Its hour follows from the same rule as that of the coast: the morning when the sun stands 10.4 degrees high there, and for the orbit 31.1 degrees, or as near to that as it gets on that day. Where that hour would give Ray a wrong light, it is another one near by ([looks](https://github.com/splativerse/bodies/blob/main/looks/README.md#one-star-at-every-hour)). On the ground one looks toward the sun, or on a moon toward its planet if that is up. Where the sun does not rise on that day the picture is dark, and the line says so. From the orbit one looks straight down with north above, as on the map.
 
-The current landscape adapter uses Ray's built-in terrain. The line asks Ray how far a `goto` address lies below that terrain. So the line sends the camera 1,000 m below the zero level first, then to 500 m below the ground, where the answer has one more digit, and then to 2 m above the ground. If Ray says that there is sea, the camera stops 30 m above the water, and the line says so. A Ray that says nothing leaves it at 9,000 m. After a change of the light somebody stays where they stand, as anywhere.
+For a ground destination such as `go p12 31.5 N 14 W`, Navigator checks
+Ray's `--commands` for `goto ADDRESS [LANDING]`. When available, it sends
+`goto ADDRESS surface`. Ray resolves the local ground or water level in
+the loaded scene. A destination with a specified height, including an
+orbit, keeps that height. Restoring a camera after a lighting change
+also keeps the original address, even below the reference level.
+
+Older renderers report terrain clearance only from below. Navigator
+probes from −1,000 m and places the camera 2 m above land or 30 m above
+water. This can miss deep terrain. If the probe yields no height,
+Navigator reports the limitation and uses a height of 9,000 m.
 
 Another system (`seed`, `load`) leaves Ray as it is, until `go` names a body of it.
 
@@ -482,6 +494,10 @@ The session publishes `canCross` and `passage` in snapshots and changes.
 A route has a fixed host even if the visitor browses elsewhere. A held
 pose can be saved only when the settings directory is writable. Check
 the confirmation before quitting. Restoring rebuilds the sky and checks
-the home catalogue and provider fingerprint. A failed restore preserves
+the home catalogue and provider fingerprint. During validation a client
+can see `preparing.command` set to `cross` before a `passage` is available.
+Wait for `passage.state` to become `held` and for Ray to finish loading
+before continuing. With `--resume --run NAME`, the program starts only
+after successful validation. A failed restore preserves
 the previous checkpoint. A later interruption replaces it. Normal exit
 and arrival do not overwrite it.

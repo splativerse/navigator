@@ -1,5 +1,6 @@
 """The command line over a generated system, driven by text alone. Scripts stand in for Ray and the navigator's window, so it needs no display."""
 import base64
+import errno
 import fcntl
 import json
 import os
@@ -768,23 +769,60 @@ os.execv({str(BODIES / 'build/bin' / name)!r}, sys.argv)
 
 
 
-def providers(folder):
-    """Slow external programs leave the command session and clients live."""
-    def gate(name):
-        path = folder / name
-        path.write_text(f"""#!/usr/bin/env python3
+def gate(folder, name, argument=None):
+    path = folder / name
+    path.write_text(f"""#!/usr/bin/env python3
 import os, sys, time
 from pathlib import Path
 gate = Path(__file__).with_suffix(".hold")
-if gate.exists() and "--rules" not in sys.argv:
+if gate.exists() and "--rules" not in sys.argv and (not {argument!r} or {argument!r} in sys.argv):
     gate.with_suffix(".waiting").touch()
     while gate.exists(): time.sleep(.01)
 os.execv({str(BODIES / "build/bin" / name)!r}, sys.argv)
 """)
-        path.chmod(0o700)
-        return path
+    path.chmod(0o700)
+    return path
 
-    with Whole(folder, "--generator", gate("system"), "--looks", gate("looks"), "--programs", folder) as whole:
+
+def slow_export(folder):
+    """Block the final copy after the drawing process has already exited."""
+    draw = folder / "draw.py"
+    draw.write_text("""import os, sys
+from pathlib import Path
+fifo = sys.argv[sys.argv.index("--draw") + 1] + "-dark.png"
+os.mkfifo(fifo)
+Path(__file__).with_suffix(".ready").write_text(fifo)
+""")
+    target = folder / "export.png"
+    with Whole(folder, "--draw", draw):
+        visitor = Visitor(folder / "s", "visitor")
+        visitor.send(f"snapshot p12 > {target}")
+        fifo = until(lambda: (folder / "draw.ready").exists() and (folder / "draw.ready").read_text(), "missing export")
+
+        def writer():
+            try:
+                return os.fdopen(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK), "wb", buffering=0)
+            except OSError as error:
+                if error.errno != errno.ENXIO:
+                    raise
+
+        with until(writer, "no export reader") as stream:
+            stream.write(PICTURE)
+            other = Visitor(folder / "s", "other")
+            assert until(other.heard, "session blocked by export", 3)[0]["now"]["preparing"]["command"] == "snapshot"
+            assert not target.exists(), "partial export visible"
+            other.send("\x1b")
+            other.send("help")
+            until(lambda: any(e.get("entry", {}).get("command") == "help" and e["entry"].get("done")
+                              for e in other.heard()), "help delayed by export", 3)
+        until(lambda: any("cancelled" in e.get("refused", "") for e in visitor.heard()), "export not cancelled")
+        assert not target.exists() and not list(folder.glob(".ray-export-*"))
+        assert not all_of(visitor.heard(), "picture")
+
+
+def providers(folder):
+    """Slow external programs leave the command session and clients live."""
+    with Whole(folder, "--generator", gate(folder, "system"), "--looks", gate(folder, "looks"), "--programs", folder) as whole:
         first = Visitor(folder / "s", "first")
         initial = until(first.heard, "no initial system")[0]["now"]
         (folder / "system.hold").touch()
@@ -1130,7 +1168,7 @@ def crossing(folder):
     def loaded(client, name):
         return any(x.get("of")==name and x.get("done")=="shows" for x in changed(client.heard(), "loading"))
 
-    with Whole(departure, *options) as whole:
+    with Whole(departure, *options, "--looks", gate(departure, "looks", "--crossing")) as whole:
         visitor = Visitor(departure / "s", "one")
         visitor.send("go p12 orbit")
         until(lambda: loaded(visitor, "p12") and '["viewpoint","orbit"]' in whole.read("ray.in"), "no home orbit")
@@ -1148,9 +1186,29 @@ def crossing(folder):
         saved = json.loads(checkpoint.read_text())
         assert "scene" not in saved["camera"]
         assert pose(saved["camera"])==["pose",21.25,4000000,-450000000,1,0,0,0,0,1,42]
+        (departure / "looks.hold").touch()
+        visitor.send("cross resume")
+        until((departure / "looks.waiting").exists, "missing explicit restore")
+        visitor.send("\x1b")
+        until(lambda: any("cancelled" in e.get("refused", "") for e in visitor.heard()), "restore not cancelled", 3)
+        assert len(poses(whole))==2 and json.loads(checkpoint.read_text())==saved
 
     (arrival / "finish").touch()
-    with Whole(arrival, *options, "--resume") as whole:
+    (arrival / "looks.hold").touch()
+    (arrival / "onload.splat").write_text("wait 10ms\n")
+    with Whole(arrival, *options, "--looks", gate(arrival, "looks", "--crossing"),
+               "--resume", "--programs", arrival, "--run", "onload") as whole:
+        until((arrival / "looks.waiting").exists, "restore did not validate the saved route")
+        pending = Visitor(arrival / "s", "waiting")
+        now = until(pending.heard, "session blocked by restore", 3)[0]["now"]
+        assert now["preparing"] == {"command":"cross", "from":"start"} and not now.get("passage")
+        pending.send("help")
+        until(lambda: any(e.get("entry", {}).get("command") == "help" and e["entry"].get("done")
+                          for e in pending.heard()), "help delayed by restore", 3)
+        assert not poses(whole) and not all_of(pending.heard(), "programDone")
+        (arrival / "looks.hold").unlink()
+        until(lambda: all_of(pending.heard(), "programDone"), "no startup program")
+        assert changed(pending.heard(), "passage")[-1]["state"]=="held"
         visitor = Visitor(arrival / "s", "two")
         now = until(visitor.heard, "no session after restart")[0]["now"]
         assert now["neighborhood"]["current"]=="s16-1" and now["passage"]["state"]=="held"
@@ -1592,7 +1650,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, startup, providers, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, startup, providers, slow_export, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

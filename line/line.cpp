@@ -1,8 +1,11 @@
 #include "line.h"
 #include "known.h"
 #include "coordinates.h"
+#include <QBuffer>
 #include <QDir>
 #include <QFile>
+#include <QTemporaryFile>
+#include <QThread>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <algorithm>
@@ -680,6 +683,28 @@ void Line::showing(bool browsing) {
     if (!is.isEmpty() && settings && settings->value("sync") == "on") ray->highlight(controls.selection);
 }
 
+// Keep the destination absent until the whole export is ready. rename on
+// a same-directory QTemporaryFile fails if another writer got there first.
+static QString publishExport(const QString& path, QIODevice& source, bool& published) {
+    const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
+    if (interrupted()) return "Command cancelled.";
+    QTemporaryFile file(QFileInfo(path).dir().filePath(".ray-export-XXXXXX"));
+    if (!file.open()) return path + ": " + file.errorString();
+    char block[65536];
+    while (!interrupted()) {
+        const auto n = source.read(block, sizeof(block));
+        if (n < 0) return path + ": " + source.errorString();
+        if (!n) break;
+        if (file.write(block, n) != n) return path + ": " + file.errorString();
+    }
+    if (!file.flush()) return path + ": " + file.errorString();
+    if (interrupted()) return "Command cancelled.";
+    if (!file.rename(path)) return QFile::exists(path) ? path + " exists already." : path + ": " + file.errorString();
+    file.setAutoRemove(false);
+    published = true;
+    return {};
+}
+
 QString Line::prepareExport(const QStringList& w, Export& output) const {
     if (w[0] == "keep") {
         auto ran = make(state, {"--keep"});
@@ -688,8 +713,9 @@ QString Line::prepareExport(const QStringList& w, Export& output) const {
             return why.isEmpty() ? QString("Cannot export this system.") : why;
         }
         output.file = w.mid(1).join(' ');
-        output.bytes = std::move(ran.out);
-        return {};
+        QBuffer source(&ran.out);
+        source.open(QIODevice::ReadOnly);
+        return publishExport(output.file, source, output.published);
     }
     auto rest = w.mid(1);
     QString file;
@@ -708,22 +734,16 @@ QString Line::prepareExport(const QStringList& w, Export& output) const {
     output.png = png;
     output.body = of;
     output.label = table(state, of);
-    return {};
+    if (file.isEmpty()) return {};
+    QFile source(png);
+    if (!source.open(QIODevice::ReadOnly)) return file + ": " + source.errorString();
+    return publishExport(file, source, output.published);
 }
 
-// Only the owner publishes the result and creates a requested file. A
-// cancelled worker can leave a temporary figure but no user-visible export.
+// Only the owner touches session history and sends a picture to clients.
 QString Line::exportResult(const Export& output, QString& said) {
-    if (output.png.isEmpty()) {
-        QFile file(output.file);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
-            file.write(output.bytes) != output.bytes.size() || !file.flush())
-            return file.fileName() + ": " + file.errorString();
-        said = "Kept in " + file.fileName();
-    } else {
-        if (!output.file.isEmpty() && !QFile::copy(output.png, output.file)) return output.file + " cannot be written.";
-        if (tell) tell({{"picture", output.png}, {"of", output.body}, {"text", output.label}});
-    }
+    if (output.png.isEmpty()) said = "Kept in " + output.file;
+    else if (tell) tell({{"picture", output.png}, {"of", output.body}, {"text", output.label}});
     return {};
 }
 

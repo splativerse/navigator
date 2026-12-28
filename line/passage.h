@@ -11,16 +11,16 @@ class Ray;
 class Passage {
 public:
     using Build = std::function<QJsonObject(quint64,const QString&)>;
+    struct Prepared { QString file; QJsonObject route; };
     Passage(Line&, Ray&, QString scratch, QString profile, Build);
 private:
     Line& line;
     Ray& ray;
-    const QString scratch, profile;
-    Build build;
+    const QString profile;
     QString file;
     QJsonObject route;
-    int serial = 0;
-    QString command(const QStringList& words, QString& said, const QJsonObject* prepared = nullptr);
+    static QString prepare(Line&, bool resume, const QString& scratch, const QString& profile, const Build&, Prepared&);
+    QString command(const QStringList& words, QString& said, const Prepared* prepared = nullptr, Line* staged = nullptr);
     void coast(const QJsonObject& camera);
     void publish(const QString& state, const QString& message);
 };

@@ -3,6 +3,7 @@
 #include "entries.h"
 #include "filter.h"
 #include "mapping.h"
+#include "passage.h"
 #include "ray.h"
 #include "settings.h"
 #include "session_controls.h"
@@ -26,8 +27,8 @@ class Line {
     friend class Observer;
     QJsonObject checkpoint;
     QJsonObject passage;
-    std::function<QJsonObject(quint64,const QString&)> crossing;
-    std::function<QString(const QStringList&,QString&,const QJsonObject&)> openCrossing;
+    std::function<QString(Line&,bool,Passage::Prepared&)> crossing;
+    std::function<QString(const QStringList&,QString&,const Passage::Prepared&,Line&)> openCrossing;
     friend class Survey;
   public:
     SessionLog diagnostics;
@@ -201,7 +202,7 @@ class Line {
     QStringList explained; // what was said about it
     QStringList news;      // for people, once a command is done
     void explain();        // what is new about it
-    struct Export { QString file, png, body, label; QByteArray bytes; };
+    struct Export { QString file, png, body, label; bool published = false; };
     QString prepareExport(const QStringList& words, Export& output) const;
     QString exportResult(const Export& output, QString& said);
     QString exportNow(const QStringList& words, QString& said);
@@ -209,6 +210,7 @@ class Line {
     QString prepareVisit(const QStringList& words, Visit& visit) const;
     QString travel(const Visit& visit, QString& said);
     void adoptData(Line& source);
+    void applySystem(Line& staged, bool undo, bool moreEdits);
     bool switchSystem(const State& next);
     std::optional<Scene> deferredScene;
     void follow(Scene next);

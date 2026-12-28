@@ -668,8 +668,7 @@ int main(int argc, char** argv) {
             {"phase", name}, {"system", QFileInfo(system).fileName()}, {"target", target}};
         hear({{"changed", "startup"}, {"to", line.startup}});
     };
-    const auto start = [&] {
-        if (options.isSet("resume") && !options.isSet("scene") && !line.take("cross resume","start")) return false;
+    const auto startProgram = [&] {
         if (options.isSet("scene") && !line.take("scene " + options.value("scene"), "start")) return false;
         if (options.isSet("run")) {
             const auto name = options.value("run");
@@ -678,6 +677,21 @@ int main(int argc, char** argv) {
                 return fprintf(stderr,"Cannot start the requested program.\n"),false;
         }
         return true;
+    };
+
+    const auto start = [&] {
+        if (options.isSet("resume") && !options.isSet("scene")) {
+            if (!line.take("cross resume","start")) return false;
+            if (!line.preparing.isEmpty()) {
+                programs.restored = [&](bool ok) {
+                    if (ok && startProgram()) return true;
+                    app.exit(1);
+                    return false;
+                };
+                return true;
+            }
+        }
+        return startProgram();
     };
 
     // The event loop owns the live Line, its clients and all child windows.

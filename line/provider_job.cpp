@@ -2,7 +2,9 @@
 
 bool ProviderJob::needed(const Line& line, const QStringList& words) {
     const auto& command = words.first();
-    if (command == "cross") return words.value(1) == "start" && line.crossing && line.signsOf && !line.state.nearby.isEmpty();
+    if (command == "cross") return line.crossing && line.signsOf && Ray::knows("pose") &&
+        line.ray && line.ray->loading().isEmpty() && line.passage.value("state") != "flying" &&
+        ((words.value(1) == "resume" && words.size() == 2) || (words.value(1) == "start" && !line.state.nearby.isEmpty()));
     if (command == "undo") return !line.before.empty() && !line.before.back().mapping;
     if (command == "go") return line.ray && line.scene;
     static const QStringList names{"at", "up", "near", "seed", "load", "sort", "state", "why", "find", "keep", "snapshot"};
@@ -49,20 +51,22 @@ void ProviderJob::prepare() {
     // Only the commands listed in needed() can run here. In particular,
     // travel, mapping edits and all device operations stay with the owner.
     if (words.first() == "go") refusal = staged.prepareVisit(words, visit);
-    else if (words.first() == "cross") plan = staged.crossing(*staged.signsOf, staged.state.nearby);
+    else if (words.first() == "cross") refusal = staged.crossing(staged, words[1] == "resume", plan);
     else if (words.first() == "keep" || words.first() == "snapshot") refusal = staged.prepareExport(words, output);
     else refusal = staged.find(words.first())->run(words, result);
 }
 
 bool ProviderJob::finish(Line& line, const QString& from, const QString& pane, const QString& typed, bool cancelled, bool moreEdits) {
-    return line.finish(words, from, pane, typed, cancelled ? "Command cancelled." : refusal,
+    // Publication is the commit point. An interrupt arriving after the
+    // rename must not report a successful export as cancelled.
+    return line.finish(words, from, pane, typed, cancelled && !output.published ? "Command cancelled." : refusal,
                        [&](QString& said) { return apply(line, said, moreEdits); });
 }
 
 QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     const auto& verb = words.first();
     if (verb == "go") return line.travel(visit, said);
-    if (verb == "cross") return line.openCrossing(words, said, plan);
+    if (verb == "cross") return line.openCrossing(words, said, plan, staged);
     if (verb == "keep" || verb == "snapshot") return line.exportResult(output, said);
     said = std::move(result);
     line.answer = std::move(staged.answer);
@@ -74,25 +78,29 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
         return {};
     }
 
+    line.applySystem(staged, verb == "undo", moreEdits);
+    return {};
+}
+
+void Line::applySystem(Line& staged, bool undo, bool moreEdits) {
     // Reconcile against the live viewer. It may have moved or closed while
     // the provider was working. Do not overwrite observer or selection with
     // the copy used for generation.
-    const auto was = line.json();
-    if (verb == "undo") line.before.pop_back();
-    else if (!(line.state == staged.state)) line.before.push_back({line.state});
-    if (line.state.at != staged.state.at || line.state.seed != staged.state.seed) line.from = 0;
-    const bool switched = line.signsOf == staged.signsOf && line.state.nearby != staged.state.nearby;
-    const bool reattached = line.switchSystem(staged.state);
-    line.adoptData(staged);
-    if (!line.body(line.controls.selection)) line.controls.clear();
-    line.findPlates();
+    const auto was = json();
+    if (undo) before.pop_back();
+    else if (!(state == staged.state)) before.push_back({state});
+    if (state.at != staged.state.at || state.seed != staged.state.seed) from = 0;
+    const bool switched = signsOf == staged.signsOf && state.nearby != staged.state.nearby;
+    const bool reattached = switchSystem(staged.state);
+    adoptData(staged);
+    if (!body(controls.selection)) controls.clear();
+    findPlates();
     // A burst of edits publishes each graph result, with only one reload.
     // Retain the latest good scene if the following edit fails or is cancelled.
-    line.deferredScene.reset();
-    if (!reattached && !line.shown.isEmpty()) {
-        line.deferredScene = std::move(staged.world);
-        if (!moreEdits) line.flushFollow();
+    deferredScene.reset();
+    if (!reattached && !shown.isEmpty()) {
+        deferredScene = std::move(staged.world);
+        if (!moreEdits) flushFollow();
     }
-    line.publishChanges(was, switched);
-    return {};
+    publishChanges(was, switched);
 }
