@@ -60,12 +60,14 @@ void Ball::answer() {
     const auto file = regions.property("again").toString();
     const auto o = QJsonDocument::fromJson(regions.readAllStandardOutput()).object();
     if (!file.isEmpty()) return regions.setProperty("again", {}), ask(asked, file);
-    globe.surface = globe::Surface::read(o, true);
+    const auto layer = globe::Surface::displayLayer(o);
+    globe.surface = globe::Surface::read(layer, true);
     if (o.isEmpty()) globe.surface.says = QStringList{"What is known of the surface cannot be read: " + QString::fromUtf8(regions.readAllStandardError()).trimmed()};
     if (tell) {
         QJsonArray letters;
         for (const auto& r : globe.surface.regions) letters << r.letters;
-        tell(QJsonDocument(QJsonObject{{"surface", o["body"]}, {"regions", letters}, {"says", o["says"]}}).toJson(QJsonDocument::Compact));
+        tell(QJsonDocument(QJsonObject{{"surface", o["body"]}, {"regions", letters}, {"says", layer["says"]},
+                                      {"terrain", o["terrain"]}, {"layer", layer["layer"]}}).toJson(QJsonDocument::Compact));
     }
     changed();
 }

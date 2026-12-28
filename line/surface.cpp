@@ -8,6 +8,16 @@
 namespace globe {
 // ---- What is known of a surface
 
+// A uniform classification has no boundaries to explore. A provider can
+// offer measured elevation bands while retaining the original climate data.
+QJsonObject Surface::displayLayer(const QJsonObject& source) {
+    const auto layer = source["relief"].toObject();
+    if (source["classes"].toArray().size() <= 1 && layer["layer"] == "relief" &&
+        layer["classes"].toArray().size() > 1 && layer["terrain"].toObject()["id"].isString() &&
+        layer["terrain"].toObject()["id"] == source["terrain"].toObject()["id"]) return layer;
+    return source;
+}
+
 Surface Surface::read(const QJsonObject& o, bool fine) {
     Surface out;
     const char* set = fine ? "fine" : "coarse";
@@ -22,7 +32,8 @@ Surface Surface::read(const QJsonObject& o, bool fine) {
     for (const auto& v : o["classes"].toArray()) {
         const auto c = v.toObject();
         number[c["letters"].toString()] = short(out.regions.size());
-        out.regions.push_back({c["letters"].toString(), c["words"].toString(), c["share"].toDouble(), c.contains("warmth") ? std::optional(c["warmth"].toDouble()) : std::nullopt});
+        out.regions.push_back({c["letters"].toString(), c["words"].toString(), c["share"].toDouble(), c.contains("warmth") ? std::optional(c["warmth"].toDouble()) : std::nullopt,
+                               o["layer"] == "relief" ? QColor(c["color"].toString()) : QColor{}});
     }
     for (const auto& s : o["says"].toArray()) out.says << s.toString();
     if (!out.known()) return out;
@@ -79,6 +90,7 @@ QColor mixed(const QColor& a, const QColor& b, double part) {
 QColor regionColor(bool dark, const Region& region) {
     // From cold to warm there are two hues with gray between them, on both pages. So the sea cannot be blue: it
     // steps back toward the page, and only land has a color.
+    if (region.color.isValid()) return region.color;
     if (!region.warmth) return dark ? "#131c28" : "#eaf0f6";
     return mixed(dark ? "#3f4246" : "#cdccc8", *region.warmth < 0 ? (dark ? "#30639c" : "#82aee8") : (dark ? "#a05c37" : "#f0a67c"), std::abs(*region.warmth));
 }

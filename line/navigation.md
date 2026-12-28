@@ -148,10 +148,18 @@ Use **Explore → Planet types** for authored comparison cases. This answers a d
 
 In system 190 open p12 in System. Open the strip beside the globe if
 the map is folded. In the context menu choose **Hatch night on map**.
+The default is off. The equivalent commands are `set night on` and
+`set night off`. This option appears when the provider supplies lighting.
 Each star adds its own one-pixel stripes wherever it lies below the
 horizon. Hover over a place to learn which stars are above it. The hour
 comes from the displayed scene when available. Otherwise it comes from
 the provider's preview. This is a snapshot with no advancing clock.
+
+When a dry world's climate is unknown or uniform, the provider can
+supply elevation bands instead. The legend gives metre ranges relative
+to the reference sphere. Colors indicate higher and lower ground within
+this world. Compare the numbers when looking across worlds. The globe,
+flat map and Ray overlay use the same layer. Night stripes stay independent.
 
 Click the flat map to turn the globe toward a point. A crosshair marks
 the selected coordinates even after the pointer moves away. Click a

@@ -61,6 +61,13 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
         "Relief is the highest minus lowest sampled ground. Simulated gravity is %3 m/s².</p>")
         .arg(metres(terrain["cellM"].toDouble()),metres(terrain["referenceRadiusM"].toDouble()),
              QString::number(terrain["gravityMps2"].toDouble()));
+    if (const auto map = terrain["heightMap"].toObject(); !map.isEmpty()) {
+        html += QString("<p>Source elevation %1 above the reference sphere. Ray scales broad relief by %2 "
+                        "and adds local detail. The table shows the resulting ground.</p>"
+                        "<p>Terrain revision <code>%3</code></p>")
+            .arg(metres(map["heightM"].toDouble()), QString::number(map["renderScale"].toDouble(), 'g', 6),
+                 map["id"].toString().toHtmlEscaped());
+    }
     html += "<h2>Body properties</h2><p>These graph estimates apply to the whole body. "
             "The rendered terrain can differ in scale and composition.</p>"
             "<section><table><tr><th>Property<th>Value<th>Origin<th>Provider note</tr>";

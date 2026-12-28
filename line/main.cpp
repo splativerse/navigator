@@ -343,7 +343,7 @@ int main(int argc, char** argv) {
             overlay) {
             QByteArray rows;
             for (const auto& b : bodies) rows += json(b.toObject());
-            const auto surface = QJsonDocument::fromJson(ran(regions,{of},rows).out).object();
+            const auto surface = globe::Surface::displayLayer(QJsonDocument::fromJson(ran(regions,{of},rows).out).object());
             QJsonArray paths;
             for (const auto* kind : {"outlines","coasts"})
                 for (const auto& edge : surface[kind].toObject()["fine"].toArray())

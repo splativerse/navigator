@@ -7,7 +7,7 @@
 
 namespace globe {
 struct Line { QString left, right; std::vector<QPointF> points; };
-struct Region { QString letters, words; double share = 0; std::optional<double> warmth; }; // warmth: from -1, the coldest there is, to 1. The sea has none
+struct Region { QString letters, words; double share = 0; std::optional<double> warmth; QColor color; }; // warmth: from -1, the coldest there is, to 1. The sea has none
 
 QColor regionColor(bool dark, const Region& region);
 
@@ -17,6 +17,7 @@ struct Surface {
     std::vector<Region> regions;
     QStringList says;
     bool known() const { return !regions.empty(); }
+    static QJsonObject displayLayer(const QJsonObject& source);
     static Surface read(const QJsonObject& o, bool fine);
     QJsonObject raster(bool dark) const;
     const Region* at(QPointF place) const; // nullptr if nothing is known there
