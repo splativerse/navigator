@@ -21,6 +21,7 @@ public:
     std::function<bool(bool)> restored;
     enum class Work { None, Graph, Frame, Survey, Provider };
     void drain(Line& line);
+    void checkSiteCapabilities(Line& line);
     void started(Work kind);
     void completed(Work kind, const QString& failure = {});
     void rendererFailed(const QString& why);
@@ -29,6 +30,7 @@ private:
     QQueue<Held> held;
     QString pending;
     std::unique_ptr<QThread> worker;
+    std::unique_ptr<QThread> siteCheck;
     bool dispatching = false, cancelled = false, stopping = false;
     QTimer ticks, frameLimit;
     qint64 frameRequest = 0;

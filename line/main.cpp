@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
         : source.isEmpty() ? QString() : QFileInfo(source).absoluteDir().filePath("sample");
     line.sample = [sampler](const QStringList& arguments, const QByteArray& input) -> Line::Ran {
         if (!QFileInfo(sampler).isExecutable()) return {1, {}, "Point sampling is unavailable. Check the Bodies sample executable."};
-        return ran(sampler, arguments, input);
+        return ran(sampler, arguments, input, arguments.first() == "--schema" ? 2000 : 20000);
     };
 
     QTemporaryDir own; // figures, and what belongs to them
@@ -600,6 +600,7 @@ int main(int argc, char** argv) {
     Ray ray;
     line.ray = &ray;
     SessionPrograms programs(line,ray,session,options.value("programs"));
+    sockets.checkSiteCapabilities = [&] { programs.checkSiteCapabilities(line); };
     Survey survey(line,ray,programs,session);
     Passage passage(line,ray,own.path(),settings.folder(),options.value("profile"),[looks](quint64 seed,const QString& host,SessionClock clock) {
         const auto result = looks({}, QStringList{"--crossing",QString::number(seed),host} + clock.arguments());

@@ -51,6 +51,38 @@ assert relief["mapCell"]["layer"] == "relief" and relief["mapCell"]["words"].end
 missing, = sites(script("site p12 31.1234567 N 14 W\n", "--regions", "/nowhere/regions"))
 assert missing["mapCell"]["status"] == "missing" and missing["sample"] == coast["sample"]
 
+# A selected map requests the sampler's own schema. Replies (even negative
+# ones) are cached across clients. Delay the probe until navigation succeeds.
+covered, share = "ray.terrain.sea-covered", "ray.terrain.wet-share"
+for names, supported in (([], False), ([covered], False), ([share], False), ([covered, share], True)):
+    with TemporaryDirectory() as directory:
+        folder = Path(directory)
+        provider = folder / "sample"
+        provider.write_text(f"""#!/usr/bin/env python3
+import json, sys, time
+from pathlib import Path
+assert sys.argv[1:] == ["--schema"]
+with Path(__file__).with_name("calls").open("a") as log: print("probe", file=log)
+while not Path(__file__).with_name("release").exists(): time.sleep(.01)
+print(json.dumps(dict(providers=[dict(name=n) for n in {names!r}])))
+""")
+        provider.chmod(0o700)
+        with Whole(folder, "--sampler", provider) as host:
+            client = Visitor(folder / "s", "navigator")
+            initial = until(lambda: client.heard(), "no session")[0]["now"]
+            assert "canSampleShore" not in initial and not host.read("calls")
+            client.send("@site-capabilities\n@site-capabilities")
+            until(lambda: host.read("calls"), "no schema request")
+            client.send("at p12")
+            until(lambda: "p12" in changed(client.heard(), "at"), "probe blocked navigation")
+            assert not changed(client.heard(), "canSampleShore")
+            (folder / "release").touch()
+            assert until(lambda: changed(client.heard(), "canSampleShore"), "no capability") == [supported]
+            client.send("@site-capabilities")
+            other = Visitor(folder / "s", "observer")
+            assert until(lambda: other.heard(), "no snapshot")[0]["now"]["canSampleShore"] is supported
+            assert host.read("calls").splitlines() == ["probe"]
+
 # Read the bytes supplied to Ray at the explicit zero epoch. A new location
 # or footprint in the same catalogue should reuse this chart.
 with TemporaryDirectory() as directory:
@@ -118,6 +150,9 @@ if cell == 3: reply["revision"] = "stale"
 if cell == 4: reply["resolutionM"] = 2
 if cell == 5: reply["radius"] = 0
 if cell == 6: points.pop()
+if cell == 7:
+    fact.update(status="unsupported", value=None, none="unsupported radius")
+    shore["radiusM"] = 0
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
@@ -126,6 +161,9 @@ print(json.dumps(reply))
     measured, = sites(events)
     assert measured["sample"]["resolutionM"] == 16 and point(measured)["ray.terrain.wet-share"]["value"] == .2
     assert len(all_of(events, "refused")) == len(cases) - 1
+    unsupported, = sites(script("site p12 1 N 2 W within 100 filter 7\n", "--sampler", provider))
+    assert point(unsupported)[share]["status"] == "unsupported" and "shoreline" not in unsupported["sample"]
+    assert unsupported["properties"]["sea"] and unsupported["sample"]["radius"] == 100
 
     with Whole(folder, "--neighborhood", BODIES / "build/bin/neighborhood") as host:
         client = Visitor(folder / "s", "one")

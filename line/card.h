@@ -23,6 +23,7 @@ struct Way {
 struct Drawn { QRectF box; std::vector<Way> ways; };
 // Only a destination sends a travel command.
 void fillTravel(QMenu& menu, Link& link, const QString& id);
+bool partialSea(const Link& link, const QString& id);
 std::vector<Way> inspections(const Link& link, const QString& id, const QString& spot);
 std::vector<Way> destinations(const Link& link, const QString& id, const QString& spot = {});
 // With a place that somebody clicked, `surface` and `orbit` go there.

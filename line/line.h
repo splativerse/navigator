@@ -53,6 +53,7 @@ class Line {
     struct Ran { int code = 0; QByteArray out, error; };
     std::function<Ran(const QStringList&, const QByteArray&)> generate; // system of splativerse/bodies, with these arguments and this input
     std::function<Ran(const QStringList&, const QByteArray&)> sample; // point provider for the selected system
+    std::optional<bool> canSampleShore; // unknown until a map needs footprint actions
     QJsonObject graph, startup, preparing;
     std::function<bool(const QStringList&,const QString&,const QString&,const QString&)> submit;
     std::function<void()> interrupt;

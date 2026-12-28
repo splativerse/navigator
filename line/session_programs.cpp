@@ -128,11 +128,33 @@ void SessionPrograms::cancelProvider() {
     worker->requestInterruption();
 }
 
+// This read-only probe has no dependency on the current catalogue or the
+// foreground provider cache. A slow sampler must not queue navigation.
+void SessionPrograms::checkSiteCapabilities(Line& line) {
+    if (stopping || siteCheck || line.canSampleShore) return;
+    auto supported = std::make_shared<bool>(false);
+    siteCheck.reset(QThread::create([sample=line.sample,supported] {
+        *supported = ProviderJob::supportsShoreline(sample);
+    }));
+    QObject::connect(siteCheck.get(), &QThread::finished, siteCheck.get(), [this,&line,supported] {
+        siteCheck->wait();
+        siteCheck.release()->deleteLater();
+        line.canSampleShore = *supported;
+        line.tell({{"changed","canSampleShore"},{"to",*supported}});
+    }, Qt::QueuedConnection);
+    siteCheck->start();
+}
+
 void SessionPrograms::shutdown() {
     stopping = true;
     ticks.stop();
     frameLimit.stop();
     awaitingFrame = {};
+    if (siteCheck) {
+        siteCheck->requestInterruption();
+        siteCheck->wait();
+        siteCheck.reset();
+    }
     if (!worker) return;
     cancelProvider();
     worker->wait();

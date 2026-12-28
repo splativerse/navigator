@@ -7,6 +7,7 @@
 class ProviderJob {
   public:
     static bool needed(const Line& line, const QStringList& words);
+    static bool supportsShoreline(const decltype(Line::sample)& sample);
     ProviderJob(const Line& line, QStringList words, const QJsonObject& session);
     void prepare();
     bool finish(Line& line, const QString& from, const QString& pane, const QString& typed, bool cancelled, bool moreEdits);

@@ -329,7 +329,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
             page->ball.restoreSpot(o["to"].toString(),o["spot"].toString());
             page->update();
         }
-        if (key == "shown" || key == "loading" || key == "running") page->update();
+        if (key == "shown" || key == "loading" || key == "running" || key == "canSampleShore") page->update();
         if (key == "at" || key == "seed") {
             if (key == "seed") endPan();
             page->close();
@@ -439,6 +439,8 @@ void FigurePane::take(const QString& error) {
     page->gray = rested(page->picture, what["accents"].toArray(), look);
     page->resize(page->picture.deviceIndependentSize().toSize());
     page->ball.put(page->places, page->picture.devicePixelRatio());
+    if (!link.now.contains("canSampleShore") && asked == link.now["at"] && card::partialSea(link, asked))
+        link.send("@site-capabilities");
     if (link.now.value("settings").toObject()["follow"] == "on") page->ball.follow(link.now["observer"].toObject());
     if (link.now["settings"].toObject()["sync"] == "on")
         page->ball.restoreSpot(link.now["selection"].toString(), link.now["spot"].toString());

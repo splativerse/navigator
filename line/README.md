@@ -552,8 +552,11 @@ Missing inputs and unsupported sites remain explicit.
 
 ### Compare a point with its surroundings
 
-On a body with partial sea coverage, the selection card and context
-menu offer **Sample 100 m radius** when the session has a terrain probe.
+Opening a map with partial sea coverage asks the sampler for its schema
+once per session, in the background. The card and context menu offer
+**Sample 100 m radius** when both `ray.terrain.sea-covered` and
+`ray.terrain.wet-share` are registered. **Inspect site** stays available
+while the check runs and with point-only providers.
 The point stays selected. Try the same comparison on p12 in the
 retained system 190.
 
@@ -577,7 +580,9 @@ Point-only providers return `unsupported` for a footprint. With a
 configured terrain probe, `sample.targets[0]["ray.terrain.wet-share"]`
 holds the share of wet samples from 0 to 1 or a status and a reason.
 `sample.shoreline.points` holds the five measurements on success. An
-absent probe leaves the fact out. To enable it, install Ray's
+absent probe leaves the fact out. If the sampler cannot measure the
+requested footprint, the report retains the other available facts and
+omits unconfirmed shoreline measurements. To enable it, install Ray's
 `wind_fetch` beside Ray when using `splat`, or set
 `SPLATIVERSE_TERRAIN_PROBE` to its absolute path for `ray_line`.
 

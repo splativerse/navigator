@@ -147,10 +147,10 @@ int main(int argc, char** argv) {
     }
     link.now["bodies"] = bodies;
     check(card::inspections(link,"p12","1 2").size() == 1, "no shoreline shortcut without probe");
-    link.now["canSampleShore"] = true;
     link.now["settings"] = QJsonObject{{"atlas", "open"}, {"atlas-with-others", "open"}};
     for (const auto& l : link.listeners) l({{"changed","at"},{"to","p12"}});
     check(until([&] { return shows == "p12"; }), "no p12 map");
+    check(until([&] { return heard.contains("@site-capabilities"); }), "map asks about site capabilities");
     QString picked;
     pane.surfacePick = [&](const QString& id, const QString& spot) {
         pane.highlight(id);
@@ -160,6 +160,10 @@ int main(int argc, char** argv) {
         for (int x = 50; picked.isEmpty() && x < page->width(); x += 50)
             click({double(x), double(y)});
     check(!picked.isEmpty() && names().contains("Inspect site"), "point offers inspection");
+    check(!names().contains("Sample 100 m radius"), "pending capability offers only point inspection");
+    link.now["canSampleShore"] = true;
+    for (const auto& l : link.listeners) l({{"changed","canSampleShore"},{"to",true}});
+    check(until([&] { return names().contains("Sample 100 m radius"); }), "refresh the open card when the probe completes");
     if (argc > 4) pane.grab().save(argv[4]);
     if (!picked.isEmpty()) {
         const auto spot = picked.mid(4);

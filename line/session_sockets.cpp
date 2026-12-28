@@ -105,6 +105,9 @@ void SessionSockets::readCommands(QLocalSocket* one) {
                 line.observe(pose);
             }
         }
+        else if (text == "@site-capabilities") {
+            if (checkSiteCapabilities) checkSiteCapabilities();
+        }
         else if (text == "@selection" || text.startsWith("@selection ")) line.pickBody(text.section(' ',1,1),false,text.section(' ',2));
         else if (text.startsWith("@key ")) {
             const auto action = line.controls.bindings.value(text.mid(5)).toString();

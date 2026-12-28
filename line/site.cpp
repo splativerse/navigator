@@ -42,13 +42,12 @@ QString pointDescription(const QJsonObject& point, const QJsonObject& evidence) 
 }
 
 QString footprint(const QJsonObject& fact, const QJsonObject& evidence, double radius, double filter, QString& text) {
-    const auto prefix = QString("Rendered terrain · %1 m filter · ").arg(filter);
     if (fact.isEmpty()) {
-        text = prefix + "No shoreline provider. Check the terrain probe and sample version.";
+        text = "No shoreline provider for this footprint. Check the terrain probe and sample version.";
         return {};
     }
-    if (fact["value"].isNull()) {
-        text = prefix + reading(fact);
+    if (fact["status"] != "available" && fact["value"].isNull()) {
+        text = "Footprint · " + fact["status"].toString("unavailable") + " · " + reading(fact);
         return {};
     }
     const auto points = evidence["points"].toArray();
@@ -65,7 +64,7 @@ QString footprint(const QJsonObject& fact, const QJsonObject& evidence, double r
     }
     if (fact["value"] != double(wet) / points.size())
         return "The shoreline share disagrees with its five samples.";
-    text = prefix + QString("Sea at %1 of 5 samples. Area coverage unknown.").arg(wet);
+    text = QString("Rendered terrain · %1 m filter · Sea at %2 of 5 samples. Area coverage unknown.").arg(filter).arg(wet);
     return {};
 }
 }
@@ -136,7 +135,11 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         if (targets[i].toObject()["id"] != requested[i]) return "The point provider returned a different target.";
     const auto point = targets.takeAt(0).toObject();
     result["targets"] = QJsonArray{point};
-    const auto evidence = result["shoreline"].toObject();
+    // A point-only sampler may still have useful graph facts. Do not export
+    // an incidental point as measured coverage of the requested footprint.
+    const auto share = point["ray.terrain.wet-share"].toObject();
+    if (radius && share["status"] != "available") result.remove("shoreline");
+    const auto evidence = result.value("shoreline").toObject();
     if (!evidence.isEmpty() && (evidence["body"] != target->id || evidence["seconds"] != seconds ||
         evidence["latitudeDeg"] != at->latitude || evidence["longitudeDeg"] != at->longitude ||
         evidence["radiusM"] != radius))
@@ -157,7 +160,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
                    + QString::number(seconds) + " s";
     QString local;
     if (radius) {
-        if (const auto why = footprint(point["ray.terrain.wet-share"].toObject(), evidence, radius, filter, local);
+        if (const auto why = footprint(share, evidence, radius, filter, local);
             !why.isEmpty()) return why;
         answer.summary += QString("   %1 m radius").arg(radius);
     } else {
@@ -185,7 +188,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         : "Map unavailable · " + cell["none"].toString();
     answer.details["site"] = site;
     answer.open = true;
-    answer.details["text"] = local + '\n' + whole + '\n' + map;
+    answer.details["text"] = local + "   " + map + '\n' + whole;
     said = answer.summary + '\n' + answer.details["text"].toString();
     return {};
 }

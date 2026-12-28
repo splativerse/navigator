@@ -54,18 +54,21 @@ void fillTravel(QMenu& menu, Link& link, const QString& id) {
         menu.addAction(way.name, [&link, line = way.line] { link.send(line, "system"); });
 }
 
-std::vector<Way> inspections(const Link& link, const QString& id, const QString& spot) {
-    const auto command = "site " + id + " " + spot;
-    std::vector<Way> ways{{"Inspect site", command, {}}};
-    if (!link.now["canSampleShore"].toBool()) return ways;
+bool partialSea(const Link& link, const QString& id) {
     for (const auto value : link.now["bodies"].toArray()) {
         const auto row = value.toObject();
         if (row["id"] != id) continue;
         const double sea = row["sea"].toObject()["value"].toDouble();
-        if (sea > 0 && sea < 1)
-            ways.push_back({"Sample 100 m radius", command + " within 100", {}});
-        break;
+        return sea > 0 && sea < 1;
     }
+    return false;
+}
+
+std::vector<Way> inspections(const Link& link, const QString& id, const QString& spot) {
+    const auto command = "site " + id + " " + spot;
+    std::vector<Way> ways{{"Inspect site", command, {}}};
+    if (link.now["canSampleShore"].toBool() && partialSea(link, id))
+        ways.push_back({"Sample 100 m radius", command + " within 100", {}});
     return ways;
 }
 

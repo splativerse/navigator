@@ -1015,7 +1015,7 @@ QJsonObject Line::json() const {
 }
 QJsonObject Line::everything(const QJsonObject& session) const {
     auto o = json();
-    if (sample && !qEnvironmentVariableIsEmpty("SPLATIVERSE_TERRAIN_PROBE")) o["canSampleShore"] = true;
+    if (canSampleShore) o["canSampleShore"] = *canSampleShore;
     if (!systemParts.isEmpty()) o["systemParts"] = QJsonArray::fromStringList(systemParts);
     if (!session.isEmpty()) o["session"] = session;
     if (!graph.isEmpty()) o["graph"] = graph;

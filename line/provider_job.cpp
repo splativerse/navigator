@@ -1,4 +1,21 @@
 #include "provider_job.h"
+#include <QJsonDocument>
+
+bool ProviderJob::supportsShoreline(const decltype(Line::sample)& sample) {
+    if (!sample) return false;
+    const auto reply = sample({"--schema"}, {});
+    if (reply.code) return false;
+    const auto providers = QJsonDocument::fromJson(reply.out).object()["providers"].toArray();
+    bool point = false, area = false;
+    for (const auto value : providers) {
+        const auto item = value.toObject();
+        if (item["name"] == "ray.terrain.sea-covered") point = true;
+        if (item["name"] == "ray.terrain.wet-share")
+            area = (!item.contains("footprints") || item["footprints"] == true) &&
+                   (!item.contains("acceptsResolution") || item["acceptsResolution"] == true);
+    }
+    return point && area;
+}
 
 bool ProviderJob::needed(const Line& line, const QStringList& words) {
     const auto& command = words.first();

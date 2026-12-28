@@ -13,6 +13,7 @@ class SessionSockets final : public QObject {
     using Capture = std::function<QString(QLocalSocket*)>;
     SessionSockets(Line& host, SessionPose& live);
     Capture capture;
+    std::function<void()> checkSiteCapabilities;
     QString listen(const QString& commands, const QString& observations);
     QString endpoint() const { return control.fullServerName(); }
     bool connected() const { return !clients.empty(); }
