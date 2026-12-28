@@ -380,7 +380,7 @@ void FigurePane::ask(const QPoint& at, const QString& id, const QString& spot) {
 }
 
 void FigurePane::draw() {
-    if (!link.now.contains("bodies") || !isVisible()) return;
+    if (link.now["bodies"].toArray().isEmpty() || !isVisible()) return;
     if (busy) return void(stale = true);
     stale = false;
     // An upright scroll bar takes room, and always has it.
@@ -528,7 +528,8 @@ void LinePane::ask() {
     const auto question = link.now["prompt"].toString();
     // Where one is, from where short names go.
     const auto at = link.now["at"].toString();
-    prompt->setText(!question.isEmpty() ? question : at.isEmpty() || at == link.now["bodies"].toArray()[0].toObject()["id"].toString() ? ">" : at + " >");
+    const auto root = link.now["bodies"].toArray().at(0).toObject()["id"].toString();
+    prompt->setText(!question.isEmpty() ? question : root.isEmpty() || at.isEmpty() || at == root ? ">" : at + " >");
     entry->setPlaceholderText(question.isEmpty() ? "type a word, or help" : "");
     offer(link.now["options"].toArray());
 }

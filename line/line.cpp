@@ -45,17 +45,13 @@ Line::Line() {
         {"at", "at BODY", "Look at a body: it stands at the left, and what circles it beside it.", which,
          [this](const QStringList& w, QString& said) {
              if (!body(w[1])) return "There is no body " + w[1] + ". There are " + ids().join(", ") + ".";
-             auto next = state;
-             next.at = w[1];
-             return change(next, said);
+             return focus(w[1], said);
          }},
         {"up", "up", "Look at what the present body circles.", none,
          [this](const QStringList&, QString& said) -> QString {
              const auto* here = body(state.at);
              if (!here || here->parent.isEmpty()) return state.at + " circles nothing here.";
-             auto next = state;
-             next.at = here->parent;
-             return change(next, said);
+             return focus(here->parent, said);
          }},
         {"list", "list [WHAT]", "What is here: what circles the body. Or places, systems, settings, mappings, changes, scenes, history, commands. With a body, what circles that one.", none,
          [this](const QStringList& w, QString& said) { return list(w.value(1), said); },
@@ -519,7 +515,7 @@ QString Line::begin(const QString& system) {
     if (!number)
         if (const auto why = read(first, system); !why.isEmpty()) return why;
     QString said;
-    const auto why = change(first, said);
+    const auto why = change(first, said, false);
     before.clear();
     return why;
 }
@@ -530,10 +526,13 @@ Line::Ran Line::make(const State& of, const QStringList& more) const {
     return generate(all + more, of.file);
 }
 
-QString Line::change(const State& wanted, QString& said) {
+QString Line::change(const State& wanted, QString& said, bool describe) {
     auto next = wanted;
     const auto ran = make(next);
-    if (ran.code) return QString::fromUtf8(ran.error).trimmed();
+    if (ran.code) {
+        const auto why = QString::fromUtf8(ran.error).trimmed();
+        return why.isEmpty() ? QString("The system generator failed.") : why;
+    }
     std::vector<Body> made;
     QJsonArray speaks;
     for (const auto& line : ran.out.split('\n')) {
@@ -583,9 +582,49 @@ QString Line::change(const State& wanted, QString& said) {
     worlds = places ? places(data()) : QJsonObject();
     findPlates();
     letThrough();
-    said = table(state, state.at);
+    if (describe) said = table(state, state.at);
     if (!reattached) follow(); // Back restores the live scene without regenerating its opening pose.
-    // One line for each thing that is not as it was.
+    publishChanges(was, switchHost);
+    if (const auto remarks = QString::fromUtf8(ran.error).trimmed(); !remarks.isEmpty()) said += "\n" + remarks;
+    return {};
+}
+
+void Line::adopt(Line& initial) {
+    const auto was = json();
+    state = std::move(initial.state);
+    bodies = std::move(initial.bodies);
+    first = std::move(initial.first);
+    properties = std::move(initial.properties);
+    about = std::move(initial.about);
+    signsOf = initial.signsOf;
+    catalogue = std::move(initial.catalogue);
+    neighborhood = std::move(initial.neighborhood);
+    worlds = std::move(initial.worlds);
+    illumination = std::move(initial.illumination);
+    placeNotes = std::move(initial.placeNotes);
+    letThrough();
+    publishChanges(was);
+    renew();
+}
+
+// Observing another body does not regenerate the system or replace Ray's
+// scene. This also works while the initial scene provider is still busy.
+QString Line::focus(const QString& id, QString& said) {
+    if (state.at != id) {
+        before.push_back({state});
+        state.at = id;
+        from = 0;
+        if (tell) {
+            tell({{"changed", "at"}, {"to", id}});
+            tell({{"changed", "from"}, {"to", from}});
+        }
+    }
+    if (!startup.isEmpty()) return around(id, said);
+    said = table(state, state.at);
+    return {};
+}
+
+void Line::publishChanges(const QJsonObject& was, bool switchHost) {
     const auto is = json();
     if (switchHost && tell) tell({{"switching",true}});
     for (const auto& key : is.keys())
@@ -595,8 +634,6 @@ QString Line::change(const State& wanted, QString& said) {
             tell(event);
         }
     if (switchHost && tell) tell({{"switching",false}});
-    if (const auto remarks = QString::fromUtf8(ran.error).trimmed(); !remarks.isEmpty()) said += "\n" + remarks;
-    return {};
 }
 
 void Line::explain() {
@@ -849,6 +886,7 @@ QJsonObject Line::json() const {
 QJsonObject Line::everything() const {
     auto o = json();
     if (!graph.isEmpty()) o["graph"] = graph;
+    if (!startup.isEmpty()) o["startup"] = startup;
     if (!systems.isEmpty()) {
         o["systems"] = QJsonArray::fromStringList(kept().keys());
         o["canFindKinds"] = !kinds().empty();
@@ -914,7 +952,7 @@ QString Line::reach(const QString& name) const {
     if (body(name)) return name; // the same from everywhere
     if (!name.contains('/')) return step(state.at, name);
     const bool top = name.startsWith('/');
-    auto here = top ? bodies[0].id : state.at;
+    auto here = top && !bodies.empty() ? bodies[0].id : state.at;
     const auto parts = name.split('/', Qt::SkipEmptyParts);
     for (int k = 0; k < parts.size() && !here.isEmpty(); ++k) here = !k && !top && body(parts[k]) ? parts[k] : step(here, parts[k]);
     return here;

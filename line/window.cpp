@@ -131,6 +131,7 @@ int main(int argc, char** argv) {
     projection->addWidget(map);
     auto* systemView = new ScopeStrip(link, summary, look);
     auto* spatialView = new ScopeStrip(link, projection, look);
+    auto* opening = new Opening(link, look, systemView);
     auto* top = pane("Figure", systemView, Qt::TopDockWidgetArea);
     auto* spatial = pane("Orbits", spatialView, Qt::TopDockWidgetArea);
     auto* lighting = pane("Light", light, Qt::TopDockWidgetArea);
@@ -273,7 +274,8 @@ int main(int argc, char** argv) {
         QTimer::singleShot(200, &window, [&] { window.resize(size); });
         QTimer::singleShot(400, &window, [&window, to] { window.restoreState(to); });
     };
-    drawing->trouble = light->trouble = [&](const QString& why) { line->note(why); };
+    drawing->trouble = [&](const QString& why) { opening->finish(); line->note(why); };
+    light->trouble = [&](const QString& why) { line->note(why); };
     // What a pane shows has to fit without scroll bars: the border above the line
     // moves down for it, and if that is not enough the window grows, as far as the
     // screen goes. Neither ever gets smaller by itself, or all would jump with each
@@ -320,7 +322,7 @@ int main(int argc, char** argv) {
         tries = 0;
     };
     once = fit;
-    drawing->drawn = [&, fit](const QSize& size) { wants[top] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
+    drawing->drawn = [&, fit](const QSize& size) { opening->finish(); wants[top] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
     light->drawn = [&, fit](const QSize& size) { wants[lighting] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
     for (auto* dock : {top, lighting}) QObject::connect(dock, &QDockWidget::visibilityChanged, &window, [&window, fit](bool is) { if (is) QTimer::singleShot(0, &window, fit); });
     comparison->more = overview->more = drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {

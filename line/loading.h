@@ -2,9 +2,24 @@
 #include "panes.h"
 #include <QElapsedTimer>
 
-// One quiet line while Ray loads, since its own window says nothing then. It is
-// empty once Ray shows, and says for a while when that went wrong. Its room is
-// always there, so nothing moves.
+// Occupy only the empty System canvas. The command line remains available,
+// and the first finished diagram replaces this indication immediately.
+class Opening : public QWidget {
+  public:
+    Opening(Link& link, const Look& look, QWidget* canvas);
+    void finish();
+
+  private:
+    const Link& link;
+    const Look& look;
+    QString destination;
+    QTimer tick;
+    QElapsedTimer clock;
+    bool eventFilter(QObject*, QEvent*) override;
+    void paintEvent(QPaintEvent*) override;
+};
+
+// Reserve one line for session work so the diagram never changes size.
 class LoadingStrip : public QWidget {
   public:
     LoadingStrip(Link& link, const Look& look);
@@ -16,6 +31,7 @@ class LoadingStrip : public QWidget {
     QElapsedTimer since;
     qint64 before = 0; // milliseconds that Ray had loaded when this window opened
     bool busy = false;
+    QString preparing;
     QString of, wrong; // the scene, and what happened to it
     QTimer steps, leave;
     void take(const QJsonObject& loading);

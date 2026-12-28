@@ -4,7 +4,14 @@
 
 SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory) : runner(QDir(directory)) {
     line.suspend = [this,&line](const QString& text,const QString& from,const QString& pane,bool script) {
-        if (!runner.blocking() || from=="program" || text.simplified().section(' ',0,0)=="run") return false;
+        const auto command = text.simplified().section(' ',0,0);
+        if (!line.startup.isEmpty()) {
+            // Navigation and terminal input can arrive before there is a system.
+            // Only run commands which cannot race either provider job.
+            static const QStringList immediate{"help","quit","set","log","navigator","graph"};
+            static const QStringList browsing{"at","up","list","tree","where","values","pan","filter"};
+            if (immediate.contains(command) || (line.startup.value("phase") == "scene" && browsing.contains(command))) return false;
+        } else if (dispatching || !runner.blocking() || command == "run") return false;
         if (held.size()<256) held.enqueue({text,from,pane,script});
         else line.tell({{"refused","Foreground input queue full."},{"from",from}});
         return true;
@@ -30,12 +37,18 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory)
             runner.failedExit = failed;
             return line.quit();
         }
-        while (!held.isEmpty() && !runner.blocking()) {
-            const auto input = held.dequeue();
-            line.take(input.text,input.from,input.pane,input.script);
-        }
+        drain(line);
         finished();
     };
+}
+
+void SessionPrograms::drain(Line& line) {
+    // A phase change can release browsing commands and leave others queued.
+    // Retry each pending command at most once on this pass.
+    for (auto left = held.size(); left > 0 && !held.isEmpty() && !runner.blocking(); --left) {
+        const auto input = held.dequeue();
+        line.take(input.text,input.from,input.pane,input.script);
+    }
 }
 
 void SessionPrograms::started(Work kind) {

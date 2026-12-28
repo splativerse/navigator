@@ -28,7 +28,7 @@ class Line {
     SessionLog diagnostics;
     struct Ran { int code = 0; QByteArray out, error; };
     std::function<Ran(const QStringList&, const QByteArray&)> generate; // system of splativerse/bodies, with these arguments and this input
-    QJsonObject graph;
+    QJsonObject graph, startup;
     std::function<QString(const QStringList&)> query;
     Ray* ray = nullptr;                                 // without it, its words are refused
     std::function<QString(const QStringList&,QString&)> program;
@@ -74,6 +74,10 @@ class Line {
     std::function<QString(const QJsonArray& bodies, const QString& of)> paint;
 
     Line();
+    // Only the first system is computed in isolation. Publish it on the
+    // session thread, retaining clients, settings and terminal history.
+    void adopt(Line& initial);
+    QJsonArray data() const;
     QString begin(const QString& system); // a seed or a file. Returns a reason, or nothing
     // A line from somebody. True unless it was refused. pane: which one sent it, if nobody typed it.
     bool take(const QString& text, const QString& from, const QString& pane = {}, bool script = false);
@@ -207,11 +211,12 @@ class Line {
     static bool major(const Body& body); // has a line of its own in a tree
     // Rows as the answer. A click on one sends the command of the same place in clicks.
     void rowsAre(const QString& summary, const QStringList& columns, const std::vector<QStringList>& rows, const QStringList& clicks, int first, QString& said);
-    QString change(const State& next, QString& said); // works it out, and keeps it if that went well
+    QString focus(const QString& id, QString& said);
+    void publishChanges(const QJsonObject& was, bool switchHost = false);
+    QString change(const State& next, QString& said, bool describe = true); // works it out, and keeps it if that went well
     Ran make(const State& of, const QStringList& more = {}) const;
     static QString read(State& to, const QString& file);
     static QStringList split(const QString& text);
-    QJsonArray data() const;
     static QString text(const Body& of, const QString& property);
     QString now(const QString& id, const QString& property) const;
     // What one asks for first, where these bodies have another value than before.

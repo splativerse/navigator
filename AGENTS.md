@@ -14,6 +14,10 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   ordering, waits and cleanup. SessionPrograms connects completions to it.
   Add commands through the dispatcher and update help, completion, tests
   and the programming guide together. Keep observation sockets read-only.
+- Interactive clients can connect before any bodies arrive. Handle an
+  empty snapshot and incremental updates. Keep provider work off the GUI
+  thread and check `./splat journey startup --generation-delay 3` from
+  the application checkout when changing session startup.
 - Preview drafts in Light. Publish only saved, validated profiles to the
   viewer. Expose the difference between requested and rendered mappings.
 - Build with cmake --build build --target ray_line after configuring as in

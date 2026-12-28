@@ -11,6 +11,7 @@ public:
     Automation runner;
     std::function<void()> finished;
     enum class Work { None, Graph, Frame, Survey };
+    void drain(Line& line);
     void started(Work kind);
     void completed(Work kind, const QString& failure = {});
     void rendererFailed(const QString& why);

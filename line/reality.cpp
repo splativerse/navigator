@@ -24,7 +24,48 @@ Point tube(double a, double b, double r = .144) {
     const double ring = .31 + r * std::cos(b);
     return {ring * std::cos(a), ring * std::sin(a), r * std::sin(b)};
 }
+// The same wireframe appears while the graph is being resolved and at Reality.
+void grid(QPainter& g, const auto& surface, QColor faint, QColor thin, QColor blue) {
+    g.setRenderHint(QPainter::Antialiasing);
+    for (int k = 0; k < 48; ++k) {
+        QPolygonF line;
+        for (int i = 0; i <= 48; ++i) line << surface(tau*k/48, tau*i/48);
+        g.setPen(QPen(k % 3 ? faint : thin, 0));
+        g.drawPolyline(line);
+    }
+    for (int k = 0; k < 16; ++k) {
+        QPolygonF line;
+        for (int i = 0; i <= 96; ++i) line << surface(tau*i/96, tau*k/16);
+        g.setPen(QPen(k % 4 ? faint : blue, 0));
+        g.drawPolyline(line);
+    }
+}
 } // namespace
+
+void periodic::activity(QPainter& g, const Look& look, QPointF center, double span, double seconds) {
+    g.save();
+    g.translate(center);
+    g.rotate(-14);
+    const auto surface = [span](double a, double b) {
+        const auto p = tube(a, b);
+        return span * QPointF(p[0], .55 * p[1] - .835 * p[2]);
+    };
+    const QColor blue(look.mode == "dark" ? "#76c7ff" : "#07578b");
+    grid(g, surface, QColor(look.faint), QColor(look.thin), blue);
+    // A closed (2, 3) path leaves a short, fading wake.
+    const auto point = [&](double t) { return surface(2 * tau * t, 3 * tau * t); };
+    const double phase = seconds / 6.;
+    for (int i = 60; i > 0; --i) {
+        QColor color(look.accent);
+        color.setAlphaF(1. - i / 61.);
+        g.setPen(QPen(color, 2, Qt::SolidLine, Qt::RoundCap));
+        g.drawLine(point(phase - i * .002), point(phase - (i - 1) * .002));
+    }
+    g.setPen(Qt::NoPen);
+    g.setBrush(QColor(look.accent));
+    g.drawEllipse(point(phase), 4, 4);
+    g.restore();
+}
 
 std::vector<periodic::Segment> periodic::split(Point start, Point turns) {
     std::vector<double> times{0, 1};
@@ -181,7 +222,7 @@ void RealityPane::paintEvent(QPaintEvent*) {
     if (w > 470) {
         text(18, 69, "Periodic space  /  2^90 m per axis", thin);
         QString number;
-        const auto root = link.now["bodies"].toArray().first().toObject();
+        const auto root = link.now["bodies"].toArray().at(0).toObject();
         if (root["seed"].isDouble()) number = QString::number(root["seed"].toInteger());
         if (!number.isEmpty()) text(w - 195, 69, "System seed  " + number, ink);
     }
@@ -204,19 +245,7 @@ void RealityPane::paintEvent(QPaintEvent*) {
     g.drawPoints(far);
     g.setPen(QPen(blue, 0));
     g.drawPoints(near);
-    g.setRenderHint(QPainter::Antialiasing);
-    for (int k = 0; k < 48; ++k) {
-        QPolygonF line;
-        for (int i = 0; i <= 48; ++i) line << surface(tau*k/48, tau*i/48);
-        g.setPen(QPen(k % 3 ? faint : thin, 0));
-        g.drawPolyline(line);
-    }
-    for (int k = 0; k < 16; ++k) {
-        QPolygonF line;
-        for (int i = 0; i <= 96; ++i) line << surface(tau*i/96, tau*k/16);
-        g.setPen(QPen(k % 4 ? faint : blue, 0));
-        g.drawPolyline(line);
-    }
+    grid(g, surface, faint, thin, blue);
     const double side = std::min(w * .27, (bottom - top) * .63);
     const QPointF center(.765*w, mid.y());
     const auto cube = [&](Point p) {

@@ -10,11 +10,24 @@ cmake -B build && cmake --build build
 ./build/bin/ray_line 190                                  # alone, in the terminal
 ./build/bin/ray_line 190 --navigator                      # with the window of the navigator
 ./build/bin/ray_line ../bodies/system/kept-190.jsonl --navigator --shown p12 # with Ray after go p12 coast
+./build/bin/ray_line ../bodies/system/kept-190.jsonl --navigator --shown p12 --start-orbit
 printf 'at p4\nup\nstate p4.mass 2 jupiter\n' | ./build/bin/ray_line 190 --json
 ctest --test-dir build
 ```
 
 It needs Qt 6 with Network and Widgets. The navigator also needs what [its figures](../figure/README.md) need. The [first page](../README.md#the-other-programs) says where it looks for the other programs, and which options name them.
+
+In an interactive terminal or with `--navigator`, the command line opens while
+the providers prepare the first system. Try `help` right away. Commands that
+need a system wait in the foreground queue. You can browse the diagram as soon
+as the bodies arrive, even while the first Ray scene is being prepared.
+Headless sessions and scripts piped in without Navigator still receive a
+complete first system.
+
+Add `--start-orbit` to `--navigator --shown p12` to issue `go p12 orbit` once.
+With just `--shown p12`, you choose when to open Ray. An explicit `--scene`,
+`--resume` or `--run` supplies its own starting instructions and excludes
+`--start-orbit`. A startup program runs after the system is ready.
 
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
@@ -351,6 +364,20 @@ A line that a pane sends begins with `@` and its name: `@light set exposure came
 {"said":"Ray has crashed.","from":"ray"}
 {"ray":"any line of Ray's output, which neither the terminal nor the window shows"}
 ```
+
+An early connection can see an empty `bodies` array and a `now.startup`
+object. The same object arrives in subsequent `startup` changes. Its
+`system` is the requested seed or file name and `target` is the initial
+body ID, if supplied. The optional `scene` phase follows the system data.
+
+```json
+{"changed":"startup","to":{"phase":"system","system":"kept-190.jsonl","target":"p12"}}
+{"changed":"startup","to":{"phase":"scene","system":"kept-190.jsonl","target":"p12"}}
+{"changed":"startup","to":{}}
+```
+
+An empty or absent `startup` means the session has finished preparing the
+initial data. Track `loading`, `running` and `shown` separately for Ray.
 
 Around all that a command says stands its entry, once when it begins and once when it is done. `now` has the last 400 of them as `entries`:
 

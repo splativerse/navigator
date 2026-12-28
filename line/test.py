@@ -683,6 +683,46 @@ def entries(folder):
         assert [e["id"] for e in now["entries"]] == [1, 2, 3, 4, 5, 6, 7] and now["entries"] == ended(other.heard()), "who comes late sees other entries"
 
 
+def startup(folder):
+    """A stalled provider must not stall the terminal or the Navigator."""
+    def gate(name, option):
+        path = folder / name
+        path.write_text(f"""#!/usr/bin/env python3
+import os, sys, time
+from pathlib import Path
+if {option!r} in sys.argv:
+    while not Path(__file__).with_suffix('.ready').exists(): time.sleep(.02)
+os.execv({str(BODIES / 'build/bin' / name)!r}, sys.argv)
+""")
+        path.chmod(0o700)
+        return path
+
+    with Whole(folder, "--navigator", "--start-orbit", "--generator", gate("system", "--rules"),
+               "--looks", gate("looks", "--place")) as whole:
+        until(lambda: whole.pids("window"), "no Navigator while generating")
+        click = Visitor(folder / "s", "navigator")
+        now = until(click.heard, "no startup state")[0]["now"]
+        assert now["startup"] == dict(phase="system", system=KEPT.name, target="p12")
+        whole.type("at p8")
+        whole.type("help")
+        until(lambda: any(e.get("from") == "terminal" and "said" in e for e in click.heard()), "help stalled")
+        (folder / "system.ready").touch()
+        until(lambda: any(e.get("changed") == "startup" and e["to"]["phase"] == "scene"
+                          for e in click.heard()), "no scene preparation")
+        late = Visitor(folder / "s", "second")
+        now = until(late.heard, "no system during preparation")[0]["now"]
+        assert now["startup"]["phase"] == "scene" and "orbit" in now["worlds"]["p12"] and now["at"] == "p8"
+        click.send("at p4")
+        until(lambda: any(e.get("changed") == "at" and e["to"] == "p4" for e in click.heard()), "browsing stalled")
+        assert not whole.pids("ray")
+        (folder / "looks.ready").touch()
+        until(lambda: whole.pids("ray"), "no orbit")
+        assert [e.get("to") for e in click.heard() if e.get("changed") == "startup"][-1] == {}
+        assert sum(e.get("line") == "go p12 orbit" for e in click.heard()) == 1
+        click.send("quit yes")
+        assert whole.run.wait(timeout=5) == 0
+
+
 def with_windows(folder):
     with Whole(folder, "--navigator", "--scene", "continents") as whole:
         until(lambda: whole.pids("ray") and whole.pids("window"), "the two did not start")
@@ -1424,7 +1464,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, startup, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

@@ -8,6 +8,8 @@ class QPushButton;
 
 namespace periodic {
 using Point = std::array<double, 3>;
+// A moving tracer signals work in progress. Its phase is independent of load time.
+void activity(QPainter& painter, const Look& look, QPointF center, double span, double seconds);
 struct Segment { Point a, b; double start, end; };
 // Split the unwrapped line at every integer plane, keeping both face endpoints.
 std::vector<Segment> split(Point start, Point turns);
