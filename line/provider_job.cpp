@@ -19,7 +19,7 @@ bool ProviderJob::supportsShoreline(const decltype(Line::sample)& sample) {
 
 bool ProviderJob::needed(const Line& line, const QStringList& words) {
     const auto& command = words.first();
-    if (command == "clock") return words.size() > 1 && words[1] != "speed";
+    if (command == "clock") return words.size() > 1 && words[1] != "speed" && words[1] != "frame";
     if (command == "site") return true;
     if (command == "tool") return words.size() > 1;
     if (command == "cross") return line.crossing && line.signsOf && Ray::knows("pose") &&
@@ -54,6 +54,9 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
         }
         staged.playback = line.playback;
         staged.preview = line.preview;
+        staged.attached = line.attached;
+        if (!line.attached.isEmpty() && (words[1] == "play" || words[1] == "reset"))
+            refusal = "Run clock frame world before playing or resetting time.";
     }
     if (words.first() == "tool") {
         staged.tools = line.tools;
@@ -141,6 +144,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     const auto& verb = words.first();
     if (verb == "clock") {
         if (const auto why = line.clockBlocked(); !why.isEmpty()) return why;
+        if (staged.attached != line.attached) return "The camera frame changed while preparing the clock. Try again.";
         const bool play = words[1] == "play", pause = words[1] == "pause";
         const bool switching = play ? !line.playback.running() : pause && (line.playback.running() || line.preview);
         if (staged.clock == line.clock && !switching) {
@@ -149,6 +153,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
         }
         if (!play && !staged.shown.isEmpty() && staged.world.datum != line.world.datum)
             return "Changing time would change the terrain reference. Ray kept its current scene and clock.";
+        if (!line.attached.isEmpty()) return line.stepFrame(staged,said);
         const auto was = line.json();
         if (play) {
             line.preview = !staged.shown.isEmpty();
@@ -222,6 +227,10 @@ QString Line::clockBlocked() const {
 }
 
 void Line::previewLoaded(const QString& status) {
+    if (auto commit = std::exchange(commitFocus, {})) {
+        if (status == "shows") commit();
+        return;
+    }
     if (!resolvingPreview) return;
     auto full = std::exchange(resolvingPreview, {});
     if (status != "shows" && status != "restore failed") return;
@@ -272,8 +281,17 @@ void Line::adoptSample(Line& staged, const QJsonObject& frame) {
     if (clockChanged) clockChanged(frame);
 }
 
-QJsonObject Line::clockState() const {
+QJsonObject Line::savedClock() const {
     auto state = clock.json();
+    if (!attached.isEmpty()) {
+        state["frame"] = "focus";
+        state["focusId"] = attached;
+    }
+    return state;
+}
+
+QJsonObject Line::clockState() const {
+    auto state = savedClock();
     if (preview) state["scope"] = "primary-light-preview";
     if (playback.running()) state["paused"] = false;
     if (playback.running() || playback.speed() != 1) state["speed"] = playback.speed();
@@ -281,6 +299,7 @@ QJsonObject Line::clockState() const {
 }
 
 QString Line::clockText() const {
+    if (!attached.isEmpty()) return clock.text() + " · following " + attached;
     if (preview) return QString::number(clock.epoch.value_or(0),'g',12) +
         (playback.running() ? " s · playing" : " s · stopped") +
         " · primary light preview · speed " + QString::number(playback.speed(),'g',12) +

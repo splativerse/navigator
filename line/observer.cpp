@@ -47,6 +47,7 @@ Observer::Observer(Line& session, Ray& viewer, QString folder, QString profileNa
     ray.restored = [this] {
         if (!awaiting) return;
         awaiting = false;
+        if (record["clock"].toObject()["frame"] == "focus") line.attach(body);
         publish("restored",record["camera"].toObject());
     };
 }
@@ -68,13 +69,22 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
         stored["revision"].toString().isEmpty() || !Ray::validCamera(camera) || digest(json(stored))!=check) return;
     SessionClock saved;
     const auto clock = stored["clock"].toObject();
+    QString focus;
     if (stored["format"] == 1) {
         // Legacy saves contain only Ray's local track clock.
-        if (clock["seconds"] != camera["timeSeconds"] || clock["paused"] != camera["paused"]) return;
+        if (clock.contains("frame") || clock.contains("focusId") ||
+            clock["seconds"] != camera["timeSeconds"] || clock["paused"] != camera["paused"]) return;
     } else if (stored["format"] == 2) {
         if (!clock["seconds"].isDouble() || !SessionClock::valid(clock["seconds"].toDouble())) return;
         saved.epoch = clock["seconds"].toDouble();
-        if (saved.json() != clock) return;
+        auto expected = saved.json();
+        if (clock["frame"] == "focus") {
+            focus = clock["focusId"].toString();
+            if (focus.isEmpty()) return;
+            expected["frame"] = "focus";
+            expected["focusId"] = focus;
+        }
+        if (expected != clock) return;
     } else return;
     if (!saved.matches(camera)) return;
     const auto anchor = stored["anchor"].toObject();
@@ -92,6 +102,9 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
             prepared = build(initial.data(),id,view,saved);
         initial.clock = saved;
         if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"] || !prepared.datum.matches(camera) ||
+            (!focus.isEmpty() && (focus != id || !prepared.focus.valid(focus,saved) ||
+              prepared.focus.data != anchor["focusFrame"].toObject() ||
+              !prepared.focus.matches(camera,camera["sceneSerial"].toInteger()))) ||
             (saved.epoch && !initial.places(initial,initial.data()).isEmpty())) {
             initial.clock = {};
             if (!host.isEmpty()) initial.visitNeighbor({"near","home"},said);
@@ -132,7 +145,8 @@ bool Observer::open() {
     awaiting = true;
     publish("restoring");
     ray.begin(scene,line.clock);
-    ray.start(json(record["camera"].toObject()));
+    const bool attached = record["clock"].toObject()["frame"] == "focus";
+    ray.start(json(record["camera"].toObject()), attached ? prepared.focus : FocusFrame{});
     return true;
 }
 
@@ -191,6 +205,11 @@ bool Observer::save(QJsonObject camera) {
         anchor = {{"kind","body"},{"host",origin.nearby},
                   {"body",line.departure ? line.departure->body : line.shown},
                   {"place",line.departure ? line.departure->place : line.place}};
+        if (!line.attached.isEmpty()) {
+            if (anchor["body"] != line.attached || !source.focus.valid(line.attached,line.clock) ||
+                !source.focus.matches(camera,ray.sceneSerial)) return false;
+            anchor["focusFrame"] = source.focus.data;
+        }
     } else {
         const auto file = QDir(Ray::scenes).relativeFilePath(actual);
         if (line.clock.epoch || catalogue(file).isEmpty() || catalogue(file)!=QFileInfo(actual).canonicalFilePath()) return false;
@@ -198,7 +217,7 @@ bool Observer::save(QJsonObject camera) {
     }
     const auto key = revision(actual);
     if (key.isEmpty()) return false;
-    const auto clock = line.clock.epoch ? line.clock.json()
+    const auto clock = line.clock.epoch ? line.savedClock()
         : QJsonObject{{"seconds",camera["timeSeconds"]},{"paused",camera["paused"]}};
     QJsonObject next{{"format",line.clock.epoch ? 2 : 1},{"profile",profile},{"reality",reality},{"revision",key},
                      {"anchor",anchor},{"clock",clock},{"camera",camera}};

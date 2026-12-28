@@ -119,9 +119,10 @@ Line::Line() {
              }
              return all;
          }},
-        {"clock", "clock [set SECONDS | reset | speed RATE | play | pause]", "Play at RATE simulated seconds per second (0 < RATE <= 1000000). With Ray, set an epoch first to preview primary lighting. Pause to resolve the full scene before survey or travel.",
+        {"clock", "clock [set SECONDS | reset | speed RATE | play | pause | frame focus|world]", "Play at RATE simulated seconds per second (0 < RATE <= 1000000). With Ray, set an epoch first to preview primary lighting. Pause to resolve the full scene before survey or travel. On a distant view, use clock frame focus to follow the body when stepping time.",
          [](const QStringList&) { return Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
+             if (w.value(1) == "frame") return setFrame(w,said);
              if (w.value(1) == "speed") {
                  if (w.size() != 3 || !playback.setSpeed(w[2].toDouble()))
                      return "Use clock speed RATE with a positive rate up to 1000000.";
@@ -129,7 +130,10 @@ Line::Line() {
              } else if (w.size() != 1) return "Wait for system startup to finish before setting the clock.";
              said = clockText();
              return {};
-         }, [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"set","reset","play","pause","speed"} : QStringList{}; }},
+         }, [](const QStringList& w, const QString&) {
+             if (w.size() == 2 && w[1] == "frame") return QStringList{"focus","world"};
+             return w.size() == 1 ? QStringList{"set","reset","play","pause","speed","frame"} : QStringList{};
+         }},
         {"site", "site BODY LAT LON [within METRES [filter METRES]]", "Inspect a point without moving Ray. Try site p12 31.5 N 14 W. Add within 100 to sample the center and four points 100 m away. The default terrain filter is 2 m. Use survey for the ground below Ray's camera.", which,
          [](const QStringList&, QString&) -> QString { return "Wait for system startup to finish before inspecting a site."; },
          [](const QStringList& w, const QString&) {
@@ -687,6 +691,7 @@ bool Line::hasStandpoint() const {
 }
 
 void Line::showing(bool browsing) {
+    if (commitFocus) return; // the old body remains current until Ray confirms the replacement
     if (departure && (!ray || !ray->shows(departure->scene.file))) {
         departure.reset();
         observe({});
@@ -700,6 +705,7 @@ void Line::showing(bool browsing) {
         if (tell) tell({{"changed","passage"},{"to",passage}});
     }
     const auto is = ray && ray->shows(world.file) ? shown : QString();
+    if (!attached.isEmpty() && !departure && is != attached) attach({});
     if (std::exchange(told, is) != is && tell) tell({{"changed", "shown"}, {"to", is}});
     const auto file = is.isEmpty() ? QString() : world.file;
     if (std::exchange(toldFile, file) != file && tell) {
@@ -818,6 +824,7 @@ QString Line::travel(const Visit& visit, QString& said) {
         last.removeAll(to), last.prepend(to), last = last.mid(0, 8);
     }
     if (fly) return {}; // The displayed scene and its lighting stay in place.
+    if (departure || id != shown || next.focus.data != world.focus.data) attach({});
     departure.reset();
     shown = id, world = next, place = to;
     explain();
@@ -846,6 +853,7 @@ void Line::follow(Scene next) {
         return;
     }
     if (world.file == was.file) return;
+    if (world.focus.data != was.focus.data) attach({});
     const bool stay = !world.ground.isEmpty() && world.ground == was.ground && world.datum == was.datum;
     ray->show(world.file, goal(), stay, clock, world.datum);
     explain();
@@ -1232,6 +1240,9 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
         return true;
     }
     auto trouble = whole(all);
+    if (commitFocus && (all.first() == "go" || all.first() == "cross" || all.first() == "near" ||
+        all.first() == "state" || all.first() == "seed" || all.first() == "load" || all.first() == "sort" || all.first() == "undo"))
+        trouble = "Wait for Ray to confirm the focus before changing scenes.";
     if ((playback.running() || preview) && trouble.isEmpty()) {
         // These requests can change the catalogue or start a renderer.
         // Check after command expansion so shortcuts get the same guard.

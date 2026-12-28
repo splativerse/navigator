@@ -1,0 +1,47 @@
+#include "focus_frame.h"
+#include <QJsonArray>
+#include <cstdio>
+
+int main() {
+    int bad = 0;
+    const auto check = [&](bool ok, const char* message) {
+        if (!ok) ++bad, printf("%s\n",message);
+    };
+    const QJsonArray x{1,0,0}, y{0,1,0}, z{0,0,1}, west{-1,0,0};
+    const FocusFrame initial{{{"id","focus"},{"epochSeconds",0},{"axes",QJsonArray{x,y,z}},
+                              {"axis",y},{"turnDeg",0},{"center",QJsonArray{10,20,30}},
+                              {"radius",2},{"metresPerUnit",13}}};
+    auto next = initial;
+    next.data["epochSeconds"] = -3;
+    next.data["center"] = QJsonArray{-4,6,42};
+    next.data["axes"] = QJsonArray{z,y,west};
+    next.data["turnDeg"] = -90;
+    check(initial.valid("focus",{0}) && next.valid("focus",{-3}), "valid orthonormal frames refused");
+    check(!initial.valid("other",{0}) && !initial.valid("focus",{}) && !initial.valid("focus",{-3}),
+          "wrong identity or epoch accepted");
+    auto wrong = next;
+    wrong.data["axes"] = QJsonArray{x,y,QJsonArray{0,0,-1}};
+    check(!wrong.valid("focus",{-3}), "left-handed frame accepted");
+    wrong.data["axes"] = QJsonArray{x,x,z};
+    check(!wrong.valid("focus",{-3}), "singular frame accepted");
+    wrong = next;
+    wrong.data["metresPerUnit"] = .25;
+    check(!initial.compatible(wrong), "different scales accepted");
+
+    auto sphere = initial.data;
+    sphere.remove("axes");
+    const QJsonObject distant{{"focusId","focus"},{"metresPerUnit",13},{"spheres",QJsonArray{sphere}}};
+    QJsonObject view{{"epochSeconds",0},{"frame","world"},{"sceneSerial",20},{"sample","rendered"},
+                     {"body","focus"},{"bodyCenter",initial.data["center"]},{"bodyRadius",2},
+                     {"metresPerUnit",13},{"distant",distant},{"position",QJsonArray{10,20,35}},
+                     {"forward",QJsonArray{0,0,-1}},{"up",x},{"distance",2},{"focalLengthMm",55}};
+    check(initial.matches(view,20) && !initial.matches(view,19), "stale scene serial");
+    auto missing = view;
+    missing.remove("distant");
+    check(!initial.matches(missing,20), "unconfirmed sphere accepted");
+    check(initial.transform(view,next) && view["position"].toArray() == QJsonArray{-9,6,42} &&
+          view["target"].toArray() == QJsonArray{-7,6,42} && view["forward"].toArray() == x && view["up"].toArray() == z &&
+          view["focalLengthMm"] == 55 && view["cartesian"] == true && view["rolled"] == true,
+          "rotating and translating the camera lost its offset, target, roll or lens");
+    return bad ? 1 : 0;
+}

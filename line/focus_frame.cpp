@@ -1,0 +1,99 @@
+#include "focus_frame.h"
+#include <QJsonArray>
+#include <array>
+
+namespace {
+using Vec = std::array<double,3>;
+bool number(QJsonValue value) { return value.isDouble() && std::isfinite(value.toDouble()); }
+bool vector(QJsonValue value) {
+    const auto a = value.toArray();
+    return a.size() == 3 && number(a[0]) && number(a[1]) && number(a[2]);
+}
+Vec xyz(QJsonValue value) {
+    const auto a = value.toArray();
+    return {a[0].toDouble(),a[1].toDouble(),a[2].toDouble()};
+}
+QJsonArray array(Vec a) { return {a[0],a[1],a[2]}; }
+double dot(Vec a, Vec b) { return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; }
+Vec cross(Vec a, Vec b) {
+    return {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
+}
+Vec add(Vec a, Vec b, double scale=1.) {
+    for (int i=0; i<3; ++i) a[i] += b[i]*scale;
+    return a;
+}
+bool close(Vec a, Vec b) {
+    const auto error = add(a,b,-1.);
+    return dot(error,error) < 1e-16;
+}
+}
+
+bool FocusFrame::valid(const QString& id, SessionClock clock) const {
+    if (id.isEmpty() || data["id"] != id || !clock.epoch || !clock.matches(data) ||
+        !vector(data["center"]) || !vector(data["axis"]) || !number(data["turnDeg"])) return false;
+    for (const auto key : {"radius","metresPerUnit"})
+        if (!number(data[key]) || data[key].toDouble() <= 0) return false;
+    const auto axes = data["axes"].toArray();
+    if (axes.size() != 3 || !vector(axes[0]) || !vector(axes[1]) || !vector(axes[2])) return false;
+    const auto x = xyz(axes[0]), y = xyz(axes[1]), z = xyz(axes[2]);
+    for (auto axis : {x,y,z}) if (std::abs(dot(axis,axis)-1) > 1e-9) return false;
+    return std::abs(dot(x,y)) < 1e-9 && close(y,xyz(data["axis"])) && close(cross(x,y),z);
+}
+
+bool FocusFrame::compatible(const FocusFrame& next) const {
+    for (const auto key : {"id","radius","metresPerUnit"})
+        if (data[key] != next.data[key]) return false;
+    return !data.isEmpty();
+}
+
+bool FocusFrame::matches(const QJsonObject& view, qint64 serial) const {
+    if (serial <= 0 || view["sceneSerial"].toInteger() != serial || view["frame"] != "world" ||
+        view["sample"] != "rendered" || view.contains("epochScope") || view.contains("terrain") ||
+        view["epochSeconds"] != data["epochSeconds"] || view["body"] != data["id"] ||
+        view["bodyCenter"] != data["center"] || view["bodyRadius"] != data["radius"] ||
+        view["metresPerUnit"] != data["metresPerUnit"]) return false;
+    const auto distant = view["distant"].toObject();
+    if (distant["focusId"] != data["id"] || distant["metresPerUnit"] != data["metresPerUnit"]) return false;
+    int matches = 0;
+    for (const auto item : distant["spheres"].toArray()) {
+        const auto sphere = item.toObject();
+        if (sphere["id"] != data["id"]) continue;
+        // Ray normalizes the axis and converts degrees to radians and back.
+        if (sphere["center"] != data["center"] || sphere["radius"] != data["radius"] ||
+            !vector(sphere["axis"]) || !close(xyz(sphere["axis"]),xyz(data["axis"])) ||
+            !number(sphere["turnDeg"]) || std::abs(sphere["turnDeg"].toDouble()-data["turnDeg"].toDouble()) > 1e-8)
+            return false;
+        ++matches;
+    }
+    return matches == 1;
+}
+
+// Both frames have already passed valid(). Express vectors in the old
+// local axes, then expand them in the new ones. Only points translate.
+bool FocusFrame::transform(QJsonObject& camera, const FocusFrame& next) const {
+    if (!compatible(next) || !number(camera["distance"]) || camera["distance"].toDouble() <= 0) return false;
+    for (const auto key : {"position","forward","up"}) if (!vector(camera[key])) return false;
+    const auto from = data["axes"].toArray(), to = next.data["axes"].toArray();
+    const auto rotate = [&](Vec v) {
+        Vec result{};
+        for (int i=0; i<3; ++i) result = add(result,xyz(to[i]),dot(v,xyz(from[i])));
+        return result;
+    };
+    const auto offset = add(xyz(camera["position"]),xyz(data["center"]),-1.);
+    const auto position = add(xyz(next.data["center"]),rotate(offset));
+    const auto forward = rotate(xyz(camera["forward"])), up = rotate(xyz(camera["up"]));
+    const auto target = add(position,forward,camera["distance"].toDouble());
+    if (std::abs(dot(forward,forward)-1) > 1e-6 || std::abs(dot(up,up)-1) > 1e-6 ||
+        std::abs(dot(forward,up)) > 1e-6 || dot(position,position) < 1) return false;
+    for (auto point : {position,target,forward,up})
+        for (auto value : point) if (!std::isfinite(value) || std::abs(value)>1e18) return false;
+    for (const auto key : {"address","latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg","rollDeg",
+                           "body","bodyCenter","bodyRadius","metresPerUnit","distant"}) camera.remove(key);
+    camera["position"] = array(position);
+    camera["target"] = array(target);
+    camera["forward"] = array(forward);
+    camera["up"] = array(up);
+    camera["cartesian"] = true;
+    camera["rolled"] = true;
+    return true;
+}

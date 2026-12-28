@@ -1,6 +1,7 @@
 #pragma once
 #include "ray_words.h"
 #include "session_clock.h"
+#include "focus_frame.h"
 #include "surface_datum.h"
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -54,6 +55,7 @@ class Ray {
     qint64 sceneSerial = 0; // from a checked observer packet for this load
     bool previewSun(qint64 id, SessionClock before, SessionClock after, const QJsonObject& sun);
     bool confirmSun(const QJsonObject& view, SessionClock target, const SurfaceDatum& datum);
+    QString checkFocus(const FocusFrame& current, const QString& file = {}, SessionClock clock = {}, FocusFrame destination = {});
     void highlight(const QString& id);
     ~Ray();
     bool running() const { return process && process->state() != QProcess::NotRunning; }
@@ -113,8 +115,11 @@ class Ray {
     bool ready = false; // its scene shows, so it does what one asks
     struct Next { QString file; Goal to; bool stay = false; SessionClock clock; SurfaceDatum datum; } next; // waits until Ray has loaded, or has said where the camera is
     // A replacement must be accepted before sending it the previous camera.
-    enum class Transfer { Idle, Sampling, Opening, Restoring, Confirmed };
+    enum class Transfer { Idle, Sampling, Opening, Restoring, Confirmed, Checking };
     Transfer transfer = Transfer::Idle;
+    struct FocusCheck { FocusFrame current, destination; qint64 serial; };
+    std::optional<FocusCheck> focusCheck;
+    void requestView(Transfer step);
     quint64 captureId = 0;
     QByteArray camera;
     QJsonArray barrier;
@@ -141,5 +146,5 @@ class Ray {
     void tell(const QJsonArray& command);
     QElapsedTimer asked; // since the last command that can have an answer
     void hear(const QString& text);
-    void start(const QByteArray& restoredCamera = {});
+    void start(const QByteArray& restoredCamera = {}, FocusFrame restoredFrame = {});
 };

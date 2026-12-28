@@ -448,6 +448,8 @@ int main(int argc, char** argv) {
         }
         Line::Scene out{file, o["ground"].toString(), list("places"), list("said"), {},o["illumination"].toArray()};
         out.datum = *datum;
+        if (!ground && clock.epoch)
+            out.focus.data = o["render"].toObject()[of].toObject()["focusFrame"].toObject();
         if (const auto s = o["stand"].toObject(); !s.isEmpty())
             out.spot = Ray::Goal{"there", Ray::Goal::Spot{s["planet"].toString(), s["latitude"].toDouble(), s["longitude"].toDouble(), s["heading"].toDouble(), s["pitch"].toDouble(), s.contains("height") ? std::optional(s["height"].toDouble()) : std::nullopt}};
         return out;

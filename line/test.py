@@ -44,7 +44,9 @@ if "--help" in sys.argv:
     print("  --walk  Walk or fly from the start" if os.path.exists("{folder}/walks") else "  --view  Open just the scene viewer")
     sys.exit()
 if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
-    if os.path.exists("{folder}/canonical"):
+    if os.path.exists("{folder}/focus"):
+        print("planet ground\\nsun toward\\ndistant light track focus\\nfar-lights")
+    elif os.path.exists("{folder}/canonical"):
         print("planet ground frame-canonical\\nsun toward color intensity ambient radius\\ndistant at r color light focus\\ncamera\\nviewpoint\\nphysics\\nrender")
     elif os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights\\nsurface-gravity")
     if os.path.exists("{folder}/epoch"): print("epoch")
@@ -59,6 +61,7 @@ if sys.argv[-1] == "no-such-scene":
     sys.exit(2)
 scene = sys.argv[-1]
 serial, preview = 41, None
+restored = dict()
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
     if line.startswith('["scene",') and not os.path.exists("{folder}/refuses"):
@@ -68,6 +71,9 @@ for line in sys.stdin:
         import re
         match = re.search(r"\\(epoch ([^ )]+)\\)",open(scene).read())
         if match: epoch["epochSeconds"] = float(match[1])
+        if line.startswith('["restore-view",') and os.path.exists("{folder}/focus"):
+            import base64
+            restored = json.loads(base64.urlsafe_b64decode(json.loads(line)[1] + "==="))
         if line.startswith('["restore-view",') and not os.path.exists("{folder}/silent"): print("Ray restored view", flush=True)
         advancing = line.startswith('["epoch-sun",')
         if advancing:
@@ -87,6 +93,19 @@ for line in sys.stdin:
                 if view.get("cartesian"): view.pop("terrain")
                 else: view["terrain"].update(epoch)
             if os.path.exists("{folder}/preview"): view["sceneSerial"] = serial
+            if os.path.exists("{folder}/focus"):
+                view.update(restored)
+                view.pop("terrain",None)
+                row = next(v for v in open(scene) if v.startswith("(distant ") and "(focus " in v)
+                def field(name):
+                    return list(map(float,row.split("("+name+" ")[1].split(")")[0].split()))
+                sphere = dict(id=row.split('"')[1], center=field("at"), radius=field("r")[0],
+                              axis=field("axis"), turnDeg=field("turn")[0])
+                scale = field("focus")[0]
+                if os.path.exists("{folder}/wrong-turn"): sphere["turnDeg"] += 1
+                view.update(scene=scene, sceneSerial=serial, body=sphere["id"], bodyCenter=sphere["center"],
+                            bodyRadius=sphere["radius"], metresPerUnit=scale,
+                            distant=dict(focusId=sphere["id"], spheres=[sphere], metresPerUnit=scale), **epoch)
             if preview:
                 view.update(epochScope="primary-light-preview", sceneEpochSeconds=epoch["epochSeconds"],
                             epochSeconds=preview[4], lastRecordedFrame=5 + preview[1])

@@ -114,14 +114,15 @@ void Ray::hear(const QString& text) {
         return epochReply(QJsonDocument::fromJson(text.mid(10).toUtf8()).object());
     if (checkpoint && text.startsWith("Ray final view "))
         return void(checkpoint(QJsonDocument::fromJson(text.sliced(15).toUtf8()).object(),true));
-    if ((checkpoint || transfer == Transfer::Sampling) && text.startsWith('{') && text.contains("\"rendered\"")) {
+    const bool sampling = transfer == Transfer::Sampling || transfer == Transfer::Checking;
+    if ((checkpoint || sampling) && text.startsWith('{') && text.contains("\"rendered\"")) {
         const auto view = QJsonDocument::fromJson(text.toUtf8()).object();
         if (view["sample"] == "rendered") {
-            if (transfer == Transfer::Sampling) return sampledView(view);
+            if (sampling) return sampledView(view);
             if (checkpoint && checkpoint(view,false)) return;
         }
     }
-    if (transfer == Transfer::Sampling && text.startsWith(no))
+    if (sampling && text.startsWith(no))
         return sampledView({});
     if (text == "Ray restored view") {
         if (transfer == Transfer::Restoring) return void(transfer = Transfer::Confirmed);
@@ -151,6 +152,8 @@ void Ray::hear(const QString& text) {
             restore(std::exchange(camera, {}));
             return probe(false); // ordered behind the first restored frame
         }
+        if (!stays && transfer == Transfer::Confirmed && focusCheck)
+            return requestView(Transfer::Checking);
         const bool failed = transfer == Transfer::Restoring;
         transfer = Transfer::Idle;
         camera.clear();
@@ -216,17 +219,59 @@ void Ray::show(const QString& file, const Goal& to, bool stay, SessionClock cloc
         said("This Ray cannot transfer a camera. Returning to the named place.");
         return open();
     }
-    if (!since.isValid()) since.start();
-    transfer = Transfer::Sampling;
-    loads(loading());
+    requestView(Transfer::Sampling);
+}
+
+// Attachment alone checks the displayed sphere. Stepping also checks the
+// restored sphere in the replacement scene before publishing its clock.
+QString Ray::checkFocus(const FocusFrame& current, const QString& file, SessionClock clock, FocusFrame destination) {
+    if (!running() || !ready || transferring() || since.isValid() || landing || !next.file.isEmpty() || sceneSerial <= 0)
+        return "Wait for Ray's first camera sample before following the focus.";
+    if (!knows("view-sample") || !knows("restore-view"))
+        return "Following a focus requires a renderer with view-sample and restore-view.";
+    focusCheck = FocusCheck{current,std::move(destination),sceneSerial};
+    if (!file.isEmpty()) next = {file,{},true,clock,{}};
+    requestView(Transfer::Sampling);
+    return {};
+}
+
+void Ray::requestView(Transfer step) {
+    transfer = step;
+    if (!since.isValid()) {
+        since.start();
+        loads(loading());
+    }
     write({"view-sample"});
-    QTimer::singleShot(2500, process.get(), [this, id = ++captureId] {
-        if (id == captureId && transfer == Transfer::Sampling) sampledView({});
+    QTimer::singleShot(2500, process.get(), [this, id = ++captureId, step] {
+        if (id == captureId && transfer == step) sampledView({});
     });
 }
 
 void Ray::sampledView(QJsonObject view) {
-    transfer = Transfer::Idle;
+    const auto step = std::exchange(transfer, Transfer::Idle);
+    if (focusCheck) {
+        const auto& check = *focusCheck;
+        const bool valid = view["scene"] == scene && validCamera(view) && active.matches(view);
+        if (step == Transfer::Checking) {
+            ready = true;
+            const auto serial = view["sceneSerial"].toInteger();
+            if (!valid || serial == check.serial || !check.destination.matches(view,serial)) {
+                refused("Ray could not confirm the replacement focus. Kept the previous save.");
+                return finish("restore failed");
+            }
+            sceneSerial = serial;
+            if (!check.serial && restored) restored(); // validated restart in a different Ray process
+            return finish("shows");
+        }
+        if (!valid || !check.current.matches(view,check.serial) ||
+            (!next.file.isEmpty() && !check.current.transform(view,check.destination))) {
+            was = scene;
+            next = {};
+            refused("Rendered focus or camera did not match. Ray kept the previous scene and clock.");
+            return finish("refused");
+        }
+        if (next.file.isEmpty()) return finish("shows");
+    }
     if (!next.stay) return open(); // a newer explicit destination won
     const auto terrain = view.value("terrain");
     // A timed-out light update may still have reached the renderer.
@@ -278,6 +323,7 @@ void Ray::begin(const QString& file, SessionClock clock) {
 }
 void Ray::finish(const QString& how) {
     if (!since.isValid()) return;
+    focusCheck.reset();
     auto end = loading();
     end.remove("for"), end["done"] = how;
     if (how != "refused") retry.clear();
@@ -299,7 +345,7 @@ void Ray::open() {
     if (transfer == Transfer::Idle) arrive(to);
 }
 
-void Ray::start(const QByteArray& restoredCamera) {
+void Ray::start(const QByteArray& restoredCamera, FocusFrame restoredFrame) {
     asked.invalidate(), transfer = Transfer::Idle, landing.reset(), trouble.clear(), last.clear(), unanswered.clear(), probing = 0;
     stays = false;
     process = child([this](const QString& text) { hear(text); }, [this](const QString& how) {
@@ -323,6 +369,10 @@ void Ray::start(const QByteArray& restoredCamera) {
     process->setProcessEnvironment(env);
     process->start(program, QStringList{"--control-stdin"} << (*walking ? QStringList{"--walk"} : QStringList()) << scene);
     // Ray queues the readiness probe behind the restored camera frame.
+    if (!restoredFrame.data.isEmpty()) {
+        focusCheck = FocusCheck{{},std::move(restoredFrame),0};
+        transfer = Transfer::Restoring;
+    }
     if (!restoredCamera.isEmpty()) restore(restoredCamera);
     probe(restoredCamera.isEmpty());
     said("Ray starts.");

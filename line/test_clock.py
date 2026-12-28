@@ -25,10 +25,14 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args, system=None, canonical=False, preview=False):
+def viewer(folder, *args, system=None, canonical=False, preview=False, focus=False, wrong_turn=False):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
+    if focus:
+        (folder / "focus").touch()
+    if wrong_turn:
+        (folder / "wrong-turn").touch()
     if canonical:
         (folder / "canonical").touch()
     if preview:
@@ -447,3 +451,76 @@ os.execv(path, [path, *args])
         assert len([s for s in all_of(events, "said") if "playing" in s]) == 2
         assert not changed(events, "motion") and changed(events, "session")[-1]["clock"] == clock(0)
         finish(host, client, 1)
+
+
+def distant_live(host, client, seconds):
+    # The observer supplies the active serial independently of view-sample.
+    ray = Visitor(host.folder / "s", "ray-viewer")
+    ray.send("@observer " + json.dumps(dict(sample="live", scene=host.read("ray.args").splitlines()[-1],
+             frame="world", epochSeconds=seconds, sceneSerial=41, position=[1, 2, 3], forward=[1, 0, 0],
+             up=[0, 0, 1], focalLengthMm=48)))
+    until(lambda: any(s.get("pose", {}).get("sceneSerial") == 41 for s in changed(client.heard(), "session")),
+          "no distant scene serial")
+
+
+def frame_clock(seconds):
+    return dict(clock(seconds), frame="focus", focusId="p3")
+
+
+with TemporaryDirectory() as tmp:
+    # Use an actual generated distant sphere, including its quantized axis
+    # and turn. The stand-in reads geometry from the scene, not the adapter.
+    root = Path(tmp)
+    with viewer(root / "first", "--restore", system="334", focus=True) as host:
+        client = Visitor(host.folder / "s", "one")
+        client.send("clock set 0")
+        client.send("go p3 orbit")
+        loaded(client)
+        distant_live(host, client, 0)
+        client.send("clock frame focus")
+        loaded(client, 2)
+        assert changed(client.heard(), "session")[-1]["clock"] == frame_clock(0)
+        client.send("clock set 2400")
+        loaded(client, 3)
+        assert changed(client.heard(), "session")[-1]["clock"] == frame_clock(2400)
+        finish(host, client)
+    path, = (root / "profile").glob("sessions/*/session.json")
+    saved = json.loads(path.read_bytes())
+    assert saved["clock"] == frame_clock(2400)
+    moving = saved["camera"]
+    assert moving["position"] != [1, 2, 3] and moving["cartesian"] and moving["rolled"]
+    assert moving["focalLengthMm"] == 48 and moving["exposureStops"] == -2.25
+    with viewer(root / "resume", "--restore", system="334", focus=True) as host:
+        client = Visitor(host.folder / "s", "two")
+        loaded(client)
+        assert changed(client.heard(), "session")[-1]["clock"] == frame_clock(2400)
+        distant_live(host, client, 2400)
+        client.send("clock set 0")
+        loaded(client, 2)
+        token = [json.loads(s)[1] for s in host.read("ray.in").splitlines() if s.startswith('["restore-view"')][-1]
+        back = json.loads(base64.urlsafe_b64decode(token + "==="))
+        for k, v in dict(position=[1, 2, 3], target=[5, 2, 3], forward=[1, 0, 0], up=[0, 0, 1]).items():
+            assert max(abs(x-y) for x, y in zip(back[k], v)) < 1e-6, back
+        client.send("clock frame world")
+        until(lambda: changed(client.heard(), "session")[-1]["clock"] == clock(0), "still attached")
+        client.send("clock frame focus")
+        loaded(client, 3)
+        (host.folder / "wrong-turn").touch()
+        client.send("clock set 4800")
+        until(lambda: any(v.get("done") == "refused" for v in changed(client.heard(), "loading")),
+              "a different orientation was accepted")
+        assert changed(client.heard(), "session")[-1]["clock"] == frame_clock(0)
+        assert host.read("ray.in").count('["scene",') == 1
+        finish(host, client, status=1)
+    with viewer(root / "mismatch", "--restore", system="334", focus=True, wrong_turn=True) as host:
+        client = Visitor(host.folder / "s", "three")
+        until(lambda: any(s["status"] == "restore failed" for s in changed(client.heard(), "checkpoint")),
+              "restart accepted a different rendered orientation")
+        finish(host, client, status=1)
+    assert json.loads(path.read_bytes()) == saved
+    with viewer(root / "detach", "--restore", system="334", focus=True) as host:
+        client = Visitor(host.folder / "s", "four")
+        loaded(client)
+        client.send("go p5 orbit")
+        loaded(client, 2)
+        assert changed(client.heard(), "session")[-1]["clock"] == clock(2400)

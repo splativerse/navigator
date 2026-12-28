@@ -118,6 +118,39 @@ the focused member. Its `bodyCenter`, `bodyRadius` and camera `position`
 share scene units. Multiply distances by `metresPerUnit` for metres.
 The observer can restore this pose across epochs without a surface address.
 
+### Follow a rotating body across time steps
+
+In a generated system such as 334, open a distant body with a resolved
+rotation. Wait for Ray's first camera report after opening the orbit.
+
+```text
+clock set 0
+go p3 orbit
+clock frame focus
+clock set 2400
+clock set 0
+clock frame world
+```
+
+The default world frame keeps the camera at its existing scene coordinates
+when the scene supports a camera transfer. Focus keeps your offset and
+orientation relative to the rotating body, including camera roll. Each
+step preserves the lens. The transferred pose uses Cartesian coordinates.
+Opening another body detaches the camera. Browsing in Navigator alone
+does not move it. Return to the world frame before playing or resetting
+the clock.
+
+Focus works at paused, explicit epochs. The scene provider must supply
+`render[body].focusFrame` in the same units as Ray's distant sphere.
+Navigator checks the focus, scale, geometry, epoch and scene serial on a
+completed frame. It rejects a missing frame or a change in scale and
+publishes the new clock only when Ray confirms the replacement. Wait for
+the loading result after attaching or stepping. A failed replacement
+keeps the previous checkpoint. Reopen the body if Ray reports a restore
+failure. Attached sessions carry `clock.frame` set to `focus` and
+`clock.focusId`. Restart checks the saved frame against both the regenerated
+scene and the newly rendered sphere. Older saves use the world frame.
+
 ### Play time while browsing
 
 Open Spatial in a session without a running Ray window. For example,

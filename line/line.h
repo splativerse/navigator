@@ -98,6 +98,7 @@ class Line {
         QJsonArray lights = {};
         std::optional<Ray::Goal> spot = {}; // if the place is not one of these
         SurfaceDatum datum = {};
+        FocusFrame focus = {};
     };
     std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place, SessionClock)> scene; // the hour can depend on the place
     std::function<decltype(scene)()> workerScene; // freeze renderer capabilities on the session thread
@@ -137,6 +138,12 @@ class Line {
 
   private:
     QString clockBlocked() const;
+    QString attached;
+    std::function<void()> commitFocus;
+    QString setFrame(const QStringList& words, QString& said);
+    QString stepFrame(Line& staged, QString& said);
+    void attach(QString id);
+    QJsonObject savedClock() const;
     QString prepareClock(const QStringList&, QString&);
     void adoptClock(SessionClock);
     struct State {
