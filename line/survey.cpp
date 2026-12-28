@@ -50,8 +50,9 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
              QString::number(camera["longitudeDeg"].toDouble(),'f',7),metres(camera["heightM"].toDouble()));
     const auto clock = report["clock"].toObject();
     if (clock["seconds"].isDouble())
-        html += QString("<p>Session epoch %1 s%2</p>").arg(QString::number(clock["seconds"].toDouble(),'g',15),
-            clock["paused"].toBool() ? " · paused" : "");
+        html += QString("<p>Session epoch %1 s%2 · %3</p>").arg(QString::number(clock["seconds"].toDouble(),'g',15),
+            clock["paused"].toBool() ? " · paused" : "",
+            clock["explicit"].toBool() ? "physical lighting" : "authored lighting");
     html += QString("<h2>Local terrain · %1 radius</h2><p>%2 sampled relief · %3 camera clearance</p>")
         .arg(metres(terrain["radiusM"].toDouble()),metres(report["reliefM"].toDouble()),metres(report["clearanceM"].toDouble()));
     html += "<section><table><tr><th>Site<th>Ground<th>Rise from center<th>Model depth</tr>";
@@ -199,6 +200,10 @@ bool Survey::receive(const QJsonObject& sample) {
     if (camera["sample"]!="live" || camera["scene"]!=file || line.world.file!=file || line.departure ||
         !ray.shows(file) || !ray.loading().isEmpty() || report["body"]!=line.shown) {
         refuse("The sample does not match the current body.");
+        return true;
+    }
+    if (report["clock"] != line.clock.json() || !line.clock.matches(camera) || !line.clock.matches(terrain)) {
+        refuse("The survey and Ray have different simulation times. Wait for the scene to load.");
         return true;
     }
     if (terrain.contains("none")) {
