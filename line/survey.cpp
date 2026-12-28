@@ -208,7 +208,7 @@ QString Survey::start() {
     for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light",
                      "gas-height","gas-column","gas-scatter","gas-absorb",
                      "surface-temperature","thermal-model","thermal-base","thermal-solar","thermal-peak","thermal-spectrum",
-                     "sea","sea-of","sea-phase","sea-density","sea-index","sea-tension","sea-rms-slope"})
+                     "sea","sea-of","sea-phase","sea-density","sea-solid-density","sea-index","sea-tension","sea-rms-slope"})
         if (body->data[key].isObject()) properties[key] = body->data[key];
     QJsonObject wind;
     for (auto key : {"wind-latitude","wind-longitude","wind-east","wind-north","wind-toward","wind-speed"})
