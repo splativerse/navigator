@@ -261,6 +261,10 @@ int main(int argc, char** argv) {
     };
     const auto keep = [&](const QString& name) { if (argc > 2) pane.grab().save(QString::fromLocal8Bit(argv[2]) + "/" + name + ".png"); };
 
+    const auto centre = [&] {
+        const auto view = pane.camera()->state.view;
+        return QPointF(view.width / 2, (view.height + view.above - view.below) / 2);
+    };
     keep("first");
     const auto escape = [&] {
         QKeyEvent e(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
@@ -269,6 +273,50 @@ int main(int argc, char** argv) {
     check(place("body", "p12").x() > 0 && place("body", "p4.m1").x() < 0, "planets show, and moons not yet");
     const auto initial = pane.camera();
     check(initial.has_value(), "can save a fitted view");
+    // The strip reaches moons whose orbits do not yet resolve. A click
+    // selects in place, and a double-click goes through normal history.
+    for (double depth : {0.,1.}) {
+        auto home = *initial;
+        home.state.view.depth = home.state.mix = depth;
+        pane.restore(home), pane.repaint();
+        const auto moon = place("bookmark", "p4.m1");
+        check(moon.y() > pane.height() - home.state.view.below && moon.x() > place("bookmark", "p4").x(),
+              "missing moon bookmark next to its parent");
+        QString selected;
+        pane.selected = [&](const QString& id) { selected = id; };
+        sent.clear();
+        click(moon), pane.repaint();
+        check(selected == "p4.m1" && told["held"] == selected && sent.isEmpty() && told["stands"] == "star" &&
+              near(told["scale"].toDouble(), home.state.view.scale), "bookmark selection moved the camera");
+        keep(depth ? "bookmark-true-perspective" : "bookmark-even-ortho");
+        mouse(QEvent::MouseButtonDblClick, moon), mouse(QEvent::MouseButtonRelease, moon);
+        check(sent == QStringList{"at p4.m1"}, "bookmark action should only open one Navigator scope");
+        say("at", "p4.m1"), wait(1200);
+        check(pane.camera()->shows == OrbitsPane::Bounds && told["centred"].toBool() &&
+              (place("body","p4.m1") - centre()).manhattanLength() < 1 && sizeOf("p4.m1") > 150,
+              "bookmark did not fit the moon");
+        say("at", "star"), pane.restore(home), wait(50);
+        check(told["stands"] == "star" && near(told["scale"].toDouble(), home.state.view.scale) &&
+              near(told["depth"].toDouble(), depth), "return lost the original projection");
+        pane.selected = {};
+    }
+    pane.restore(*initial);
+    pane.resize(480, 500), wait(40);
+    sent.clear();
+    const auto next = place("word", "More bodies");
+    click(next), pane.repaint();
+    check(next.x() > 0 && place("bookmark", "p8").x() > 0 && place("word","Previous bodies").x() > 0 &&
+          sent.isEmpty() && told["stands"] == "star", "narrow strip cannot reach the outer body");
+    keep("bookmarks-narrow");
+    click(place("word","Previous bodies")), pane.repaint();
+    check(place("bookmark","star").x() > 0, "cannot page back to the star");
+    const auto starMark = place("bookmark","star");
+    QWheelEvent scroll(starMark, pane.mapToGlobal(starMark), {}, {0,-120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    const double narrowScale = told["scale"].toDouble();
+    QApplication::sendEvent(&pane, &scroll), pane.repaint();
+    check(place("bookmark","star").x() < 0 && near(told["scale"].toDouble(), narrowScale),
+          "wheel over the strip must scroll the bodies without zooming");
+    pane.resize(1240,620), pane.restore(*initial), pane.repaint();
     pane.highlight("p12");
     pane.focusScope(12);
     pane.repaint();
@@ -343,14 +391,14 @@ int main(int argc, char** argv) {
     check(place("word", "Zoom to").x() > 0 && place("word", "orbit").x() < 0 && place("word", "surface").x() < 0, "a giant that Ray cannot show has only one place");
     click(place("word", "Zoom to")), say("at", "p4");
     // It comes straight to the middle, and does not run out of the picture first.
-    const auto whole = start - QPointF(620, 328.5);
+    const auto whole = start - centre();
     auto half = whole;
-    for (int k = 0; k < 500 && std::hypot(half.x(), half.y()) >= .9 * std::hypot(whole.x(), whole.y()); ++k) wait(5), half = place("body", "p4") - QPointF(620, 328.5);
+    for (int k = 0; k < 500 && std::hypot(half.x(), half.y()) >= .9 * std::hypot(whole.x(), whole.y()); ++k) wait(5), half = place("body", "p4") - centre();
     keep("on the way");
     check(told["moving"].toBool() && std::hypot(half.x(), half.y()) < .9 * std::hypot(whole.x(), whole.y()) && near(half.x() * whole.y(), half.y() * whole.x(), 100), "the way to p4 is not straight");
     wait(500);
     const auto middle = place("body", "p4");
-    check(sent == QStringList{"at p4"} && near(middle.x(), 620, 1) && near(middle.y(), 328.5, 1), "the view does not go to p4");
+    check(sent == QStringList{"at p4"} && near(middle.x(), 620, 1) && near(middle.y(), centre().y(), 1), "the view does not go to p4");
     check(place("body", "p4.m1").x() > 0 && place("body", "p4.m2").x() > 0, "the moons do not come up");
     check(told["under"] == "" && told["held"] == "", "a card stays where nobody points any more");
     keep("p4");
@@ -443,7 +491,7 @@ int main(int argc, char** argv) {
     QWheelEvent back(p12, pane.mapToGlobal(p12), {}, {0, -120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
     for (int k = 0; k < 40; ++k) QApplication::sendEvent(&pane, &back);
     wait(20), keep("extents");
-    check(near(told["scale"].toDouble(), told["extents"].toDouble(), 1e-6) && near(place("body", "star").x(), 620, .5) && near(place("body", "star").y(), 328.5, .5), "the wheel does not end where all shows");
+    check(near(told["scale"].toDouble(), told["extents"].toDouble(), 1e-6) && near(place("body", "star").x(), 620, .5) && near(place("body", "star").y(), centre().y(), .5), "the wheel does not end where all shows");
     check(sent.size() == 1, "a moved view is a word of the line: " + sent.join(", "));
 
     // Other people change things.
@@ -473,7 +521,7 @@ int main(int argc, char** argv) {
     say("passing", QJsonArray{"p12", "p6"}), look = bright, pane.active(false), wait(20), keep("light"), pane.active(true);
     check(told["mode"] == "light", "the light page");
     say("bodies", QJsonArray{bodies[0]}), wait(20);
-    check(place("body", "p12").x() < 0 && place("body", "star").x() > 0, "bodies that are gone still show");
+    check(place("body", "p12").x() < 0 && place("bookmark", "p12").x() < 0 && place("body", "star").x() > 0, "bodies that are gone still show");
     // The ring at 1 au is the orbit of 1 au, in both scales and between them.
     auto one = bodies[1].toObject(), two = one, star = bodies[0].toObject();
     const auto put = [](QJsonObject& b, const char* name, double v) { b[name] = QJsonObject{{"value", v}, {"unit", "au"}, {"origin", "stated"}}; };
@@ -564,7 +612,9 @@ int main(int argc, char** argv) {
     sent.clear();
 
     QJsonObject peer{{"seed",42},{"stated",QJsonObject{{"temperature","5000"}}}};
-    say("neighborhood", QJsonObject{{"hosts",QJsonObject{{"s42",peer}}}});
+    const auto host = unit(ways[1].second) * 3.6;
+    say("neighborhood", QJsonObject{{"hosts",QJsonObject{{"s42",peer}}}, {"unit","pc"},
+                                    {"points",QJsonArray{QJsonArray{"s42",host[0],host[1],host[2]}}}});
     auto signedStar = signs[1].toObject();
     signedStar["id"] = "s42";
     signs[1] = signedStar;
@@ -582,6 +632,36 @@ int main(int argc, char** argv) {
     // Home has no bright-star sign in a translated catalogue. Derive its
     // position from the same points as the picker in both projections.
     const auto departure = pane.camera();
+    visits.clear();
+    pane.focusScope(scope::region);
+    for (double depth : {0.,1.}) {
+        auto field = *pane.camera();
+        field.state.view.depth = depth;
+        field.state.view.yaw = field.state.view.pitch = 0;
+        // At this width the star is out of frame. Its bearing still fits.
+        field.state.view.scale *= 40;
+        pane.restore(field);
+        pane.repaint();
+        check(post("one")["size"].toDouble() >= 1., "lost readable stellar sign on zoom out");
+        keep(depth ? "bearing-perspective" : "bearing-ortho");
+        // Stretch the view until the line is too short to carry the words.
+        field.state.view.scale /= 100;
+        pane.restore(field);
+        pane.repaint();
+        check(post("one").isEmpty() && told["visibleStars"].toInt() == 1,
+              "a short connection must keep the host and drop its label");
+        field.state.view.scale *= 16;
+        pane.restore(field);
+        pane.repaint();
+        check(post("one")["target"] == "s42","zooming back lost the peer");
+        keep(depth ? "linked-perspective" : "linked-ortho");
+        click(middleOf("one"));
+        check(visits == QStringList{"select s42"} && sent.isEmpty(),"stellar sign must browse only");
+        visits.clear();
+        field.state.view.scale /= 6.4;
+        pane.restore(field);
+    }
+    pane.restore(*departure);
     pane.nearby.previous = "home";
     say("neighborhood", QJsonObject{{"unit","pc"},{"current","s42"},
                                     {"points",QJsonArray{QJsonArray{"home",1.,2.,-1.}}}});
@@ -619,7 +699,7 @@ int main(int argc, char** argv) {
     // Larger letters: nothing overlaps, and all words are still there.
     look.small = 2, say("bodies", bodies), say("at", "p4"), wait(800), keep("large");
     for (const auto& side : sides) check(place("word", side.name).x() > 0, "a word has no room");
-    check(place("word", "slanted").x() < 1240 && place("word", "ortho").x() > 0 && near(place("body", "p4").y(), (620 + 110 - 42) / 2., 1), "large letters push the drawing out of its place");
+    check(place("word", "slanted").x() < 1240 && place("word", "ortho").x() > 0 && near(place("body", "p4").y(), centre().y(), 1), "large letters push the drawing out of its place");
     sent.clear();
     QJsonArray points;
     for (int i = 1; i <= 3000; ++i) points << QJsonArray{QString::number(i), i * .001, 0., 0.};

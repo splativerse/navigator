@@ -653,12 +653,22 @@ The Spatial pane ([orbits.h](orbits.h)) shows the system in space, with the axes
 | Ctrl and drag | Pan along the X/Z plane and release focus. |
 | point at a body | a card says what one asks for first, with the signs of the figure: `*` for drawn, `=` for what follows |
 | click on it | Keep the [selection card](navigation.md#selection-card). Zoom to fits its extent. System view opens its diagram. Inspect opens a temporary property list. Travel in Ray lists destinations. Esc or a click beside it closes the card. |
+| bottom strip | Click a sphere to select it or double-click to centre and fit it. Use the arrows or wheel over the strip to browse a long list. |
 | double-click a body | Fit the body, rings and immediate satellite paths in the view. Back restores the previous scope. |
 | Ctrl and click on a body | it zooms to the body with what circles it. If that shows already, or nothing circles it, the body itself fills the view |
 | Shift and click, anywhere | it zooms out one step: from a body to what circles it, then to what circles its parent, and so on until all shows. It begins at the body below the pointer, or else at the one in the middle |
 | right click | what one can do with the body |
 
-The words at the top turn the view to a side, switch between `ortho` and `perspective`, and between two scales. In the true one the outer planets leave no room for the inner ones. In the even one the orbits stand in equal steps, and each keeps its shape and its lean, so two of them may seem to cross that do not. In the true scale the cells of the grid are round in au, or in km around a planet, and a label says how large they are. In the even one dashed rings stand at round distances, bent like the orbits. The view opens on the main group of orbits, so one body very far out does not make the others small. Signs around the main group point to the center of the galaxy, to the three brightest stars and to the three nearest, each with its distance, and among the moons of a planet to its star. An arrow leads up or down too, so it is short where it points toward the viewer or away, and then a circle with a dot or a cross. A sign moves aside for whatever it would cover, and is left out without room. **The stars around are made up** ([neighborhood](https://github.com/splativerse/bodies/blob/main/neighborhood/README.md)), and a real star such as the sun has none here.
+The words at the top turn the view to a side, switch between `ortho` and `perspective`, and between two scales. In the true one the outer planets leave no room for the inner ones. In the even one the orbits stand in equal steps, and each keeps its shape and its lean, so two of them may seem to cross that do not. In the true scale the cells of the grid are round in au, or in km around a planet, and a label says how large they are. In the even one dashed rings stand at round distances, bent like the orbits. The view opens on the main group of orbits, so one body very far out does not make the others small.
+
+[Spatial signposts](navigation.md#spatial-shortcuts) point toward nearby
+stars and the galactic centre. Among moons, the parent arrow points to
+the planet’s host star. In true scale, zooming out keeps a resolved star’s
+name and distance on the connecting line until the label no longer fits.
+Click a labelled star to select it or double-click to browse that system.
+Ray keeps its view. A Spatial report identifies the bottom spheres with
+`bookmark` in `places`, distinct from projected `body` targets. Both
+include the screen coordinates of the target.
 
 Belt dots show up to 256 members sampled by the provider at the selected epoch (zero by default). Click a dot to inspect its belt, or use `at b1` to fit the belt. Dashed edges alone show the catalogue extent when member positions are unavailable. The link publishes these samples by belt in `debris`, separate from the graph rows in `bodies`. In a Spatial report, `samples` counts accepted members and `dots` counts those inside the pane. `firstMember` gives the first sample’s identity and position relative to its parent in metres. `first` gives the first visible pixel for pointing.
 

@@ -92,7 +92,7 @@ class OrbitsPane : public QWidget {
         highlight(id);
         if (selected) selected(id);
     }
-    struct Sign { QString name, far, kind; orbits::Vec way; bool made; QString target; };
+    struct Sign { QString name, far, kind; orbits::Vec way; bool made; QString target; double parsecs = 0; };
     struct SignHit { QPolygonF area; QString id; bool peer; };
     std::vector<SignHit> signHits;
     const SignHit* signAt(QPointF p) const;
@@ -140,6 +140,11 @@ class OrbitsPane : public QWidget {
     void drawPlaneTools(QPainter& g);
     void markPlane(QPointF at);
     double radiusMetres() const;
+    std::vector<size_t> bodyOrder; // parent followed by its children in orbit order
+    int firstBody = 0, visibleBodies = 0;
+    int bookmarkHeight() const;
+    void scrollBodies(int by);
+    void drawBookmarks(QPainter& g);
     void controls(QPainter& g);
     QJsonArray reportedPlaces() const;
     void outerView(QPainter& g, double span);
@@ -161,7 +166,7 @@ class OrbitsPane : public QWidget {
     double extents(const State& s) const;                                // the scale that shows the whole system
     double scaleFor(double reach, double pitch, bool ball = false) const;
     int strip() const { return 14 + int(std::lround(48 * letters::unit(look.small, look.scale))); } // for the words at the top
-    int foot() const { return 8 + int(std::lround(17 * letters::unit(look.small, look.scale))); }   // and for the line below
+    int foot() const { return bookmarkHeight() + 8 + int(std::lround(17 * letters::unit(look.small, look.scale))); }   // and for the line below
     double fit(const State& s, const QString& id, Step step) const; // the scale that shows so much of a body
     void visit(const QString& id, Step step = Main);
     QString inView(const Spot* spot) const; // the body that one means: below the pointer, or nearest to the middle of a moved view

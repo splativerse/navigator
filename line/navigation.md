@@ -33,6 +33,7 @@ The diagram shows p12 after a surface pick. The card stays near the object. Insp
 | Scale | How big is this, and what else is within reach? | Place measured children and visited descendants along a common metre axis. A square marks focus and a hollow circle marks selection. Hover reveals the width. An unavailable scope cannot invent an object. |
 | Diagram or spatial canvas | Which object interests me? | Click to select. Double-click to enter. Rotation changes the camera and leaves the selection intact. A prompt asking for a body accepts one click as its answer. |
 | Globe and surface map | Where is this point relative to the whole body? | The globe preserves local shape. The projection exposes the far side. A point on the map turns the globe. The context menu scopes travel to the point and separates saved places on the body. |
+| Spatial body strip | How can I pick a moon when it overlaps a planet? | Each sphere stays the same size as you zoom. Select it or double-click to fit its system. |
 | Spatial grid | Where is this point relative to the focus? | Mark a point with a click. Ctrl+drag moves the view across X/Z. Shift+wheel moves the reference plane through visible objects. Reset Y returns to the focus plane. |
 | Inspect | Which properties explain what I see? | Show the chosen body’s properties on request. Click a row to trace its derivation. |
 | Session | What actually happened? | Commands and failures remain inspectable after leaving a view. The terminal can drive the same session while this window is closed. |
@@ -299,6 +300,14 @@ checks this interaction through actual pointer and key input.
 
 ## Spatial shortcuts
 
+The bottom strip shows the loaded system in orbit order, with moons next
+to their planets. Its spheres stay visible even when several orbits
+shrink to a single point. Click a sphere to select it. The shaded tile
+marks the selection and the underline marks the camera focus. Double-click
+to centre the body and fit its rings and immediate satellites. Use **Back**
+to return to the previous scope. If the strip fills up, use the arrows or
+roll the wheel over it to reach the other bodies without zooming.
+
 On a Spatial signpost, click the arrow or its rotated label to select.
 Double-click to open the parent or neighboring system. Right-click offers
 the same destination. Back restores the departure camera and selected sign.
@@ -306,6 +315,8 @@ These actions browse the diagram. Ray keeps its view until explicit travel.
 
 Fine lines extend the stellar signposts toward their hosts. In **true
 scale**, zoom out until you see the stars at the other ends of the lines.
+The arrow and label move onto the line and stay readable while the visible
+segment has room for both. Zoom back in to recover a hidden label.
 **From · Home** marks the system you browsed before opening a neighbor.
 Go on to another star and the label changes to the previous host's name.
 The distance is the separation between systems. The line is a bearing
