@@ -54,8 +54,22 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
         html += QString("<p>Session epoch %1 s%2 · %3</p>").arg(QString::number(clock["seconds"].toDouble(),'g',15),
             clock["paused"].toBool() ? " · paused" : "",
             clock["explicit"].toBool() ? "physical lighting" : "authored lighting");
-    html += QString("<h2>Local terrain · %1 radius</h2><p>%2 sampled relief · %3 camera clearance</p>")
+    html += QString("<h2>Local terrain · %1 radius</h2><p>%2 sampled relief · %3 above the filtered surface</p>")
         .arg(metres(terrain["radiusM"].toDouble()),metres(report["reliefM"].toDouble()),metres(report["clearanceM"].toDouble()));
+    const auto support = terrain["walkSupport"].toObject();
+    if (support["clearanceM"].isDouble())
+        html += QString("<p>Walker · %1 from eye to %2 · %3</p>")
+            .arg(metres(support["clearanceM"].toDouble()), support["source"].toString().toHtmlEscaped(),
+                 support["grounded"].toBool() ? "grounded" : "in the air");
+    const auto modes = terrain["center"].toObject()["waves"].toObject();
+    if (modes["status"] == "available") {
+        html += "<section><table><tr><th>Resolved waves at centre<th>Value</tr>";
+        html += tableRow({"Height above mean",metres(modes["heightM"].toDouble())});
+        html += tableRow({"East slope",valueText(modes["slopeEast"])});
+        html += tableRow({"North slope",valueText(modes["slopeNorth"])});
+        html += tableRow({"Clock",modes["clock"].toString() + " · " + valueText(modes["seconds"]) + " s"});
+        html += "</table></section><p>" + modes["validity"].toString().toHtmlEscaped() + "</p>";
+    }
     html += "<section><table><tr><th>Site<th>Ground<th>Rise from center<th>Model depth</tr>";
     const auto center = terrain["center"].toObject()["groundM"].toDouble();
     for (auto key : points) {
@@ -257,8 +271,12 @@ bool Survey::receive(const QJsonObject& sample) {
         return true;
     }
     report["report"] = path;
-    const auto summary = QString("%1 · %2 survey radius · %3 relief · %4 camera clearance\n%5")
-        .arg(line.shown,metres(terrain["radiusM"].toDouble()),metres(high-low),metres(report["clearanceM"].toDouble()),path);
+    const auto support = terrain["walkSupport"].toObject();
+    const auto clearance = support["clearanceM"].isDouble()
+        ? metres(support["clearanceM"].toDouble()) + " from eye to " + support["source"].toString()
+        : metres(report["clearanceM"].toDouble()) + " above the filtered surface";
+    const auto summary = QString("%1 · %2 survey radius · %3 relief · %4\n%5")
+        .arg(line.shown,metres(terrain["radiusM"].toDouble()),metres(high-low),clearance,path);
     line.tell({{"from","survey"},{"said",summary},{"survey",report}});
     programs.completed(SessionPrograms::Work::Survey);
     return true;
