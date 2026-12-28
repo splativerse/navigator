@@ -26,10 +26,13 @@ or repeating options leaves the save location unchanged. Graph queries
 still use the independent `--profile` selection.
 
 Try `at s1` and inspect the secondary in Light. Set `clock set 7500` and
-use `site p1.m1 5 12` to compare the two sources at one location. For
-multiple illuminators the report includes the provider's source rows in
-`details.site.sources` alongside the body sample. The fluxes in W/m² are
-incident perpendicular to the rays, before local shading or absorption.
+use `site p1.m1 5 12` to compare the two sources at one location.
+If the sampler advertises `bodies.sample.irradiance`, each point inspection
+includes `details.site.sources` for the primary and any accepted companion.
+The sampler supplies these even without Ray or preview scenes. Each flux
+in W/m² assumes a surface facing that source before shading or absorption.
+Footprint inspections omit these point values. Older samplers can still
+resolve the stellar IDs of a multi-light preview when one is available.
 
 In an interactive terminal or with `--navigator`, the command line opens while
 the providers prepare the first system. Try `help` right away. Commands that

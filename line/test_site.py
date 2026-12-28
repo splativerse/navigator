@@ -200,3 +200,35 @@ else:
     assert "site" not in before and "pose" not in after
     assert after["site"] == sites(events)[0] and after["site"]["clock"]["seconds"] == 0
     assert after["clock"]["seconds"] == 50 and all("site" not in s for s in changed(events, "session"))
+
+# Source selection belongs to the sampler. It remains available when
+# looks has no preview assets and when only one source illuminates the site.
+assert [s["id"] for s in coast["sources"]] == ["star"] and "sources" not in area
+single, = sites(script("clock set 43\nsite p12 0 0\n", "--scenes", "/missing-scenes"))
+assert single["sources"][0]["bodies.irradiance"]["unit"] == "W/m2"
+binary, = sites(script("seed 406\nclock set 43\nsite p1.m1 0 105\n", "--with", "companions",
+                       "--scenes", "/missing-scenes"))
+assert [s["id"] for s in binary["sources"]] == ["star", "s1"]
+assert all(s["bodies.irradiance"]["status"] == "available" for s in binary["sources"])
+
+with TemporaryDirectory() as directory:
+    provider = Path(directory) / "legacy"
+    provider.write_text(f'''#!/usr/bin/env python3
+import json, subprocess, sys
+args = sys.argv[1:]
+result = json.loads(subprocess.check_output([{str(BODIES / 'build/bin/sample')!r}, *args]))
+if sys.argv[0].endswith("legacy"):
+    if args == ["--schema"]:
+        result["extensions"] = []
+    elif "--sources=irradiance" in args:
+        sys.exit(1)
+elif "--sources=irradiance" in args:
+    result["sources"][0]["bodies.irradiance"]["unit"] = "W"
+print(json.dumps(result))
+''')
+    provider.chmod(0o700)
+    old, = sites(script("site p12 0 0\n", "--sampler", provider))
+    assert "sources" not in old and point(old)["bodies.gravity"]["status"] == "available"
+    wrong = provider.rename(Path(directory) / "wrong-unit")
+    refused = script("site p12 0 0\n", "--sampler", wrong, code=1)
+    assert not sites(refused) and any("invalid irradiance" in e for e in all_of(refused, "refused"))

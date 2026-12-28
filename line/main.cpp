@@ -36,6 +36,7 @@
 #include <cmath>
 #include <csignal>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <unistd.h>
 
@@ -254,9 +255,17 @@ int main(int argc, char** argv) {
     const auto source = QStandardPaths::findExecutable(options.value("generator"));
     const auto sampler = options.isSet("sampler") ? options.value("sampler")
         : source.isEmpty() ? QString() : QFileInfo(source).absoluteDir().filePath("sample");
-    line.sample = [sampler](const QStringList& arguments, const QByteArray& input) -> Line::Ran {
+    // The map and a selected point can ask concurrently. Share one lazy
+    // schema reply for this fixed provider without blocking the session.
+    struct SampleSchema { std::mutex mutex; std::optional<Line::Ran> result; };
+    line.sample = [sampler,schema=std::make_shared<SampleSchema>()](const QStringList& arguments, const QByteArray& input) -> Line::Ran {
         if (!QFileInfo(sampler).isExecutable()) return {1, {}, "Point sampling is unavailable. Check the Bodies sample executable."};
-        return ran(sampler, arguments, input, arguments.first() == "--schema" ? 2000 : 20000);
+        if (arguments.first() != "--schema") return ran(sampler, arguments, input);
+        const std::lock_guard lock(schema->mutex);
+        if (schema->result) return *schema->result;
+        const auto result = ran(sampler, arguments, input, 2000);
+        if (!QThread::currentThread()->isInterruptionRequested()) schema->result = result;
+        return result;
     };
 
     QTemporaryDir own; // figures, and what belongs to them

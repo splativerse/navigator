@@ -3,6 +3,7 @@
 #include "session_storage.h"
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QSet>
 
 namespace {
 QString reading(const QJsonObject& fact) {
@@ -11,6 +12,22 @@ QString reading(const QJsonObject& fact) {
     if (v.isString()) return v.toString();
     if (!v.isDouble()) return "unavailable";
     return (QString::number(v.toDouble(), 'g', 6) + " " + fact["unit"].toString()).trimmed();
+}
+
+bool sourceQuery(const decltype(Line::sample)& sample) {
+    const auto schema = sample({"--schema"},{});
+    if (!schema.code)
+        for (const auto item : QJsonDocument::fromJson(schema.out).object()["extensions"].toArray())
+            if (item.toObject()["name"] == "bodies.sample.irradiance") return true;
+    return false;
+}
+
+bool validFlux(const QJsonObject& fact) {
+    if (fact["unit"] != "W/m2") return false;
+    if (fact["status"] == "available")
+        return fact["value"].isDouble() && std::isfinite(fact["value"].toDouble()) && fact["value"].toDouble() >= 0;
+    static const QStringList absent{"unknown","missing","inapplicable","unsupported"};
+    return absent.contains(fact["status"].toString()) && fact["value"].isNull() && !fact["none"].toString().isEmpty();
 }
 
 QString pointDescription(const QJsonObject& point, const QJsonObject& evidence) {
@@ -101,11 +118,12 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const auto revision = session_storage::digest(input);
     append(anchor);
     const double seconds = clock["seconds"].toDouble();
-    // Compare multiple illuminators at the selected point. The adapter's
-    // overview is evaluated at the body's centre and cannot supply that flux.
+    // Discover sources in the physical sample. An older sampler can still
+    // resolve the explicit targets named in a multi-light preview.
+    const bool discover = !radius && sourceQuery(sample);
     QStringList requested{target->id};
     const auto lights = illumination[target->id].toArray();
-    if (!radius && lights.size() > 1) {
+    if (!radius && !discover && lights.size() > 1) {
         for (const auto& light : lights) {
             const auto id = light.toObject()["id"].toString();
             if (body(id) && !requested.contains(id)) requested << id;
@@ -113,6 +131,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     }
     QStringList arguments{anchor["id"].toString(), "0", "0", "0", QString::number(seconds,'g',17),
                           QString::number(radius,'g',17), "--reality=" + reality, "--revision=" + revision};
+    if (discover) arguments << "--sources=irradiance";
     if (radius) arguments << "--resolution=" + QString::number(filter,'g',17);
     const auto reply = sample(arguments + requested,input);
     if (reply.code) {
@@ -135,6 +154,18 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         if (targets[i].toObject()["id"] != requested[i]) return "The point provider returned a different target.";
     const auto point = targets.takeAt(0).toObject();
     result["targets"] = QJsonArray{point};
+    if (discover) {
+        if (!result["sources"].isArray()) return "The point provider omitted the requested illumination sources.";
+        targets = result.take("sources").toArray();
+        QSet<QString> ids;
+        for (const auto item : targets) {
+            const auto row = item.toObject();
+            const auto id = row["id"].toString();
+            if (id.isEmpty() || !body(id) || ids.contains(id) || !validFlux(row["bodies.irradiance"].toObject()))
+                return "The point provider returned an unknown or duplicate source, or invalid irradiance.";
+            ids.insert(id);
+        }
+    }
     // A point-only sampler may still have useful graph facts. Do not export
     // an incidental point as measured coverage of the requested footprint.
     const auto share = point["ray.terrain.wet-share"].toObject();
@@ -154,7 +185,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
                      {"frame",anchor}, {"sample",result}, {"properties",properties}};
     if (state.catalogue) site["catalogue"] = QString::number(*state.catalogue);
     if (!systemParts.isEmpty()) site["systemParts"] = QJsonArray::fromStringList(systemParts);
-    if (!targets.isEmpty()) site["sources"] = targets;
+    if (discover || !targets.isEmpty()) site["sources"] = targets;
     // Fit the default three-line session pane. Keep site and body distinct.
     answer.summary = host + " / " + system + " / " + target->id + "   " + at->text() + "   "
                    + QString::number(seconds) + " s";
