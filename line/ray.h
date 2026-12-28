@@ -1,6 +1,7 @@
 #pragma once
 #include "ray_words.h"
 #include "session_clock.h"
+#include "surface_datum.h"
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -61,7 +62,7 @@ class Ray {
     // A scene file that somebody else wrote, and where in it. With `stay`
     // the camera comes back to where it was, if Ray can say where that is.
     // While Ray loads, only the last of several counts.
-    void show(const QString& file, const Goal& to, bool stay, SessionClock clock = {});
+    void show(const QString& file, const Goal& to, bool stay, SessionClock clock = {}, SurfaceDatum datum = {});
     bool shows(const QString& file) const { return running() && !file.isEmpty() && (next.file.isEmpty() ? scene : next.file) == file; }
     // An edit can retry a rejected refresh on the same ground. It cannot
     // treat that rejected scene as a destination for travel.
@@ -105,7 +106,7 @@ class Ray {
     void finish(const QString& how);
     std::unique_ptr<QProcess> process;
     bool ready = false; // its scene shows, so it does what one asks
-    struct Next { QString file; Goal to; bool stay = false; SessionClock clock; } next; // waits until Ray has loaded, or has said where the camera is
+    struct Next { QString file; Goal to; bool stay = false; SessionClock clock; SurfaceDatum datum; } next; // waits until Ray has loaded, or has said where the camera is
     // A replacement must be accepted before sending it the previous camera.
     enum class Transfer { Idle, Sampling, Opening, Restoring, Confirmed };
     Transfer transfer = Transfer::Idle;

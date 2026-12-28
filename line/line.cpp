@@ -797,7 +797,7 @@ QString Line::travel(const Visit& visit, QString& said) {
     if (ray->transferring() && ray->shows(next.file)) return "Wait for the camera transfer to finish before moving.";
     if (fly) {
         if (shown != id || !ray->shows(world.file) || !world.refused.isEmpty() ||
-            world.ground.isEmpty() || world.ground != next.ground || !next.spot || !next.spot->spot)
+            world.ground.isEmpty() || world.ground != next.ground || world.datum != next.datum || !next.spot || !next.spot->spot)
             return "Open this planet in Ray first. Omit fly for a direct jump.";
         if (const auto why = ray->fly(*next.spot->spot); !why.isEmpty()) return why;
         said = "Flying on " + shown + ". Esc in Ray or ray stop-flight keeps the current view.";
@@ -835,8 +835,8 @@ void Line::follow(Scene next) {
         return;
     }
     if (world.file == was.file) return;
-    const bool stay = !world.ground.isEmpty() && world.ground == was.ground;
-    ray->show(world.file, goal(), stay, clock);
+    const bool stay = !world.ground.isEmpty() && world.ground == was.ground && world.datum == was.datum;
+    ray->show(world.file, goal(), stay, clock, world.datum);
     explain();
     // A window shows by itself that Ray loads.
     if (!watched || !watched()) news << "Ray loads it again.";

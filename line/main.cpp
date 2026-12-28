@@ -359,6 +359,8 @@ int main(int argc, char** argv) {
         if (const auto why = o["refused"].toString(); !why.isEmpty()) return refuse(why);
         if (clock.epoch && (!clock.matches(o) || !o["epochBound"].toBool()))
             return refuse("The scene provider and Ray must both support the requested epoch. Use clock reset for authored lighting.");
+        const auto datum = SurfaceDatum::read(o);
+        if (!datum) return refuse("The scene provider returned an inconsistent terrain identifier or reference radius.");
         const auto list = [&](const char* key) { return o[key].toVariant().toStringList(); };
         auto files = o["files"].toObject();
         // Surface guides share the same provider and spherical coordinates
@@ -398,6 +400,7 @@ int main(int argc, char** argv) {
             file = to.filePath(of + ".scene");
         }
         Line::Scene out{file, o["ground"].toString(), list("places"), list("said"), {},o["illumination"].toArray()};
+        out.datum = *datum;
         if (const auto s = o["stand"].toObject(); !s.isEmpty())
             out.spot = Ray::Goal{"there", Ray::Goal::Spot{s["planet"].toString(), s["latitude"].toDouble(), s["longitude"].toDouble(), s["heading"].toDouble(), s["pitch"].toDouble(), s.contains("height") ? std::optional(s["height"].toDouble()) : std::nullopt}};
         return out;

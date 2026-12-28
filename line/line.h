@@ -85,6 +85,7 @@ class Line {
         QString refused; // why there is nothing to see
         QJsonArray lights = {};
         std::optional<Ray::Goal> spot = {}; // if the place is not one of these
+        SurfaceDatum datum = {};
     };
     std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place, SessionClock)> scene; // the hour can depend on the place
     std::function<decltype(scene)()> workerScene; // freeze renderer capabilities on the session thread

@@ -155,9 +155,10 @@ void Ray::hear(const QString& text) {
         ready = true;
         if (failed) refused("Ray did not confirm the replacement camera. Kept the previous save.");
         if (!stays && !failed) said("Ray shows " + QFileInfo(scene).completeBaseName() + ".");
-        if (stays) scene = was;
-        if (!next.file.isEmpty()) show(next.file, next.to, next.stay && !failed, next.clock);
-        else finish(stays ? "refused" : failed ? "restore failed" : "shows");
+        if (!next.file.isEmpty()) {
+            if (stays) scene = was; // sample the actual scene before the next transfer
+            show(next.file, next.to, next.stay && !failed, next.clock, next.datum);
+        } else finish(stays ? "refused" : failed ? "restore failed" : "shows");
         return;
     }
     // Ray reports clipboard status with the address. Return the address
@@ -204,8 +205,8 @@ bool Ray::validCamera(const QJsonObject& camera) {
     return true;
 }
 
-void Ray::show(const QString& file, const Goal& to, bool stay, SessionClock clock) {
-    next = {file, to, stay && !landing && (next.file.isEmpty() || next.stay), clock};
+void Ray::show(const QString& file, const Goal& to, bool stay, SessionClock clock, SurfaceDatum datum) {
+    next = {file, to, stay && !landing && (next.file.isEmpty() || next.stay), clock, std::move(datum)};
     if (!running()) return open();
     if (!ready || transferring()) return;
     if (!next.stay) return open();
@@ -226,7 +227,7 @@ void Ray::sampledView(QJsonObject view) {
     transfer = Transfer::Idle;
     if (!next.stay) return open(); // a newer explicit destination won
     const auto terrain = view.value("terrain");
-    if (view["scene"] != scene || !active.matches(view) || !validCamera(view) ||
+    if (view["scene"] != scene || !active.matches(view) || !validCamera(view) || !next.datum.matches(view) ||
         (terrain.isObject() && !active.matches(terrain.toObject()))) {
         retry = next.file;
         next = {};
@@ -237,6 +238,9 @@ void Ray::sampledView(QJsonObject view) {
     // The new scene owns its physical epoch and terrain. timeSeconds and
     // paused are local track state, independent of the physical clock.
     for (const auto key : {"scene","epochSeconds","terrain"}) view.remove(key);
+    // Preserve just the datum for Ray to validate against the new scene.
+    const auto radius = terrain.toObject().value("referenceRadiusM");
+    if (radius.isDouble()) view["terrain"] = QJsonObject{{"referenceRadiusM",radius}};
     camera = QJsonDocument(view).toJson(QJsonDocument::Compact);
     transfer = Transfer::Opening;
     open();
@@ -276,7 +280,7 @@ void Ray::finish(const QString& how) {
 }
 
 void Ray::open() {
-    const auto [file, to, stay, clock] = std::exchange(next, {});
+    const auto [file, to, stay, clock, datum] = std::exchange(next, {});
     landing.reset();
     begin(file,clock);
     if (stay && !was.isEmpty()) retry = file;

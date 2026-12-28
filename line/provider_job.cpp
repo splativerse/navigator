@@ -94,6 +94,8 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
         if (const auto why = line.clockBlocked(); !why.isEmpty()) return why;
         said = result;
         if (staged.clock == line.clock) return {};
+        if (!staged.shown.isEmpty() && staged.world.datum != line.world.datum)
+            return "Changing time would change the terrain reference. Ray kept its current scene and clock.";
         const auto was = line.json();
         line.adoptClock(staged.clock);
         line.worlds = std::move(staged.worlds);

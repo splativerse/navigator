@@ -38,6 +38,8 @@ bool SessionPose::receive(const QJsonObject& sample) {
         if (vector.size() != 3) return false;
         for (auto component : vector) if (!component.isDouble()) return false;
     }
+    const auto& source = line.departure ? line.departure->scene : line.world;
+    if (scene == source.file && !source.datum.matches(sample)) return false;
     QJsonObject pose;
     for (const auto* key : {"sample","frame","scene","epochSeconds","position","forward","up","focalLengthMm","navigation",
                             "terrain","address","latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg","rollDeg"})
@@ -47,7 +49,6 @@ bool SessionPose::receive(const QJsonObject& sample) {
     // Bind once per scene, using the departure if the browser moved first.
     auto next = state;
     if (!state.contains("pose")) {
-        const auto& source = line.departure ? line.departure->scene : line.world;
         const auto& body = line.departure ? line.departure->body : line.shown;
         if (scene == source.file && !body.isEmpty()) {
             const auto& origin = line.departure ? line.departure->origin : line.state;

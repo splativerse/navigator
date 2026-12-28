@@ -121,3 +121,94 @@ with TemporaryDirectory() as tmp:
         loaded(client)
         assert changed(client.heard(), "session")[-1]["clock"] == clock(111)
         assert changed(client.heard(), "passage")[-1]["clockSeconds"] == 111
+
+
+with TemporaryDirectory() as tmp:
+    # A separate adapter chooses a projection independently of both the
+    # system's requested radius and the terrain probe footprint.
+    root = Path(tmp)
+    adapter = root / "looks"
+    adapter.write_text(f"""#!/usr/bin/env python3
+import json, subprocess, sys
+provider = {str(BODIES / 'build/bin/looks')!r}
+data = subprocess.check_output([provider, *sys.argv[1:]])
+if '--quick' in sys.argv or '--help' in sys.argv:
+    sys.stdout.buffer.write(data)
+else:
+    scene = json.loads(data)
+    scene.update(json.load(open({str(root / 'projection')!r})))
+    print(json.dumps(scene))
+""")
+    adapter.chmod(0o755)
+    radius = 4444066
+    token = f"mapped-site-r{radius}"
+    options = ("--restore", "--looks", adapter)
+
+    def supply(applied):
+        terrain = dict(radiusM=4444065.566, referenceRadiusM=applied, radiusExplicit=True)
+        (root / "projection").write_text(json.dumps(dict(terrain=terrain, ground=token)))
+
+    height = 5000000
+    position = radius + height
+    sample = dict(address=token + "@0,0,5000000,0,-90", heightM=height,
+                  position=[position,0,0], target=[position+4,0,0],
+                  terrain=dict(referenceRadiusM=radius, radiusM=100))
+    supply(radius)
+    with viewer(root / "start", *options) as host:
+        client = Visitor(host.folder / "s", "one")
+        (host.folder / "view.json").write_text(json.dumps(sample))
+        client.send("go p12 orbit")
+        loaded(client)
+        client.send("clock set 12")
+        loaded(client, 2)
+        token64, = [json.loads(v)[1] for v in host.read("ray.in").splitlines() if v.startswith('["restore-view",')]
+        transferred = json.loads(base64.urlsafe_b64decode(token64 + "==="))
+        assert transferred["terrain"] == dict(referenceRadiusM=radius)
+        scene = next(json.loads(v)[1] for v in host.read("ray.in").splitlines() if v.startswith('["scene",'))
+        ray = Visitor(host.folder / "s", "ray-viewer")
+        live = dict(sample, sample="live", scene=scene, frame="world", epochSeconds=12,
+                    forward=[1,0,0], up=[0,0,1], focalLengthMm=48)
+        ray.send("@observer " + json.dumps(dict(live, terrain=dict(referenceRadiusM=radius+1))))
+        ray.send("@observer " + json.dumps(live))
+        poses = until(lambda: [s["pose"] for s in changed(client.heard(), "session") if "pose" in s], "missing pose")
+        assert len(poses) == 1 and poses[0]["terrain"]["referenceRadiusM"] == radius
+        finish(host, client)
+
+    path, = (root / "profile").glob("sessions/*/session.json")
+    saved = path.read_bytes()
+    with viewer(root / "restore", *options) as host:
+        client = Visitor(host.folder / "s", "two")
+        loaded(client)
+        assert '["restore-view",' in host.read("ray.in")
+        supply(radius + 1)
+        client.send("clock set 13")
+        until(lambda: any("terrain reference" in s for s in all_of(client.heard(), "refused")), "datum changed")
+        assert '["view-sample"]' not in host.read("ray.in")
+        # A sample from another radius cannot overwrite the verified save.
+        wrong = dict(sample, terrain=dict(referenceRadiusM=radius + 1))
+        (host.folder / "view.json").write_text(json.dumps(wrong))
+        finish(host, client, status=1)
+    assert path.read_bytes() == saved
+
+    # The scene bytes have not changed. Reject the adapter's new datum
+    # before replaying any Cartesian coordinates from this checkpoint.
+    with viewer(root / "other", *options) as host:
+        client = Visitor(host.folder / "s", "three")
+        until(lambda: "Saved observer is incompatible" in host.read("log"), "mismatched save accepted")
+        assert not host.pids("ray")
+        finish(host, client)
+    assert path.read_bytes() == saved
+
+    supply(radius)
+    for case, patch in (("missing", dict(terrain={})), ("token", dict(address="other@0,0,5000000,0,-90")),
+                        ("position", dict(position=[position+1,0,0]))):
+        with viewer(root / case, *options) as host:
+            client = Visitor(host.folder / "s", "viewer")
+            loaded(client)
+            (host.folder / "view.json").write_text(json.dumps(dict(sample, **patch)))
+            client.send("clock set 13")
+            until(lambda: any(v.get("done") == "refused" for v in changed(client.heard(), "loading")),
+                  "transferred a camera outside its datum")
+            assert '["scene",' not in host.read("ray.in")
+            finish(host, client, status=1)
+        assert path.read_bytes() == saved

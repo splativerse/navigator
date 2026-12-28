@@ -230,6 +230,11 @@ bool Survey::receive(const QJsonObject& sample) {
         refuse("Ray returned an incomplete terrain sample.");
         return true;
     }
+    const auto& datum = line.world.datum;
+    if (!datum.matches(camera) || (!datum.terrain.isEmpty() && terrain["referenceRadiusM"] != datum.referenceRadiusM)) {
+        refuse("The camera and survey must use the current terrain reference radius.");
+        return true;
+    }
     const auto center = terrain["center"].toObject();
     double low = center["groundM"].toDouble(), high = low;
     report["clearanceM"] = camera["heightM"].toDouble() - low - center["depthM"].toDouble();
@@ -247,7 +252,7 @@ bool Survey::receive(const QJsonObject& sample) {
         return true;
     }
     report["report"] = path;
-    const auto summary = QString("%1 · %2 radius · %3 relief · %4 camera clearance\n%5")
+    const auto summary = QString("%1 · %2 survey radius · %3 relief · %4 camera clearance\n%5")
         .arg(line.shown,metres(terrain["radiusM"].toDouble()),metres(high-low),metres(report["clearanceM"].toDouble()),path);
     line.tell({{"from","survey"},{"said",summary},{"survey",report}});
     programs.completed(SessionPrograms::Work::Survey);

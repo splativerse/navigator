@@ -65,11 +65,15 @@ for line in sys.stdin:
         if line.startswith('["restore-view",') and not os.path.exists("{folder}/silent"): print("Ray restored view", flush=True)
         if line.startswith('["view-sample"'):
             if os.path.exists("{folder}/stale"): epoch["epochSeconds"] = 17
-            print(json.dumps(dict(sample="rendered", scene=scene, frame="world", timeSeconds=4.5, paused=False,
+            view = dict(sample="rendered", scene=scene, frame="world", timeSeconds=4.5, paused=False,
                   lastRecordedFrame=5, position=[1,2,3], target=[5,2,3], forward=[1,0,0], up=[0,0,1],
                   navigation="flight", rolled=True, focalLengthMm=48, filmScale=.5, distance=4,
                   exposureMode="fixed", exposureStops=-2.25, aperture=.1, focusDistance=3,
-                  terrain=dict(cellM=2, **epoch), **epoch)), flush=True)
+                  terrain=dict(cellM=2, **epoch), **epoch)
+            if os.path.exists("{folder}/view.json"):
+                view.update(json.load(open("{folder}/view.json")))
+                view["terrain"].update(epoch)
+            print(json.dumps(view), flush=True)
     if line.startswith('["barrier",') and os.path.exists("{folder}/tool-pose"):
         token = json.loads(line)[1]
         assert token.startswith("pose-")
@@ -1378,6 +1382,7 @@ def survey(folder):
         done = until(lambda: next((e for e in visitor.heard() if e.get("programDone")), None), "survey stuck")
         assert "refused" not in done, done
         sample = until(lambda: next(iter(all_of(visitor.heard(), "survey")), None), "no field report")
+        assert any("survey radius" in e.get("said","") for e in visitor.heard() if "survey" in e)
         assert visitor.heard().index(done) > next(i for i,e in enumerate(visitor.heard()) if "survey" in e)
         assert sample["body"]=="p12" and sample["reliefM"]==4 and sample["clearanceM"]==2, sample
         assert "gravity" in sample["properties"] and sample["camera"]["latitudeDeg"]==1

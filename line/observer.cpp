@@ -91,7 +91,7 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
         if (initial.body(id) && (Coordinates::read(view) || initial.worlds[id].toVariant().toStringList().contains(view)))
             prepared = build(initial.data(),id,view,saved);
         initial.clock = saved;
-        if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"] ||
+        if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"] || !prepared.datum.matches(camera) ||
             (saved.epoch && !initial.places(initial,initial.data()).isEmpty())) {
             initial.clock = {};
             if (!host.isEmpty()) initial.visitNeighbor({"near","home"},said);
@@ -183,6 +183,7 @@ bool Observer::save(QJsonObject camera) {
     const auto& source = line.departure ? line.departure->scene : line.world;
     QJsonObject anchor;
     if (source.file == actual && ray.scene==actual) {
+        if (!source.datum.matches(camera)) return false;
         const auto& origin = line.departure ? line.departure->origin : line.state;
         const auto& home = origin.home ? *origin.home : origin;
         if (!home.stated.isEmpty() || sourceId(home.file,home.seed)!=reality || !source.refused.isEmpty()) return false;
