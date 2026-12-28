@@ -21,6 +21,8 @@ void end(QProcess& process);
 // Ray as a program to talk to. Everything that is known about it stands in
 // ray.cpp: how one asks for its words, and how a command is written for it.
 class Ray {
+    friend class Passage;
+    std::function<void(const QJsonObject&)> coasted;
   public:
     // Where to go in a scene: to one of its places, or to a spot of its planet. Then `name` is a place near it with the right lens.
     struct Goal {
@@ -41,6 +43,7 @@ class Ray {
 
     QString endpoint, profile;
     std::function<void(const QString&)> picked;
+    std::function<bool(const QJsonObject&)> sampled;
     std::function<void(const QString&)> acknowledged;
     void highlight(const QString& id);
     ~Ray();

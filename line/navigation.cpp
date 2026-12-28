@@ -250,7 +250,8 @@ void Navigation::event(const QJsonObject& change) {
         }
         return enter(next);
     }
-    if (key == "shown") controls();
+    if (key == "shown" || key == "passage" || key == "canCross" || key == "loading" || key == "neighborhood")
+        controls();
     if (!initial && key != "graph") return;
     const auto graph = link.now.value("graph").toObject();
     if (graph["pending"].toBool()) {
@@ -331,6 +332,29 @@ void Navigation::controls() {
     const bool atlas = !current.atlas.isEmpty();
     const bool wide = !atlas && current.level != scope::local;
     const QString parent = ids.value(ids.size()-2);
+    // The browsed star is a possible destination. After departure only
+    // the session's route identifies where Ray is going.
+    const auto passage = link.now.value("passage").toObject();
+    const auto state = passage["state"].toString();
+    const auto host = passage["host"].toString();
+    const auto browsing = link.now.value("neighborhood").toObject()["current"].toString();
+    QString travel, command, hint;
+    if (state=="flying") {
+        travel = "Stop flight to " + host;
+        command = "cross stop";
+        hint = "Stop Ray here and save the crossing for restart.";
+    } else if (state=="held") {
+        travel = "Continue to " + host;
+        command = "cross continue";
+        hint = "Resume Ray's flight from the current position in space.";
+    } else if (state=="arrived") {
+        travel = "Ray at " + host;
+        hint = "Choose a body and a view to go there in Ray.";
+    } else if (!atlas && link.now.value("canCross").toBool() && !browsing.isEmpty() && browsing!="home") {
+        travel = "Fly to " + browsing;
+        command = "cross start";
+        hint = "Ray is still at home. Start a flight to the system you are browsing.";
+    }
     for (auto* strip : {v.system, v.spatial}) {
         auto* bar = strip->controls;
         for (auto* item : bar->actions()) {
@@ -375,6 +399,20 @@ void Navigation::controls() {
             bar->addWidget(explore);
         }
         bar->addSeparator();
+        if (!travel.isEmpty()) {
+            if (command.isEmpty()) {
+                auto* arrived = new QLabel(travel);
+                arrived->setTextFormat(Qt::PlainText);
+                arrived->setFont(bar->font());
+                arrived->setToolTip(hint);
+                bar->addWidget(arrived);
+            } else {
+                auto* action = bar->addAction(travel, bar, [this,command] { link.send(command,"system"); });
+                action->setToolTip(hint);
+                action->setEnabled(!link.now.value("loading").toObject().contains("for"));
+            }
+            bar->addSeparator();
+        }
         if (wide) {
             bar->addAction("Current system", bar, [this] { open(path().value(0)); });
             if (!current.neighbor.isEmpty() && current.neighbor != current.system)

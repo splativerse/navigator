@@ -300,6 +300,26 @@ The optional live feed adds `{"diagnostic":"..."}` events to sockets and
 `--json`. The separate `--log FILE` switch continues to record the original
 event stream. Neither switch changes the answers to commands.
 
+## Survey the terrain
+
+On a body visible in Ray, run `survey` from a session client or a
+`.splat` program. Ray samples the ground directly below its live camera
+and 100 metres away in the four cardinal directions. The terminal prints
+the relief, camera clearance and path to an HTML report. Programs wait
+for the report to finish. Each run creates a new file in
+`$SPLATIVERSE_OUTPUT/reports` (default `output/reports`).
+
+The `survey` event contains the body ID, system, host, live camera,
+terrain samples, `reliefM`, `clearanceM`, graph properties, provider notes
+and absolute `report` path. Relief spans the five sampled heights. Camera
+clearance uses static water or ground. The report separates measurements
+of the rendered terrain from body-wide graph estimates. Generated scenes
+can use substitute terrain and a different reference radius.
+
+Surveying requires a matching body in the current system. Return to that
+system if browsing elsewhere. Missing terrain, a changed scene, a timeout
+or a write failure produces a refusal.
+
 ## Run a session without a terminal
 
 Use `ray_line 190 --headless --socket "$XDG_RUNTIME_DIR/splat-control" --watch-socket "$XDG_RUNTIME_DIR/splat-watch"` with a built Bodies checkout. Use fresh absolute paths in a private directory. The command socket is required. A service ignores standard input and keeps running when its last client leaves. It skips startup windows and automatic drawing of missing thumbnails. An attached controller can still launch windows. Use `quit yes` on the command socket or send SIGTERM to stop it. A failed client command leaves the service running. Add `--json` for events on standard output.
@@ -371,3 +391,25 @@ It takes Ray and its `tools/explainer` from the folder `ray` beside this reposit
 
 - `go` jumps. Ray shows only its own planet, which stands in for every body with ground.
 - There is no standpoint map of a generated body.
+
+## Interrupt a crossing
+
+With Ray showing an unedited home system, browse a signpost in Spatial
+or use `near s16-1` in system 190. Check the travel action in System or
+Spatial before committing. Follow Ray can stay off.
+
+| Command | Effect |
+| --- | --- |
+| `cross start [SECONDS]` | Fly from the home system to the browsed star. The default duration is 12 seconds of camera time. |
+| `cross stop` | Stop and save Ray's confirmed pose. Esc in Ray also interrupts. |
+| `cross status` | Inspect the route and its last confirmed stop or arrival. Use `whereami` for a live sample. |
+| `cross resume` | Restore the last interrupted crossing from this profile. The launcher accepts `--resume` for this at startup. |
+| `cross continue [SECONDS]` | Travel on from the held camera. Select a local view at arrival, for example `go p4.m1 orbit`. |
+
+The session publishes `canCross` and `passage` in snapshots and changes.
+A route has a fixed host even if the visitor browses elsewhere. A held
+pose can be saved only when the settings directory is writable. Check
+the confirmation before quitting. Restoring rebuilds the sky and checks
+the home catalogue and provider fingerprint. A failed restore preserves
+the previous checkpoint. A later interruption replaces it. Normal exit
+and arrival do not overwrite it.

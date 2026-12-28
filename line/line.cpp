@@ -655,6 +655,14 @@ void Line::showing(bool browsing) {
         departure.reset();
         observe({});
     }
+    const bool available = departure && !departure->origin.home && departure->origin.stated.isEmpty()
+        && signsOf && Ray::knows("pose") && ray->loading().isEmpty();
+    if (std::exchange(canCross,available)!=available && tell)
+        tell({{"changed","canCross"},{"to",available}});
+    if (!passage.isEmpty() && (!ray || !ray->running() || !shown.isEmpty())) {
+        passage = {};
+        if (tell) tell({{"changed","passage"},{"to",passage}});
+    }
     const auto is = ray && ray->shows(world.file) ? shown : QString();
     if (std::exchange(told, is) != is && tell) tell({{"changed", "shown"}, {"to", is}});
     const auto file = is.isEmpty() ? QString() : world.file;
@@ -852,6 +860,8 @@ QJsonObject Line::everything() const {
     }
     o["observer"] = observer;
     o["spectralProfile"] = spectralProfile;
+    o["passage"] = passage;
+    o["canCross"] = canCross;
     o["history"] = QJsonArray::fromStringList(history);
     o["prompt"] = question, o["asks"] = asked.kind, o["options"] = QJsonArray::fromStringList(asked.options);
     o["running"] = ray && ray->running(), o["loading"] = ray ? ray->loading() : QJsonObject(), o["shown"] = told, o["plates"] = plates, o["settings"] = remembered(), o["entries"] = entries.all(), o["mappings"] = mappings.json();

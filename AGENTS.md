@@ -20,3 +20,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   README.md. Choose focused CTest names such as line, service, light,
   mapping, globe, orbits or scale. Use the sibling Bodies build for session
   checks. For a UI change inspect the actual interaction on a display.
+
+Check crossing and survey changes in line/test.py, then use the application
+journey exploration for a live restart. Allow browsing independently of
+Follow Ray. Use canCross for availability and passage.host for the committed
+route. Require a renderer-confirmed stop before saving. Keep measurement
+in Ray and label graph facts separately in the survey.

@@ -21,6 +21,9 @@
 // sends a line is equal, and everybody hears what changed. It opens no window
 // and starts no program, that is up to whoever owns it.
 class Line {
+    friend class Passage;
+    QJsonObject passage;
+    friend class Survey;
   public:
     SessionLog diagnostics;
     struct Ran { int code = 0; QByteArray out, error; };
@@ -138,6 +141,7 @@ class Line {
     std::optional<quint64> signsOf;        // the seed that they belong to
     QJsonObject worlds;                    // where Ray can go: the places by body
     QString plates;
+    bool canCross = false;
     QString toldFile; // the scene hour can change without changing the body
     QString told;  // the body that Ray shows, as everybody has heard
     // The live scene can belong to a different system from the one being browsed.

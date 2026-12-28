@@ -1,0 +1,167 @@
+#include "survey.h"
+#include "line.h"
+#include "session_programs.h"
+#include <QDir>
+#include <QSaveFile>
+#include <QUuid>
+#include <algorithm>
+
+namespace {
+constexpr const char* points[] = {"center","north","east","south","west"};
+
+bool valid(const QJsonObject& camera, const QJsonObject& terrain) {
+    for (auto key : {"latitudeDeg","longitudeDeg","heightM"})
+        if (!camera[key].isDouble()) return false;
+    for (auto key : {"cellM","radiusM","referenceRadiusM","gravityMps2"})
+        if (terrain[key].toDouble()<=0) return false;
+    for (auto key : points) {
+        const auto point = terrain[key].toObject();
+        if (!point["groundM"].isDouble() || point["depthM"].toDouble(-1)<0) return false;
+    }
+    return true;
+}
+
+QString metres(double value) { return QString::number(value,'f',2)+" m"; }
+
+QString tableRow(const QStringList& cells) {
+    QString row = "<tr>";
+    for (const auto& cell : cells) row += "<td>"+cell.toHtmlEscaped()+"</td>";
+    return row+"</tr>";
+}
+
+QByteArray page(const QJsonObject& report) {
+    const auto camera = report["camera"].toObject(), terrain = report["terrain"].toObject();
+    auto html = QStringLiteral(R"(<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Splativerse field report</title>
+<style>
+body{margin:auto;max-width:54rem;padding:1em 4%;background:#101f2c;color:#e9eee9;font:16px/1.5 sans-serif}
+h1,h2{font-weight:500;color:#ffd58d;margin-bottom:.3em}h2{font-size:1.25em;margin-top:1.7em}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.35em .45em;border-bottom:1px solid #395368}
+th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap:anywhere}section{overflow-x:auto}
+</style></head><body><h1>Field report · )");
+    html += report["body"].toString().toHtmlEscaped()+"</h1>";
+    html += QString("<p>System %1 · %2<br>%3° latitude · %4° longitude · %5 camera height</p>")
+        .arg(report["system"].toString().toHtmlEscaped(),
+             report["host"].toString().isEmpty() ? "home" : report["host"].toString().toHtmlEscaped(),
+             QString::number(camera["latitudeDeg"].toDouble(),'f',7),
+             QString::number(camera["longitudeDeg"].toDouble(),'f',7),metres(camera["heightM"].toDouble()));
+    html += QString("<h2>Local terrain · %1 radius</h2><p>%2 sampled relief · %3 camera clearance</p>")
+        .arg(metres(terrain["radiusM"].toDouble()),metres(report["reliefM"].toDouble()),metres(report["clearanceM"].toDouble()));
+    html += "<section><table><tr><th>Site<th>Ground<th>Rise from center<th>Water depth</tr>";
+    const auto center = terrain["center"].toObject()["groundM"].toDouble();
+    for (auto key : points) {
+        const auto point = terrain[key].toObject();
+        const auto height = point["groundM"].toDouble();
+        html += tableRow({key,metres(height),metres(height-center),metres(point["depthM"].toDouble())});
+    }
+    html += QString("</table></section><p>Ray sampled five points at %1 detail on a sphere of radius %2. "
+        "Heights use that sphere as zero. Clearance uses the static surface, excluding vegetation and waves. "
+        "Relief is the highest minus lowest sampled ground. Simulated gravity is %3 m/s².</p>")
+        .arg(metres(terrain["cellM"].toDouble()),metres(terrain["referenceRadiusM"].toDouble()),
+             QString::number(terrain["gravityMps2"].toDouble()));
+    html += "<h2>Body properties</h2><p>These graph estimates apply to the whole body. "
+            "The rendered terrain can differ in scale and composition.</p>"
+            "<section><table><tr><th>Property<th>Value<th>Origin<th>Provider note</tr>";
+    const auto properties = report["properties"].toObject();
+    for (auto it=properties.begin(); it!=properties.end(); ++it) {
+        const auto p = it.value().toObject();
+        QString value = p["value"].toVariant().toString();
+        if (!value.isEmpty()) value = (value+" "+p["unit"].toString()).trimmed();
+        const auto note = p["none"].toString(p["note"].toString());
+        html += tableRow({it.key(),value.isEmpty() ? "—" : value,p["origin"].toString(),note});
+    }
+    html += "</table></section>";
+    for (const auto note : report["notes"].toArray())
+        html += "<p>"+note.toString().toHtmlEscaped()+"</p>";
+    return (html+"</body></html>").toUtf8();
+}
+
+QString save(const QJsonObject& report) {
+    QDir root(qEnvironmentVariable("SPLATIVERSE_OUTPUT","output"));
+    if (QFileInfo(root.filePath("reports")).isSymLink() || !root.mkpath("reports")) return {};
+    const auto name = root.absoluteFilePath("reports/survey-"+QUuid::createUuid().toString(QUuid::Id128)+".html");
+    QSaveFile file(name);
+    const auto html = page(report);
+    if (!file.open(QIODevice::WriteOnly) || file.write(html)!=html.size() || !file.commit()) return {};
+    return name;
+}
+}
+
+Survey::Survey(Line& session, Ray& renderer, SessionPrograms& scripts)
+    : line(session), ray(renderer), programs(scripts) {
+    line.words.push_back({"survey","survey","Sample the ground under Ray and save a local field report.",
+        [](const QStringList&) { return Line::Ask{}; },
+        [this](const QStringList& w, QString&) -> QString {
+            if (w.size()!=1) return "Use survey without arguments.";
+            return start();
+        }});
+    deadline.setSingleShot(true);
+    deadline.callOnTimeout([this] { refuse("Ray did not return a terrain sample in time."); });
+    ray.sampled = [this](const QJsonObject& sample) { return receive(sample); };
+}
+
+QString Survey::start() {
+    if (deadline.isActive()) return "A survey is already in progress.";
+    const auto* body = line.body(line.shown);
+    if (!body || !line.world.refused.isEmpty() || line.departure || !ray.shows(line.world.file) || !ray.loading().isEmpty())
+        return "Wait for Ray to show a body in this system before surveying.";
+    if (!Ray::knows("site-sample")) return "This Ray cannot sample terrain.";
+    if (const auto why = ray.run("site-sample"); !why.isEmpty()) return why;
+    file = line.world.file;
+    QJsonObject properties;
+    for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light"})
+        if (body->data[key].isObject()) properties[key] = body->data[key];
+    report = {{"body",body->id},{"host",line.state.nearby},{"system",QFileInfo(line.state.seed).fileName()},
+              {"properties",properties},{"notes",QJsonArray::fromStringList(line.world.said)}};
+    deadline.start(5000);
+    programs.started(SessionPrograms::Work::Survey);
+    return {};
+}
+
+void Survey::refuse(const QString& why) {
+    line.tell({{"from","survey"},{"refused",why}});
+    programs.completed(SessionPrograms::Work::Survey,why);
+}
+
+bool Survey::receive(const QJsonObject& sample) {
+    if (!deadline.isActive()) return false;
+    deadline.stop();
+    const auto camera = sample["camera"].toObject(), terrain = sample["terrain"].toObject();
+    if (camera["sample"]!="live" || camera["scene"]!=file || line.world.file!=file || line.departure ||
+        !ray.shows(file) || !ray.loading().isEmpty() || report["body"]!=line.shown) {
+        refuse("The sample does not match the current body.");
+        return true;
+    }
+    if (terrain.contains("none")) {
+        refuse(terrain["none"].toString());
+        return true;
+    }
+    if (!valid(camera,terrain)) {
+        refuse("Ray returned an incomplete terrain sample.");
+        return true;
+    }
+    const auto center = terrain["center"].toObject();
+    double low = center["groundM"].toDouble(), high = low;
+    report["clearanceM"] = camera["heightM"].toDouble() - low - center["depthM"].toDouble();
+    for (auto key : points) {
+        const auto ground = terrain[key].toObject()["groundM"].toDouble();
+        low = std::min(low,ground);
+        high = std::max(high,ground);
+    }
+    report["reliefM"] = high-low;
+    report["camera"] = camera;
+    report["terrain"] = terrain;
+    const auto path = save(report);
+    if (path.isEmpty()) {
+        refuse("Cannot save the field report in the output directory.");
+        return true;
+    }
+    report["report"] = path;
+    const auto summary = QString("%1 · %2 radius · %3 relief · %4 camera clearance\n%5")
+        .arg(line.shown,metres(terrain["radiusM"].toDouble()),metres(high-low),metres(report["clearanceM"].toDouble()),path);
+    line.tell({{"from","survey"},{"said",summary},{"survey",report}});
+    programs.completed(SessionPrograms::Work::Survey);
+    return true;
+}

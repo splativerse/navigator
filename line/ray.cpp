@@ -109,6 +109,12 @@ void Ray::highlight(const QString& id) {
 }
 
 void Ray::hear(const QString& text) {
+    if (text.startsWith("Ray coast ") && coasted)
+        return coasted(QJsonDocument::fromJson(text.mid(10).toUtf8()).object());
+    if (sampled && text.startsWith('{') && text.contains("\"terrain\"")) {
+        const auto sample = QJsonDocument::fromJson(text.toUtf8()).object();
+        if (sample.contains("terrain") && sample.contains("camera") && sampled(sample)) return;
+    }
     if (text.startsWith("Ray barrier ") && acknowledged) return acknowledged(text.mid(12));
     if (text.startsWith("Ray pick ")) {
         const auto event = QJsonDocument::fromJson(text.mid(9).toUtf8()).array();
@@ -268,7 +274,7 @@ QString Ray::go(const Goal& to) {
 
 void Ray::arrive(const Goal& to) {
     landing.reset();
-    write({"viewpoint", to.name});
+    if (!to.name.isEmpty()) write({"viewpoint", to.name});
     if (!to.spot) return;
     landing = Landing{*to.spot};
     if (to.spot->height) return landing->surface = to.spot->height, land();

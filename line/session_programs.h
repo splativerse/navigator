@@ -10,7 +10,7 @@ public:
     SessionPrograms(Line& line, Ray& ray, const QString& directory);
     Automation runner;
     std::function<void()> finished;
-    enum class Work { None, Graph, Frame };
+    enum class Work { None, Graph, Frame, Survey };
     void started(Work kind);
     void completed(Work kind, const QString& failure = {});
     void rendererFailed(const QString& why);

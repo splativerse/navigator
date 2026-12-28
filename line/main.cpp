@@ -7,6 +7,8 @@
 #include "graph_query.h"
 #include "line.h"
 #include "session_programs.h"
+#include "passage.h"
+#include "survey.h"
 #include "ray.h"
 #include "screen.h"
 #include "settings.h"
@@ -86,6 +88,7 @@ int main(int argc, char** argv) {
                         {"headless", "Serve clients without reading stdin or opening windows at startup. Requires --socket."},
                         {"navigator", "Open the navigator's window at once."},
                         {"scene", "Open Ray with this scene at once.", "name"},
+                        {"resume", "Restore the last interrupted crossing for this home system."},
                         {"shown", "The body that Ray will show first. What changes there is told from the beginning.", "id"},
                         {"plates", "A folder with pictures of the bodies, as ID.png, or with one such folder for each system, named by its number.", "folder"},
                         {"settings", "The folder with what lasts from one time to the next: the file navigator, and mappings.", "folder", Settings::usual()},
@@ -442,6 +445,11 @@ int main(int argc, char** argv) {
     Ray ray;
     line.ray = &ray;
     SessionPrograms programs(line,ray,options.value("programs"));
+    Survey survey(line,ray,programs);
+    Passage passage(line,ray,own.path(),settings.folder(),[&](quint64 seed,const QString& host) {
+        const auto result = ran(options.value("looks"), {"--crossing",QString::number(seed),host});
+        return result.code ? QJsonObject{} : QJsonDocument::fromJson(result.out).object();
+    });
     auto& automation = programs.runner;
     ray.program = options.value("ray"), ray.scenes = scenes;
     ray.profile = settings.folder();
@@ -583,6 +591,7 @@ int main(int argc, char** argv) {
     for (const int s : {SIGINT, SIGTERM, SIGHUP}) signal(s, stop);
     signal(SIGPIPE, SIG_IGN);
 
+    if (options.isSet("resume") && !options.isSet("scene") && !line.take("cross resume","start")) return 1;
     if (options.isSet("scene") && !line.take("scene " + options.value("scene"), "start")) return 1;
     if (options.isSet("navigator")) line.take("navigator", "start");
     if (options.isSet("run")) {

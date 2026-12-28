@@ -27,6 +27,8 @@ STAND_IN = """#!/usr/bin/env python3
 import json, os, sys, time
 if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     print(open("{words}").read(), end="")
+    if os.path.exists("{folder}/survey"): print("  site-sample")
+    if os.path.exists("{folder}/crossing"): print("  pose X Y Z FX FY FZ UX UY UZ FOCAL [SECONDS]\\n  stop-flight")
     if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]\\n  hud [MODE]")
     sys.exit()
 here = "{folder}/{name}"
@@ -44,8 +46,27 @@ with open(here + ".args", "w") as f: print(*sys.argv[1:], sep="\\n", file=f)
 if sys.argv[-1] == "no-such-scene":
     print("There is no scene file and no scene no-such-scene below here.", file=sys.stderr, flush=True)
     sys.exit(2)
+scene = sys.argv[-1]
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
+    if line.startswith('["scene",'): scene = json.loads(line)[1]
+    if line.startswith('["stop-flight"'):
+        stopped = dict(scene=scene, arrived=False, position=[21.25,4000000,-450000000],
+                       forward=[1,0,0], up=[0,0,1], focalLengthMm=42)
+        print("Ray coast " + json.dumps(stopped), flush=True)
+    if line.startswith('["pose",') and os.path.exists("{folder}/finish"):
+        args = json.loads(line)
+        if len(args)==12:
+            end = dict(scene=scene, arrived=True, position=args[1:4], forward=args[4:7],
+                       up=args[7:10], focalLengthMm=args[10])
+            print("Ray coast " + json.dumps(end), flush=True)
+    if line.startswith('["site-sample"'):
+        camera = dict(scene=sys.argv[-1], sample="live", latitudeDeg=1, longitudeDeg=2, heightM=15)
+        if os.path.exists("{folder}/stale"): camera["scene"] = "other"
+        terrain = dict(cellM=2, radiusM=100, referenceRadiusM=6371000, gravityMps2=9.81)
+        for i, point in enumerate(["center","north","east","south","west"]):
+            terrain[point] = dict(groundM=10+i, depthM=3 if not i else 0)
+        print(json.dumps(dict(camera=camera,terrain=terrain)), flush=True)
     if line == '["screenshot"]\\n': print("Rejected scene command: for the test", file=sys.stderr, flush=True)
     if line.startswith('["exposure"'):  # the older Ray wants a number and true or false, a new one has three modes
         words = json.loads(line)
@@ -924,6 +945,91 @@ def surfaces(folder):
             one.close()
 
 
+def crossing(folder):
+    """Browse, stop in flight, restart and continue using real neighborhood and route data."""
+    profile = folder / "profile"
+    checkpoint = profile / "crossing.json"
+    options = ("--settings", profile, "--neighborhood", BODIES / "build/bin/neighborhood")
+    departure, arrival = folder / "departure", folder / "arrival"
+    for here in (departure, arrival):
+        here.mkdir()
+        (here / "crossing").touch()
+
+    def poses(whole):
+        return [json.loads(row) for row in whole.read("ray.in").splitlines() if row.startswith('["pose",')]
+
+    def pose(view):
+        return ["pose", *view["position"], *view["forward"], *view["up"], view["focalLengthMm"]]
+
+    def loaded(client, name):
+        return any(x.get("of")==name and x.get("done")=="shows" for x in changed(client.heard(), "loading"))
+
+    with Whole(departure, *options) as whole:
+        visitor = Visitor(departure / "s", "one")
+        visitor.send("go p12 orbit")
+        until(lambda: loaded(visitor, "p12") and '["viewpoint","orbit"]' in whole.read("ray.in"), "no home orbit")
+        original = whole.read("ray.in")
+        visitor.send("near s16-1")
+        until(lambda: any(n.get("current")=="s16-1" for n in changed(visitor.heard(), "neighborhood")), "no host")
+        assert original == whole.read("ray.in"), "browsing moved Ray"
+        visitor.send("cross start 15")
+        until(lambda: loaded(visitor, "passage") and len(poses(whole))==2, "no passage")
+        flight = changed(visitor.heard(), "passage")[-1]
+        assert flight["state"]=="flying" and flight["host"]=="s16-1" and not checkpoint.exists()
+        assert poses(whole)==[pose(flight["start"]), pose(flight["end"])+[15]]
+        visitor.send("cross stop")
+        until(lambda: any(p.get("state")=="held" for p in changed(visitor.heard(), "passage")), "no checkpoint")
+        saved = json.loads(checkpoint.read_text())
+        assert "scene" not in saved["camera"]
+        assert pose(saved["camera"])==["pose",21.25,4000000,-450000000,1,0,0,0,0,1,42]
+
+    (arrival / "finish").touch()
+    with Whole(arrival, *options, "--resume") as whole:
+        visitor = Visitor(arrival / "s", "two")
+        now = until(visitor.heard, "no session after restart")[0]["now"]
+        assert now["neighborhood"]["current"]=="s16-1" and now["passage"]["state"]=="held"
+        assert now["passage"]["camera"]==saved["camera"]
+        if now["loading"]:
+            until(lambda: loaded(visitor, "passage"), "restored scene unavailable")
+        until(lambda: poses(whole), "missing restore command")
+        assert poses(whole)==[pose(saved["camera"])]
+        visitor.send("cross continue 3")
+        until(lambda: any(p.get("state")=="arrived" for p in changed(visitor.heard(), "passage")), "no arrival")
+        assert poses(whole)==[pose(saved["camera"]), pose(flight["end"])+[3]]
+
+    (folder / "crossing").touch()
+    for mismatch, reason in ((dict(provider="other"), "different sky"),
+                             (dict(camera=dict(saved["camera"], position=[0, "quit", 0])), "Invalid crossing")):
+        checkpoint.write_text(json.dumps(dict(saved, **mismatch)))
+        events = script("", *options, "--ray", stand_in(folder, "ray"), "--resume", code=1)
+        assert any(reason in x for x in all_of(events, "refused")), events[-1]
+        assert not (folder / "ray.pids").exists(), "invalid checkpoint started the renderer"
+
+
+def survey(folder):
+    from unittest.mock import patch
+    (folder / "survey").touch()
+    (folder / "field.splat").write_text("survey\n")
+    with patch.dict(os.environ, SPLATIVERSE_OUTPUT=str(folder)), Whole(folder, "--programs", folder) as whole:
+        visitor = Visitor(folder / "s", "one")
+        whole.type("go p12 coast")
+        until(lambda: any(a["to"].get("done")=="shows" for a in visitor.heard()
+                          if a.get("changed")=="loading"), "no coast")
+        visitor.send("run field")
+        done = until(lambda: next((e for e in visitor.heard() if e.get("programDone")), None), "survey stuck")
+        assert "refused" not in done, done
+        sample = until(lambda: next(iter(all_of(visitor.heard(), "survey")), None), "no field report")
+        assert visitor.heard().index(done) > next(i for i,e in enumerate(visitor.heard()) if "survey" in e)
+        assert sample["body"]=="p12" and sample["reliefM"]==4 and sample["clearanceM"]==2, sample
+        assert "gravity" in sample["properties"] and sample["camera"]["latitudeDeg"]==1
+        saved = Path(sample["report"])
+        assert saved.parent == folder / "reports" and "4.00 m sampled relief" in saved.read_text()
+        (folder / "stale").touch()
+        whole.type("survey")
+        until(lambda: any("does not match" in why for why in all_of(visitor.heard(), "refused")), "stale sample")
+        assert len(all_of(visitor.heard(), "survey"))==1
+
+
 def flights(folder):
     """Flying keeps the active scene and lens. No height probes move the camera first."""
     (folder / "flights").touch()
@@ -1318,7 +1424,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")
