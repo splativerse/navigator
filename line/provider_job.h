@@ -17,7 +17,7 @@ class ProviderJob {
     Line::Visit visit{};
     Line::Export output;
     Passage::Prepared plan;
-    QJsonObject toolSession;
+    QJsonObject sessionSnapshot;
     QStringList words;
     QString refusal, result;
 };

@@ -1,6 +1,7 @@
 // Clicks into the figure of a system as somebody would, without a display. The
 // figure is the real one. figure_test NAVIGATOR.PY SYSTEM.jsonl [PICTURE]
 #include "panes.h"
+#include "ball.h"
 #include "card.h"
 #include <QApplication>
 #include <QElapsedTimer>
@@ -17,6 +18,7 @@
 int main(int argc, char** argv) {
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    Ball::program = qEnvironmentVariable("BODIES_REGIONS");
     int bad = 0;
     const auto check = [&](bool good, const QString& what) { good ? void() : void((++bad, printf("wrong: %s\n", qPrintable(what)))); };
     const auto until = [&](auto ready) {
@@ -130,6 +132,33 @@ int main(int argc, char** argv) {
     link.now["asks"] = "body", click(there);
     const bool answers = until([&] { return heard.contains("p4"); }); // the line of an earlier click may come first
     check(answers && card.isEmpty(), "a click does not answer: " + heard.join(", "));
+
+    // Pick a site without a Ray connection. Its commands must agree on
+    // coordinates and the read-only action must preserve the selection.
+    link.now.remove("asks");
+    link.now["at"] = "p12";
+    link.now["settings"] = QJsonObject{{"atlas", "open"}, {"atlas-with-others", "open"}};
+    for (const auto& l : link.listeners) l({{"changed","at"},{"to","p12"}});
+    check(until([&] { return shows == "p12"; }), "no p12 map");
+    QString picked;
+    pane.surfacePick = [&](const QString& id, const QString& spot) {
+        pane.highlight(id);
+        picked = id + " " + spot;
+    };
+    for (int y = 50; picked.isEmpty() && y < page->height(); y += 50)
+        for (int x = 50; picked.isEmpty() && x < page->width(); x += 50)
+            click({double(x), double(y)});
+    check(!picked.isEmpty() && names().contains("Inspect site"), "point offers inspection");
+    if (argc > 4) pane.grab().save(argv[4]);
+    if (!picked.isEmpty()) {
+        const auto spot = picked.mid(4);
+        const auto command = card::inspectSite("p12", spot).line;
+        check(command == "site " + picked, "menu keeps the selected position");
+        heard.clear();
+        click(way("Inspect site"));
+        check(until([&] { return heard.contains("@system " + command); }), "inspect from the card");
+        check(names().contains("Inspect site") && !heard.join(' ').contains("go "), "inspect without moving");
+    }
 
     // The inspector separates an unsupported case, a genuine zero and a
     // value the provider never offered. Labels still address graph keys.

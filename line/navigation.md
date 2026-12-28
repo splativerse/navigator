@@ -13,7 +13,7 @@ A visitor should be able to find a planet, compare its position with nearby bodi
 │             ◉                       +  selected point                      │
 │                                                                            │
 │      Regional key and source of the surface                                │
-│      Selection card       Spatial view    Inspect                          │
+│      Selection card       Spatial view    Inspect site                     │
 │                           Travel here     Orbit here                       │
 ├────────────────────────────────────────────────────────────────────────────┤
 │ Session output                                                             │
@@ -39,7 +39,7 @@ The diagram shows p12 after a surface pick. The card stays near the object. Insp
 
 ## Let the visitor follow a question
 
-**Could there be liquid water here?** Choose Planet types from Explore. Select the ocean thumbnail, choose **Inspect**, then click **Surface water** under **Explain**. Read why the climate calculation permits liquid water. Open the planet, compare sea coverage with the projected surface and select a patch. The globe turns to put the patch in context. When travel is supported, the point offers travel directly. Neither the property names nor a command sequence have to be known before starting.
+**Could there be liquid water here?** Choose Planet types from Explore. Select the ocean thumbnail, choose **Inspect**, then click **Surface water** under **Explain**. Read why the climate calculation permits liquid water. Open the planet, compare sea coverage with the projected surface and select a patch. The globe turns to put the patch in context. Choose **Inspect site** to see what the provider knows about that point and which estimates apply to the whole body. The crosshair stays put. Only **Travel here** or **Orbit here** moves the observer.
 
 **What might lie under the ice?** Inspect **frozen** in Planet types.
 Surface water is frozen. **Buried water** shows whether the estimated heat

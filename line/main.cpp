@@ -21,6 +21,7 @@
 #include <QFile>
 #include <QFileSystemWatcher>
 #include <QJsonDocument>
+#include <QStandardPaths>
 #include "session_sockets.h"
 #include "session_pose.h"
 #include <QPointer>
@@ -94,6 +95,7 @@ int main(int argc, char** argv) {
     options.addPositionalArgument("system", "The system to begin with: a seed, or a file.", "[system]");
     const auto beside = QCoreApplication::applicationDirPath() + "/";
     options.addOptions({{"generator", "The program that makes a system: system of splativerse/bodies.", "file", nearby("system", "bodies/build/bin")},
+                        {"sampler", "Inspect a point through the system provider. Defaults to sample beside the generator.", "file"},
                         {"looks", "The program that says how Ray shows a body: looks of splativerse/bodies.", "file", nearby("looks", "bodies/build/bin")},
                         {"regions", "The program that says where the climates of a body meet, for the window: regions of splativerse/bodies.", "file", nearby("regions", "bodies/build/bin")},
                         {"neighborhood", "The program that makes up the stars around one: neighborhood of splativerse/bodies. Without it there are none.", "file", nearby("neighborhood", "bodies/build/bin")},
@@ -237,6 +239,13 @@ int main(int argc, char** argv) {
     };
     line.generate = [program=options.value("generator")](const QStringList& arguments, const QByteArray& input) {
         return ran(program, arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate", "--with", "places"}), input);
+    };
+    const auto source = QStandardPaths::findExecutable(options.value("generator"));
+    const auto sampler = options.isSet("sampler") ? options.value("sampler")
+        : source.isEmpty() ? QString() : QFileInfo(source).absoluteDir().filePath("sample");
+    line.sample = [sampler](const QStringList& arguments, const QByteArray& input) -> Line::Ran {
+        if (!QFileInfo(sampler).isExecutable()) return {1, {}, "Point sampling is unavailable. Check the Bodies sample executable."};
+        return ran(sampler, arguments, input);
     };
 
     QTemporaryDir own; // figures, and what belongs to them

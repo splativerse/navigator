@@ -401,6 +401,27 @@ The optional live feed adds `{"diagnostic":"..."}` events to sockets and
 `--json`. The separate `--log FILE` switch continues to record the original
 event stream. Neither switch changes the answers to commands.
 
+## Inspect a selected site
+
+Pick a point on the map or globe and choose **Inspect site**. The
+crosshair stays in place and Ray keeps its current observer. The same
+action is available in the session as `site p12 31.5 N 14 W`. Run
+`help site` for the accepted coordinates.
+
+The request uses the browsed system, including a neighboring host and
+any edits, at the session clock. It samples a point at zero height
+above the reference radius. Whole-body sea fraction and pressure give
+context. A partially covered world needs a shoreline provider before
+it can say whether the point touches water. Where coverage is certain,
+the report can include the reference phase and material properties.
+Missing inputs and unsupported sites remain explicit.
+
+Session clients can read `entry.details.site` for the system, host,
+body, clock, selected frame, whole-body properties and full `sample`
+response with units and provenance. The sampler defaults to `sample`
+beside the configured generator. Use `--sampler FILE` for another
+installation. Use `survey` for the terrain under the live camera.
+
 ## Survey the terrain
 
 On a body visible in Ray, run `survey` from a session client or a

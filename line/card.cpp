@@ -54,6 +54,10 @@ void fillTravel(QMenu& menu, Link& link, const QString& id) {
         menu.addAction(way.name, [&link, line = way.line] { link.send(line, "system"); });
 }
 
+Way inspectSite(const QString& id, const QString& spot) {
+    return {"Inspect site", "site " + id + " " + spot, {}};
+}
+
 std::vector<Way> waysOf(Link& link, const QString& id, Link::View from, const QString& spot) {
     std::vector<Way> ways;
     if (from == Link::View::Spatial) ways.push_back({"Zoom to", "at " + id, {}});
@@ -64,7 +68,8 @@ std::vector<Way> waysOf(Link& link, const QString& id, Link::View from, const QS
         ways.push_back({spatial ? "Spatial view" : "System view", {}, {},
                         [&link,id,to](QWidget*, QPoint) { link.showView(id, to); }});
     }
-    if (link.inspect) ways.push_back({"Inspect", {}, {}, [&link,id](QWidget*, QPoint) { link.inspect(id); }});
+    if (!spot.isEmpty()) ways.push_back(inspectSite(id,spot));
+    else if (link.inspect) ways.push_back({"Inspect", {}, {}, [&link,id](QWidget*, QPoint) { link.inspect(id); }});
     if (!spot.isEmpty()) {
         for (auto& way : destinations(link, id, spot)) ways.push_back(std::move(way));
     } else if (!destinations(link,id).empty()) {

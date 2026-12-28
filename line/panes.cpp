@@ -213,7 +213,7 @@ struct FigurePane::Page : QWidget {
         if (const auto* to = way(e->position())) {
             if (auto local = to->local) return local(this, mapToGlobal(to->box.bottomLeft().toPoint()));
             const auto line = to->line; // the card goes with it
-            if (!line.startsWith("at ")) kept({});
+            if (!line.startsWith("at ") && !line.startsWith("site ")) kept({});
             return goes(line);
         }
         if (card.box.contains(e->position())) return;
@@ -369,6 +369,8 @@ void FigurePane::ask(const QPoint& at, const QString& id, const QString& spot) {
     QMenu menu(this);
     if (!spot.isEmpty()) {
         menu.addSection(id + "   " + spot);
+        const auto site = card::inspectSite(id, spot);
+        menu.addAction(site.name, this, [this, command = site.line] { link.send(command, "system"); });
         for (const auto& way : card::destinations(link, id, spot))
             if (way.line.startsWith("go " + id + " " + spot))
                 menu.addAction(way.name, this, [this, command = way.line] { link.send(command, "system"); });

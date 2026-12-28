@@ -118,6 +118,8 @@ Line::Line() {
              }
              return all;
          }},
+        {"site", "site BODY LAT LON", "Inspect a point on the browsed body without moving Ray. Try site p12 31.5 N 14 W. Use survey to measure under Ray instead.", which,
+         [](const QStringList&, QString&) -> QString { return "Wait for system startup to finish before inspecting a site."; }},
         {"go", "go BODY PLACE [fly]", "Move Ray to a place or coordinates. Try go p12 coast or go p12 31.5 N 14 W. Add orbit for a high view or fly for a flight on the current body. Press Esc in Ray to stop.",
          [this](const QStringList& w) {
              if (w.size() < 2) return Ask{"go to which body?", "body", reachable()}; // Tab offers the places here too
@@ -407,7 +409,7 @@ Line::Line() {
              return w.size() < 2 ? offered("commands") : QStringList();
          }},
     };
-    for (auto& w : words) w.takes = QStringList{"at", "snapshot", "picture", "list", "values", "tree"}.contains(w.name) ? Takes::Body : QStringList{"state", "why"}.contains(w.name) ? Takes::Value : w.name == "go" ? Takes::Place : Takes::Nothing;
+    for (auto& w : words) w.takes = QStringList{"at", "snapshot", "picture", "list", "values", "tree", "site"}.contains(w.name) ? Takes::Body : QStringList{"state", "why"}.contains(w.name) ? Takes::Value : w.name == "go" ? Takes::Place : Takes::Nothing;
 }
 
 QString Line::prompt() const { return question.isEmpty() ? question : question + choices(asked.options); }

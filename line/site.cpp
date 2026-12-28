@@ -1,0 +1,78 @@
+#include "line.h"
+#include "coordinates.h"
+#include <QFileInfo>
+#include <QJsonDocument>
+
+namespace {
+QString reading(const QJsonObject& fact) {
+    const auto v = fact.value("value");
+    if (v.isUndefined() || v.isNull()) return fact["none"].toString("unavailable");
+    if (v.isString()) return v.toString();
+    if (!v.isDouble()) return "unavailable";
+    return (QString::number(v.toDouble(), 'g', 6) + " " + fact["unit"].toString()).trimmed();
+}
+}
+
+QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QString& said) {
+    const auto* target = body(words.value(1));
+    if (!target) return "Select a body in this system first.";
+    if (target->data["ground"].toObject()["value"] != "yes")
+        return target->id + " has no known ground for a site inspection.";
+    const auto at = Coordinates::read(words.mid(2).join(' '));
+    if (!at || at->orbit) return "Use site BODY LAT LON, for example site p12 31.5 N 14 W.";
+    if (!sample || !clock["seconds"].isDouble()) return "Site sampling requires a point provider and session clock.";
+
+    // The browser can be in a different system from Ray. Use the resolved
+    // rows of this job, including edits, without the UI neighborhood metadata.
+    const QJsonObject anchor{{"id","site.point"}, {"kind","scene"}, {"asset","survey/reference"},
+                             {"parent",target->id}, {"latitude",at->latitude}, {"longitude",at->longitude}, {"height",0}};
+    QByteArray input;
+    const auto append = [&](const QJsonObject& row) { input += QJsonDocument(row).toJson(QJsonDocument::Compact) + '\n'; };
+    for (const auto row : about) append(row.toObject());
+    for (const auto& item : bodies) append(item.data);
+    append(anchor);
+    const double seconds = clock["seconds"].toDouble();
+    const auto reply = sample({anchor["id"].toString(), "0", "0", "0", QString::number(seconds,'g',17), "0", target->id},input);
+    if (reply.code) return "Cannot inspect this site. " + QString::fromUtf8(reply.error).trimmed().left(400);
+
+    const auto result = QJsonDocument::fromJson(reply.out).object();
+    const auto targets = result["targets"].toArray();
+    const auto point = targets.size() == 1 ? targets.first().toObject() : QJsonObject{};
+    if (result["frame"] != anchor["id"] || result["parent"] != target->id ||
+        result["seconds"] != seconds || result["radius"] != 0 || result["metres"].toArray() != QJsonArray{0,0,0} ||
+        targets.size() != 1 || point["id"] != target->id)
+        return "The point provider did not confirm the requested site and time.";
+
+    QJsonObject properties;
+    for (auto key : {"ground","air","pressure","water","sea","sea-of","sea-phase","sea-density","sea-index","sea-tension"})
+        if (target->data.contains(key)) properties[key] = target->data[key];
+    const auto host = state.nearby.isEmpty() ? QString("home") : state.nearby;
+    const auto system = QFileInfo(state.seed).fileName();
+    QJsonObject site{{"system",system}, {"host",host}, {"body",target->id}, {"clock",clock},
+                     {"frame",anchor}, {"sample",result}, {"properties",properties}};
+    if (state.catalogue) site["catalogue"] = QString::number(*state.catalogue);
+    answer.details["site"] = site;
+    answer.open = true;
+
+    const auto coverage = point["bodies.sea-covered"].toObject();
+    const auto sea = coverage["value"];
+    QStringList text{host + " / " + system + " / " + target->id + "   " + at->text() + "   " + QString::number(seconds) + " s"};
+    if (sea == 0) text << "No sea at this point.";
+    else if (sea == 1) {
+        text << "Point · sea present. Reference phase · " + reading(point["bodies.sea-phase"].toObject());
+        text << "Reference density · " + reading(point["bodies.sea-density"].toObject())
+              + "   Index at 589 nm · " + reading(point["bodies.sea-index"].toObject());
+        const auto tension = point["bodies.sea-tension"].toObject();
+        text << (tension.contains("none") ? reading(tension) : "Surface tension · " + reading(tension));
+    } else text << "Local sea coverage · " + reading(coverage);
+    // Display the signed local up component. Keep the provider's complete
+    // east/up/south vector and all its metadata in the structured result.
+    auto gravity = point["bodies.gravity"].toObject();
+    if (const auto vector = gravity["value"].toArray(); vector.size() == 3)
+        gravity["value"] = vector[1];
+    text << "Gravity along local up at reference radius · " + reading(gravity);
+    text << "Whole body · sea fraction " + reading(properties["sea"].toObject())
+          + "   Pressure · " + reading(properties["pressure"].toObject());
+    said = text.join('\n');
+    return {};
+}

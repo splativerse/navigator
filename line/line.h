@@ -37,6 +37,7 @@ class Line {
     SessionTools tools;
     struct Ran { int code = 0; QByteArray out, error; };
     std::function<Ran(const QStringList&, const QByteArray&)> generate; // system of splativerse/bodies, with these arguments and this input
+    std::function<Ran(const QStringList&, const QByteArray&)> sample; // point provider for the selected system
     QJsonObject graph, startup, preparing;
     std::function<bool(const QStringList&,const QString&,const QString&,const QString&)> submit;
     std::function<void()> interrupt;
@@ -171,6 +172,7 @@ class Line {
     };
     std::optional<SearchPage> nextPage;
     QString findNearby(QStringList arguments, QString& said);
+    QString inspectSite(const QStringList& words, const QJsonObject& clock, QString& said);
     QString hostState(const QString& id, State& target) const;
     QString visitNeighbor(const QStringList& words, QString& said);
     void centerNeighborhood();
