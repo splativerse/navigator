@@ -303,9 +303,12 @@ void Ray::sampledView(QJsonObject view) {
     open();
 }
 
+static QString viewToken(const QByteArray& view) {
+    return QString::fromLatin1(view.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+}
+
 void Ray::restore(const QByteArray& view) {
-    const auto token = view.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-    tell({"restore-view",QString::fromLatin1(token)});
+    tell({"restore-view",viewToken(view)});
 }
 
 QJsonObject Ray::loading() const {
@@ -345,8 +348,17 @@ void Ray::open() {
     landing.reset();
     begin(file,clock);
     if (stay && !was.isEmpty()) retry = file;
-    if (running()) write({"scene", scene}), probe(transfer == Transfer::Idle);
-    else start({}, {}, to.name);
+    if (!running()) start({}, {}, to.name);
+    else if (transfer == Transfer::Opening && focusCheck && knows("scene-view")) {
+        // The first submission already needs the transformed pose. The
+        // ready probe still waits for restoration, then verifies the focus.
+        transfer = Transfer::Restoring;
+        write({"scene-view", scene, viewToken(std::exchange(camera, {}))});
+        probe(false);
+    } else {
+        write({"scene", scene});
+        probe(transfer == Transfer::Idle);
+    }
     if (transfer == Transfer::Idle) arrive(to);
 }
 
@@ -393,6 +405,7 @@ QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
+    if (args[0] == "scene-view") return "Use clock pause to resolve the attached camera.";
     if (args[0] == "epoch-sun" || args[0] == "epoch-lights" || args[0] == "epoch-focus") return "Use clock play to keep the session and Ray at the same instant.";
     if (transferring()) {
         // A script must observe the new camera, including the asynchronous

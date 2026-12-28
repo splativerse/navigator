@@ -505,6 +505,12 @@ An edit of one that comes along makes a copy, such as `vegetation-2`, and that o
 
 [`looks`](https://github.com/splativerse/bodies/blob/main/looks/README.md) turns a body into a scene file for Ray. The adapter reports unavailable features and any substitute ground. Eligible dry surfaces share broad relief with Standpoint. A body with a sea has the place `coast`, a dry one `surface`. The line passes the engine's declarations to `looks --ray-forms` when available, so Bodies can register adapters such as surface gravity. Older versions of `looks` receive `--can`. A Ray whose `--forms` name `distant` with a `light` of its own and `far-lights` can draw a sky. It gets the other bodies of the system and [made-up stars](https://github.com/splativerse/bodies/tree/main/neighborhood), and there is one more place then, `night`. Giants have the place `orbit` with such a Ray, and none with another. A Ray that lists `bare` and `ice` for `planet` leaves out the plants where no water is liquid. `--plate` unrolls the bodies that look larger than a point. `go p12 coast` starts Ray with that file, or opens it in the Ray that runs. `--shown p12` names the body whose values are told after a change before anybody went to one.
 
+For an attached camera, Navigator uses `scene-view FILE TOKEN` when
+Ray advertises it. The transformed camera travels with the scene so
+Ray can apply it before drawing. The session still requires a restore
+receipt and a matching rendered view before saving. Older renderers
+receive the pose in a separate command after the scene opens.
+
 After an edit, only a changed scene is reloaded. On the same ground,
 Navigator asks Ray for the last rendered camera with `view-sample`.
 The scene path and physical epoch must match. Once Ray accepts the

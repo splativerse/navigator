@@ -34,6 +34,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     if os.path.exists("{folder}/survey"): print("  site-sample")
     if os.path.exists("{folder}/overlay"): print("  overlay LAYER on/off")
     if os.path.exists("{folder}/epoch"): print("  view-sample\\n  restore-view TOKEN")
+    if os.path.exists("{folder}/combined"): print("  scene-view FILE TOKEN")
     if os.path.exists("{folder}/rotating"):
         print("  epoch-focus REQUEST SERIAL BEFORE AFTER ID X Y Z R M U V W TURN LX LY LZ STRENGTH")
     if os.path.exists("{folder}/preview"): print("  epoch-sun REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS")
@@ -73,6 +74,10 @@ serial, preview = 41, None
 restored = dict()
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
+    if line.startswith('["scene-view",'):
+        _, scene, token = json.loads(line)
+        serial, preview = serial + 1, None
+        line = json.dumps(["restore-view", token])
     if line.startswith('["scene",') and not os.path.exists("{folder}/refuses"):
         scene, serial, preview = json.loads(line)[1], serial + 1, None
     epoch = dict()

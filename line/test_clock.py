@@ -27,12 +27,14 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args, system=None, canonical=False, preview=False, pair=None, focus=False, wrong_turn=False, rotate=False):
+def viewer(folder, *args, system=None, canonical=False, preview=False, pair=None, focus=False, wrong_turn=False, rotate=False, combined=False):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
     if focus:
         (folder / "focus").touch()
+    if combined:
+        (folder / "combined").touch()
     if rotate:
         (folder / "rotating").touch()
     if wrong_turn:
@@ -606,7 +608,7 @@ with TemporaryDirectory() as tmp:
         assert '["epoch-focus",' not in host.read("ray.in")
         finish(host, client, 1)
 
-    with viewer(root / "rotation", "--restore", system="334", focus=True, rotate=True) as host:
+    with viewer(root / "rotation", "--restore", system="334", focus=True, rotate=True, combined=True) as host:
         client = Visitor(host.folder / "s", "spin")
         play_focus(host, client)
         until(lambda: len(changed(client.heard(), "motion")) >= 2, "no focus receipts")
@@ -629,7 +631,10 @@ with TemporaryDirectory() as tmp:
             assert all(focus[key] == sphere[key] for key in
                        ("center","radius","axis","turnDeg","lightTowardWorld","lightStrength"))
         assert motion[0]["focusFrame"]["turnDeg"] != focus["turnDeg"]
-        assert host.read("ray.in").count('["scene",') == 1
+        commands = [json.loads(s) for s in host.read("ray.in").splitlines()]
+        assert not any(c[0] in ("scene", "restore-view") for c in commands)
+        index, = [i for i,c in enumerate(commands) if c[0] == "scene-view"]
+        assert [c[0] for c in commands[index+1:index+3]] == ["is-the-scene-there", "view-sample"]
         paused = frame_clock(stamp["seconds"])
         assert changed(client.heard(), "session")[-1]["clock"] == dict(paused,speed=2400)
         finish(host, client, 1)
