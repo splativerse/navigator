@@ -794,6 +794,7 @@ QString Line::prepareVisit(const QStringList& w, Visit& visit) const {
 
 QString Line::travel(const Visit& visit, QString& said) {
     const auto& [id, to, spot, fly, next] = visit;
+    if (ray->transferring() && ray->shows(next.file)) return "Wait for the camera transfer to finish before moving.";
     if (fly) {
         if (shown != id || !ray->shows(world.file) || !world.refused.isEmpty() ||
             world.ground.isEmpty() || world.ground != next.ground || !next.spot || !next.spot->spot)
@@ -811,7 +812,7 @@ QString Line::travel(const Visit& visit, QString& said) {
     explain();
     if (ray->shows(world.file)) return ray->go(goal());
     if (ray->running() && !(watched && watched())) news << "Ray loads " + shown + ".";
-    ray->show(world.file, goal(), false);
+    ray->show(world.file, goal(), false, clock);
     return {};
 }
 
@@ -834,8 +835,8 @@ void Line::follow(Scene next) {
         return;
     }
     if (world.file == was.file) return;
-    const bool stay = world.ground == was.ground;
-    ray->show(world.file, goal(), stay);
+    const bool stay = !world.ground.isEmpty() && world.ground == was.ground;
+    ray->show(world.file, goal(), stay, clock);
     explain();
     // A window shows by itself that Ray loads.
     if (!watched || !watched()) news << "Ray loads it again.";

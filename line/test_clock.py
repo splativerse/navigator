@@ -1,4 +1,5 @@
 """Paused simulation time is independent of Ray tracks and flight duration."""
+import base64
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,7 +26,7 @@ assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 def viewer(folder, *args):
     folder.mkdir()
-    for name in ("sky", "epoch", "crossing"):
+    for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
     return Whole(folder, "--settings", folder.parent / "profile", *args)
 
@@ -35,9 +36,9 @@ def loaded(client, count=1):
           "no completed scene")
 
 
-def finish(host, client):
+def finish(host, client, status=0):
     client.send("quit yes")
-    assert host.run.wait(8) == 0
+    assert host.run.wait(8) == status
 
 
 with TemporaryDirectory() as tmp:
@@ -47,9 +48,19 @@ with TemporaryDirectory() as tmp:
         client.send("go p12 orbit")
         loaded(client)
         client.send("clock set -321")
+        client.send("ray barrier pose-check")
         loaded(client, 2)
+        until(lambda: "pose-check" in host.read("ray.in"), "script lost its barrier")
         scene = next(json.loads(v)[1] for v in host.read("ray.in").splitlines() if v.startswith('["scene",'))
-        assert '["goto","terra@1,2,3,4,5"]' in host.read("ray.in")
+        commands = [json.loads(v) for v in host.read("ray.in").splitlines()]
+        assert [c[0] for c in commands][-6:] == ["view-sample", "scene", "is-the-scene-there",
+                                                 "restore-view", "is-the-scene-there", "barrier"]
+        assert all(c[0] not in ("goto", "copy-address") for c in commands)
+        token = json.loads(base64.urlsafe_b64decode(commands[-3][1] + "==="))
+        assert token["rolled"] and token["navigation"] == "flight" and token["position"] == [1, 2, 3]
+        assert token["exposureStops"] == -2.25 and token["focalLengthMm"] == 48
+        assert token["timeSeconds"] == 4.5 and not token["paused"]
+        assert not {"scene","terrain","epochSeconds"}.intersection(token)
         ray = Visitor(host.folder / "s", "ray-viewer")
         sample = dict(sample="live", scene=scene, frame="world", position=[1,2,3], forward=[1,0,0],
                       up=[0,0,1], focalLengthMm=42)
@@ -72,6 +83,22 @@ with TemporaryDirectory() as tmp:
         (host.folder / "stale").touch()
         finish(host, client)
     assert json.loads(path.read_bytes()) == saved
+
+    for failure, outcome in [("stale", "refused"), ("refuses", "refused"), ("silent", "restore failed")]:
+        with viewer(root / failure, "--restore") as host:
+            client = Visitor(host.folder / "s", "test")
+            loaded(client)
+            (host.folder / failure).touch()
+            client.send("clock set 42")
+            until(lambda: any(v.get("done") == outcome for v in changed(client.heard(), "loading")),
+                  "failed camera transfer reported success")
+            commands = [json.loads(v) for v in host.read("ray.in").splitlines()]
+            assert sum(c[0] == "scene" for c in commands) == (failure != "stale")
+            assert sum(c[0] == "restore-view" for c in commands) == (2 if failure == "silent" else 1)
+            assert all(c[0] not in ("copy-address", "goto") for c in commands)
+            finish(host, client, status=1)
+        assert json.loads(path.read_bytes()) == saved
+
 
 with TemporaryDirectory() as tmp:
     root = Path(tmp)

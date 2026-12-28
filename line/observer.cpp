@@ -33,17 +33,6 @@ QString revision(const QString& path) {
     return QString::fromLatin1(hash.result().toHex());
 }
 
-bool valid(const QJsonObject& camera) {
-    if (camera["sample"]!="rendered" || camera["lastRecordedFrame"].toInteger()<=0 ||
-        camera["navigation"]=="journey" || !camera["timeSeconds"].isDouble() || !camera["paused"].isBool() ||
-        (camera["frame"]!="world" && camera["frame"]!="scene")) return false;
-    for (auto key : {"position","target","forward","up"}) {
-        const auto vector = camera[key].toArray();
-        if (vector.size()!=3) return false;
-        for (auto x : vector) if (!x.isDouble()) return false;
-    }
-    return true;
-}
 }
 
 Observer::Observer(Line& session, Ray& viewer, QString folder, QString profileName, bool active)
@@ -76,7 +65,7 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
     const auto camera = stored["camera"].toObject();
     const auto check = stored.take("checksum").toString();
     if (stored["profile"]!=profile || stored["reality"]!=reality ||
-        stored["revision"].toString().isEmpty() || !valid(camera) || digest(json(stored))!=check) return;
+        stored["revision"].toString().isEmpty() || !Ray::validCamera(camera) || digest(json(stored))!=check) return;
     SessionClock saved;
     const auto clock = stored["clock"].toObject();
     if (stored["format"] == 1) {
@@ -142,7 +131,7 @@ bool Observer::open() {
     } else line.shown.clear();
     awaiting = true;
     publish("restoring");
-    ray.begin(scene);
+    ray.begin(scene,line.clock);
     ray.start(json(record["camera"].toObject()));
     return true;
 }
@@ -178,7 +167,7 @@ void Observer::quit() {
 bool Observer::sample(QJsonObject camera, bool final) {
     if (!final && !stopping) return false;
     if (!blocked && !awaiting && line.preparing.isEmpty() && ray.ready && ray.loading().isEmpty() && !ray.landing &&
-        line.passage.isEmpty() && valid(camera)) {
+        line.passage.isEmpty() && Ray::validCamera(camera)) {
         if (!save(camera)) warn("Cannot checkpoint this view. Kept the previous session.");
     }
     if (stopping) {

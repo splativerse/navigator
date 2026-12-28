@@ -1,5 +1,6 @@
 #pragma once
 #include "ray_words.h"
+#include "session_clock.h"
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -51,6 +52,7 @@ class Ray {
     void highlight(const QString& id);
     ~Ray();
     bool running() const { return process && process->state() != QProcess::NotRunning; }
+    bool transferring() const { return transfer != Transfer::Idle; }
     bool requestFrame(const QString& file);
     // Both start it if it does not run, and return a reason or nothing.
     QString run(const QString& typed);
@@ -59,7 +61,7 @@ class Ray {
     // A scene file that somebody else wrote, and where in it. With `stay`
     // the camera comes back to where it was, if Ray can say where that is.
     // While Ray loads, only the last of several counts.
-    void show(const QString& file, const Goal& to, bool stay);
+    void show(const QString& file, const Goal& to, bool stay, SessionClock clock = {});
     bool shows(const QString& file) const { return running() && !file.isEmpty() && (next.file.isEmpty() ? scene : next.file) == file; }
     // An edit can retry a rejected refresh on the same ground. It cannot
     // treat that rejected scene as a destination for travel.
@@ -68,7 +70,7 @@ class Ray {
     // {"of": "p12", "done": "shows"}, or "refused", or in what way it ended. Several in a row are one.
     QJsonObject loading() const;
     void leave(); // end it, without a word
-    // Ray remembers nothing. It hears this again whenever it starts or opens a scene:
+    // A fresh scene without a saved or transferred camera uses these defaults:
     // eye, camera or fixed, and stops, or nothing if nobody has chosen.
     std::function<QString()> exposure;
     void expose(bool asked = false); // asked: somebody wants it now, so a refusal is news
@@ -95,15 +97,25 @@ class Ray {
     QString scene, was;     // was: the one that shows while another one loads by name
     QString trouble, last;  // the last error that it printed, and the last line before its scene came
     bool stays = false;     // it has refused the scene, and shows the one before
-    QStringList unanswered; // scene names in probe order
+    struct Receipt { QString file; SessionClock clock; };
+    QList<Receipt> unanswered; // scene requests in probe order
+    SessionClock requested, active;
     QElapsedTimer since;    // it loads
-    void begin(const QString& file);
+    void begin(const QString& file, SessionClock clock = {});
     void finish(const QString& how);
     std::unique_ptr<QProcess> process;
     bool ready = false; // its scene shows, so it does what one asks
-    struct Next { QString file; Goal to; bool stay = false; } next; // waits until Ray has loaded, or has said where the camera is
-    bool locating = false; // Ray was asked for the address of its camera
-    void open(const QString& address = {});
+    struct Next { QString file; Goal to; bool stay = false; SessionClock clock; } next; // waits until Ray has loaded, or has said where the camera is
+    // A replacement must be accepted before sending it the previous camera.
+    enum class Transfer { Idle, Sampling, Opening, Restoring, Confirmed };
+    Transfer transfer = Transfer::Idle;
+    quint64 captureId = 0;
+    QByteArray camera;
+    QJsonArray barrier;
+    static bool validCamera(const QJsonObject& camera);
+    void sampledView(QJsonObject view);
+    void restore(const QByteArray& view);
+    void open();
     // Legacy renderers without goto ADDRESS [LANDING] report the ground
     // through a series of probes from below the reference surface.
     struct Landing { Goal::Spot at; double probe = 0, rough = 0; std::optional<double> surface = {}; bool sea = false; };
@@ -114,7 +126,7 @@ class Ray {
     void land();
     bool felt(const QString& text); // whether this line of Ray belongs to it
     void write(const QStringList& words);
-    void probe();
+    void probe(bool settings = true);
     // How far Ray has understood the exposure. One without the three modes gets it in the
     // older words, which know only whether it adapts.
     enum { Nothing, Modes, Older } said_ = Nothing;

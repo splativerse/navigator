@@ -86,10 +86,9 @@ recording time advance separately.
 
 A change asks the provider for updated positions and light directions.
 Spatial uses the sampled positions. With a generated body open in Ray,
-the session also prepares a new scene and uses the existing address to
-return to the same ground. A copied address retains position, heading
-and pitch. Lens settings and roll can change during this reload. Wait for
-Ray to finish loading and for a matching live camera before running a
+the session also prepares a new scene. On unchanged ground, the camera
+keeps its position, orientation, lens, exposure and walk or flight mode.
+Wait for Ray to confirm the view and for a matching live camera before running a
 diagnostic. Changes while browsing away from Ray's system require
 returning to that system first. Finish a crossing and open a body before
 changing the clock again.
@@ -328,7 +327,19 @@ An edit of one that comes along makes a copy, such as `vegetation-2`, and that o
 
 [`looks`](https://github.com/splativerse/bodies/blob/main/looks/README.md) turns a body into a scene file for Ray. The adapter reports unavailable features and any substitute ground. Eligible dry surfaces share broad relief with Standpoint. A body with a sea has the place `coast`, a dry one `surface`. The line passes the engine's declarations to `looks --ray-forms` when available, so Bodies can register adapters such as surface gravity. Older versions of `looks` receive `--can`. A Ray whose `--forms` name `distant` with a `light` of its own and `far-lights` can draw a sky. It gets the other bodies of the system and [made-up stars](https://github.com/splativerse/bodies/tree/main/neighborhood), and there is one more place then, `night`. Giants have the place `orbit` with such a Ray, and none with another. A Ray that lists `bare` and `ice` for `planet` leaves out the plants where no water is liquid. `--plate` unrolls the bodies that look larger than a point. `go p12 coast` starts Ray with that file, or opens it in the Ray that runs. `--shown p12` names the body whose values are told after a change before anybody went to one.
 
-After each change of the system the scene is made again. If it is another one and Ray shows p12, Ray loads it, which takes about ten seconds. If only the light and the air changed, the line asks Ray for the address of its camera first (`copy-address`) and sends the camera back there (`goto`), so somebody stays where they stand, but has to press F7 again to walk. A Ray whose `--help` names `--walk` is started with it, and one can walk and fly there at once. If the ground changed too, the camera goes to the last named place. Several changes while Ray loads are one.
+After an edit, only a changed scene is reloaded. On the same ground,
+Navigator asks Ray for the last rendered camera with `view-sample`.
+The scene path and physical epoch must match. Once Ray accepts the
+replacement scene, `restore-view` transfers the camera and local track
+time. The replacement owns its own epoch and terrain. Automation waits
+for confirmation of the restored frame. Only an explicit `copy-address`
+or F3 writes an address to the clipboard.
+
+If the ground changes or the renderer lacks camera transfer support,
+the viewer returns to the last named place. A failed camera sample or
+rejected scene leaves the old view open. A failed restore leaves the
+new scene open and reports the failure. Both protect the previous save.
+Use `go` to open the intended scene again before continuing.
 
 **Any place on a body** can be written as `31.5 N 14 W` or as `31.5 -14`. `list places` and Tab have the last eight of a body. Its hour follows from the same rule as that of the coast: the morning when the sun stands 10.4 degrees high there, and for the orbit 31.1 degrees, or as near to that as it gets on that day. Where that hour would give Ray a wrong light, it is another one near by ([looks](https://github.com/splativerse/bodies/blob/main/looks/README.md#one-star-at-every-hour)). On the ground one looks toward the sun, or on a moon toward its planet if that is up. Where the sun does not rise on that day the picture is dark, and the line says so. From the orbit one looks straight down with north above, as on the map.
 
@@ -587,7 +598,7 @@ It takes Ray and its `tools/explainer` from the folder `ray` beside this reposit
 
 - **Its words:** `ray --commands` lists them, and [ray_words.cpp](ray_words.cpp) reads names, help, and what is a number or a switch from that list. Ray is asked once, when somebody types a word of its own, asks for help, or presses Tab. Whether a command is right is for Ray to say. [test_ray_commands.txt](test_ray_commands.txt) is what a Ray with the commands of 46144b7 prints, for the tests.
 - **Its scenes:** Ray finds a scene by its name. The line lists the folder `--scenes` only for Tab.
-- **What it takes for granted:** the commands `scene`, `viewpoint`, `goto`, `copy-address` and `exposure`, the words `Rejected scene command:` before a refusal, and the answers to `copy-address` and `exposure`.
+- The session expects `scene`, `viewpoint`, `goto` and `exposure`. Ray prefixes a refusal with `Rejected scene command:` and confirms a restored camera with `Ray restored view` when it supports `restore-view`.
 
 [prompt.cpp](prompt.cpp) is a copy of the prompt in Ray's terminal, and [letters.h](letters.h) takes its letters from the folder figure.
 

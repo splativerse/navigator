@@ -56,17 +56,20 @@ if sys.argv[-1] == "no-such-scene":
 scene = sys.argv[-1]
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
-    if line.startswith('["scene",'): scene = json.loads(line)[1]
+    if line.startswith('["scene",') and not os.path.exists("{folder}/refuses"): scene = json.loads(line)[1]
     epoch = dict()
     if os.path.exists("{folder}/epoch"):
         import re
         match = re.search(r"\\(epoch ([^ )]+)\\)",open(scene).read())
         if match: epoch["epochSeconds"] = float(match[1])
-        if line.startswith('["restore-view",'): print("Ray restored view", flush=True)
+        if line.startswith('["restore-view",') and not os.path.exists("{folder}/silent"): print("Ray restored view", flush=True)
         if line.startswith('["view-sample"'):
             if os.path.exists("{folder}/stale"): epoch["epochSeconds"] = 17
             print(json.dumps(dict(sample="rendered", scene=scene, frame="world", timeSeconds=4.5, paused=False,
-                  lastRecordedFrame=5, position=[1,2,3], target=[0,0,0], forward=[1,0,0], up=[0,0,1], **epoch)), flush=True)
+                  lastRecordedFrame=5, position=[1,2,3], target=[5,2,3], forward=[1,0,0], up=[0,0,1],
+                  navigation="flight", rolled=True, focalLengthMm=48, filmScale=.5, distance=4,
+                  exposureMode="fixed", exposureStops=-2.25, aperture=.1, focusDistance=3,
+                  terrain=dict(cellM=2, **epoch), **epoch)), flush=True)
     if line.startswith('["barrier",') and os.path.exists("{folder}/tool-pose"):
         token = json.loads(line)[1]
         assert token.startswith("pose-")
@@ -969,14 +972,15 @@ def with_windows(folder):
         until(lambda: any(a.get("said") == "Ray shows continents." for a in click.heard()), "nobody hears that the scene is there")
         assert not any("is-the-scene" in str(a) for a in click.heard() if "ray" not in a), "the question to Ray is heard"
         until(lambda: any("stands in for p12" in a.get("said", "") for a in click.heard()), "nothing says that this is not p12")
-        # The scene comes from what is known about p12, and changes with it. Who stands there stays there.
+        # A legacy renderer without camera samples returns to the named place.
         scene = lambda: [json.loads(a)[1] for a in whole.read("ray.in").splitlines() if a.startswith('["scene"')]
         until(lambda: any(a.get("said") == "Ray shows p12." for a in click.heard()), "the scene of p12 does not come")
         first = Path(scene()[0]).read_text()
         click.send("state star.mass 0.6 sun")
-        until(lambda: '["goto","terra@1,2,3,4,5"]\n' in whole.read("ray.in"), "the camera does not come back")
+        until(lambda: whole.read("ray.in").count('["viewpoint","coast"]') == 2, "missing legacy viewpoint")
         sent = [json.loads(a)[0] for a in whole.read("ray.in").splitlines()]
-        assert sent[-4:] == ["copy-address", "scene", "is-the-scene-there", "goto"] and len(scene()) == 2 and Path(scene()[1]).read_text() != first, sent
+        assert sent[-3:] == ["scene", "is-the-scene-there", "viewpoint"] and len(scene()) == 2 and Path(scene()[1]).read_text() != first, sent
+        assert "copy-address" not in sent
         said = lambda: "\n".join(a.get("said", "") for a in click.heard())
         until(lambda: "p12.water: may be liquid -> frozen" in said(), "nothing says what the change did")
         assert "Ray loads it again." not in said(), "the line says what a window shows by itself"

@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QTimer>
 #include <algorithm>
 #include <csignal>
 #ifdef Q_OS_LINUX
@@ -69,10 +70,10 @@ void Ray::leave() {
 // Ray reads commands only once its scene shows. So the first one is a word that
 // it does not know, and when it says so, the scene is there.
 static const QString question = "is-the-scene-there", no = "Rejected scene command: ";
-void Ray::probe() {
-    ready = false, unanswered.append(scene);
+void Ray::probe(bool settings) {
+    ready = false, unanswered.append(Receipt{scene, requested});
     process->write(QJsonDocument(QJsonArray{question}).toJson(QJsonDocument::Compact) + "\n");
-    expose();
+    if (settings) expose();
 }
 
 void Ray::expose(bool asked) {
@@ -105,17 +106,25 @@ QString Ray::lacks(const QString& setting, const QString& value) {
 
 // Ray prints a lot while it starts. An answer is what follows a command.
 void Ray::highlight(const QString& id) {
-    if (ready && running() && knows("highlight")) tell(id.isEmpty() ? QJsonArray{"highlight"} : QJsonArray{"highlight",id});
+    if (ready && !transferring() && running() && knows("highlight")) tell(id.isEmpty() ? QJsonArray{"highlight"} : QJsonArray{"highlight",id});
 }
 
 void Ray::hear(const QString& text) {
     if (checkpoint && text.startsWith("Ray final view "))
         return void(checkpoint(QJsonDocument::fromJson(text.sliced(15).toUtf8()).object(),true));
-    if (checkpoint && text.startsWith('{') && text.contains("\"rendered\"")) {
+    if ((checkpoint || transfer == Transfer::Sampling) && text.startsWith('{') && text.contains("\"rendered\"")) {
         const auto view = QJsonDocument::fromJson(text.toUtf8()).object();
-        if (view["sample"] == "rendered" && checkpoint(view,false)) return;
+        if (view["sample"] == "rendered") {
+            if (transfer == Transfer::Sampling) return sampledView(view);
+            if (checkpoint && checkpoint(view,false)) return;
+        }
     }
-    if (restored && text == "Ray restored view") restored();
+    if (transfer == Transfer::Sampling && text.startsWith(no))
+        return sampledView({});
+    if (text == "Ray restored view") {
+        if (transfer == Transfer::Restoring) return void(transfer = Transfer::Confirmed);
+        if (restored) restored();
+    }
     if (text.startsWith("Ray coast ") && coasted)
         return coasted(QJsonDocument::fromJson(text.mid(10).toUtf8()).object());
     if (sampled && text.startsWith('{') && text.contains("\"terrain\"")) {
@@ -130,25 +139,34 @@ void Ray::hear(const QString& text) {
     }
     if (text.startsWith(no) && text.contains(question)) {
         if (unanswered.isEmpty()) return;
-        const auto file = unanswered.takeFirst();
+        const auto receipt = unanswered.takeFirst();
         // A later request may fail. Remember the last successful scene
         // even when the prompt has already sent another request.
-        if (!stays) was = file;
+        if (!stays) was = receipt.file, active = receipt.clock;
         if (!unanswered.isEmpty()) return void(stays = false);
+        if (!stays && transfer == Transfer::Opening) {
+            transfer = Transfer::Restoring;
+            restore(std::exchange(camera, {}));
+            return probe(false); // ordered behind the first restored frame
+        }
+        const bool failed = transfer == Transfer::Restoring;
+        transfer = Transfer::Idle;
+        camera.clear();
         ready = true;
-        if (!stays) said("Ray shows " + QFileInfo(scene).completeBaseName() + ".");
-        if (!next.file.isEmpty()) show(next.file, next.to, next.stay);
-        else finish(stays ? "refused" : "shows");
+        if (failed) refused("Ray did not confirm the replacement camera. Kept the previous save.");
+        if (!stays && !failed) said("Ray shows " + QFileInfo(scene).completeBaseName() + ".");
+        if (stays) scene = was;
+        if (!next.file.isEmpty()) show(next.file, next.to, next.stay && !failed, next.clock);
+        else finish(stays ? "refused" : failed ? "restore failed" : "shows");
         return;
     }
     // Ray reports clipboard status with the address. Return the address
     // alone so it can go straight into goto, including on Wayland.
     static const QRegularExpression address(R"(^(?:Copied|The address is) (\S+@\S+)$)");
     const auto found = address.match(text);
-    if (locating && (found.hasMatch() || text.startsWith(no))) return open(found.captured(1));
     // Rejections precede their own probe. They also precede the reply
     // about exposure, which has a compatibility fallback of its own.
-    if (!unanswered.isEmpty() && text.startsWith(no) && text.contains(unanswered.first())) {
+    if (!unanswered.isEmpty() && text.startsWith(no) && text.contains(unanswered.first().file)) {
         stays = true;
         return refused(text.mid(no.size()));
     }
@@ -174,20 +192,66 @@ bool Ray::requestFrame(const QString& file) {
     return true;
 }
 
-void Ray::show(const QString& file, const Goal& to, bool stay) {
-    // Once it is lost where somebody stands, it stays lost.
-    next = {file, to, stay && !landing && (next.file.isEmpty() || next.stay)};
+bool Ray::validCamera(const QJsonObject& camera) {
+    if (camera["sample"]!="rendered" || camera["lastRecordedFrame"].toInteger()<=0 ||
+        camera["navigation"]=="journey" || !camera["timeSeconds"].isDouble() || !camera["paused"].isBool() ||
+        (camera["frame"]!="world" && camera["frame"]!="scene")) return false;
+    for (auto key : {"position","target","forward","up"}) {
+        const auto vector = camera[key].toArray();
+        if (vector.size()!=3) return false;
+        for (auto x : vector) if (!x.isDouble()) return false;
+    }
+    return true;
+}
+
+void Ray::show(const QString& file, const Goal& to, bool stay, SessionClock clock) {
+    next = {file, to, stay && !landing && (next.file.isEmpty() || next.stay), clock};
     if (!running()) return open();
-    if (!ready || locating) return;
+    if (!ready || transferring()) return;
     if (!next.stay) return open();
-    locating = true;
-    write({"copy-address"});
+    if (!knows("view-sample") || !knows("restore-view")) {
+        said("This Ray cannot transfer a camera. Returning to the named place.");
+        return open();
+    }
+    if (!since.isValid()) since.start();
+    transfer = Transfer::Sampling;
+    loads(loading());
+    write({"view-sample"});
+    QTimer::singleShot(2500, process.get(), [this, id = ++captureId] {
+        if (id == captureId && transfer == Transfer::Sampling) sampledView({});
+    });
+}
+
+void Ray::sampledView(QJsonObject view) {
+    transfer = Transfer::Idle;
+    if (!next.stay) return open(); // a newer explicit destination won
+    const auto terrain = view.value("terrain");
+    if (view["scene"] != scene || !active.matches(view) || !validCamera(view) ||
+        (terrain.isObject() && !active.matches(terrain.toObject()))) {
+        retry = next.file;
+        next = {};
+        was = scene;
+        refused("No matching rendered camera. Ray kept the previous scene.");
+        return finish("refused");
+    }
+    // The new scene owns its physical epoch and terrain. timeSeconds and
+    // paused are local track state, independent of the physical clock.
+    for (const auto key : {"scene","epochSeconds","terrain"}) view.remove(key);
+    camera = QJsonDocument(view).toJson(QJsonDocument::Compact);
+    transfer = Transfer::Opening;
+    open();
+}
+
+void Ray::restore(const QByteArray& view) {
+    const auto token = view.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+    tell({"restore-view",QString::fromLatin1(token)});
 }
 
 QJsonObject Ray::loading() const {
     return since.isValid() ? QJsonObject{{"of", QFileInfo(scene).completeBaseName()}, {"for", since.elapsed()}} : QJsonObject();
 }
-void Ray::begin(const QString& file) {
+void Ray::begin(const QString& file, SessionClock clock) {
+    requested = clock;
     if (!since.isValid()) since.start();
     // Keep the last accepted file while a replacement is being probed.
     // A refusal leaves the renderer anchored to that previous scene.
@@ -196,7 +260,7 @@ void Ray::begin(const QString& file) {
     retry.clear();
     scene = file;
     if (unanswered.isEmpty()) stays = false;
-    loads(loading());
+    if (transfer != Transfer::Opening) loads(loading());
 }
 void Ray::finish(const QString& how) {
     if (!since.isValid()) return;
@@ -206,27 +270,28 @@ void Ray::finish(const QString& how) {
     if (how == "refused") scene = was; // it still shows that one
     was.clear(), stays = false;
     since.invalidate();
+    const auto fence = std::exchange(barrier, {});
+    if (!fence.isEmpty() && how == "shows") tell(fence);
     loads(end);
 }
 
-// Without an address the camera goes to the named place.
-void Ray::open(const QString& address) {
-    const auto [file, to, stay] = std::exchange(next, {});
-    locating = false, landing.reset();
-    begin(file);
+void Ray::open() {
+    const auto [file, to, stay, clock] = std::exchange(next, {});
+    landing.reset();
+    begin(file,clock);
     if (stay && !was.isEmpty()) retry = file;
-    if (running()) write({"scene", scene}), probe();
+    if (running()) write({"scene", scene}), probe(transfer == Transfer::Idle);
     else start();
-    address.isEmpty() ? arrive(to) : write({"goto", address});
+    if (transfer == Transfer::Idle) arrive(to);
 }
 
 void Ray::start(const QByteArray& restoredCamera) {
-    asked.invalidate(), locating = false, landing.reset(), trouble.clear(), last.clear(), unanswered.clear(), probing = 0;
+    asked.invalidate(), transfer = Transfer::Idle, landing.reset(), trouble.clear(), last.clear(), unanswered.clear(), probing = 0;
     stays = false;
     process = child([this](const QString& text) { hear(text); }, [this](const QString& how) {
         if (trouble.isEmpty() && !ready) trouble = last;
         said("Ray " + how + (how.contains("code") && !trouble.isEmpty() ? " It said: " + trouble : QString()));
-        next = {}, locating = false;
+        next = {}, transfer = Transfer::Idle, camera.clear();
         finish(how);
         if (!ready && !QFileInfo(scene).isFile()) scene.clear(); // a name that Ray may not know
         runs(false);
@@ -244,11 +309,8 @@ void Ray::start(const QByteArray& restoredCamera) {
     process->setProcessEnvironment(env);
     process->start(program, QStringList{"--control-stdin"} << (*walking ? QStringList{"--walk"} : QStringList()) << scene);
     // Ray queues the readiness probe behind the restored camera frame.
-    if (!restoredCamera.isEmpty()) {
-        const auto token = restoredCamera.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-        tell({"restore-view",QString::fromLatin1(token)});
-    }
-    probe();
+    if (!restoredCamera.isEmpty()) restore(restoredCamera);
+    probe(restoredCamera.isEmpty());
     said("Ray starts.");
     runs(true);
 }
@@ -257,17 +319,23 @@ QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
+    if (transferring()) {
+        // A script must observe the new camera, including the asynchronous
+        // interval before its scene command can be sent.
+        if (args[0] == "barrier" && barrier.isEmpty()) { barrier = args; return {}; }
+        return "Wait for the camera to finish moving to the replacement scene.";
+    }
     if (args[0] == "goto" || args[0] == "fly-to" || args[0] == "viewpoint" || args[0] == "scene") landing.reset(); // somebody wants to be elsewhere
     const bool other = args[0] == "scene" && args.size() > 1;
     if (other) { // Ray itself knows its scenes by name, and says so if there is none
-        next = {}, locating = false;
+        next = {};
         begin(args[1].toString());
         if (!running()) return start(), QString();
     }
     if (scene.isEmpty()) return "Ray is not here. scene NAME starts it.";
     // It reads what waits for it once the scene shows.
     const bool here = running();
-    if (!here) begin(scene), start();
+    if (!here) begin(scene,active), start();
     if (here && !ready) said("Ray does this once it has loaded.");
     else if (!other) asked.start();
     tell(args);
@@ -306,7 +374,7 @@ void Ray::arrive(const Goal& to) {
 
 QString Ray::fly(const Goal::Spot& at) {
     if (!knows("fly-to")) return "This renderer supports a direct jump only. Omit fly.";
-    if (!running() || !ready || since.isValid() || !next.file.isEmpty() || locating || landing)
+    if (!running() || !ready || since.isValid() || !next.file.isEmpty() || transferring() || landing)
         return "Wait for the current view to finish loading before flying.";
     // Keep the existing sky and lens. A viewpoint or ground probe would
     // teleport the camera before the flight had even begun.
