@@ -6,6 +6,7 @@ target_sources(ray_line PRIVATE survey.cpp observer.cpp)
 target_link_libraries(ray_line PRIVATE spdlog::spdlog Qt6::Gui Qt6::Network)
 add_executable(ray_navigator window.cpp navigation.cpp reference.cpp scale.cpp reality.cpp scope_strip.cpp active.cpp card.cpp globe.cpp surface.cpp ball.cpp panes.cpp past.cpp light.cpp loading.cpp spatial_frame.cpp orbits.cpp)
 target_link_libraries(ray_navigator PRIVATE Qt6::Widgets Qt6::Network)
+target_sources(ray_navigator PRIVATE nearby_search.cpp)
 add_dependencies(ray_line ray_navigator)
 
 add_executable(ray_words_test ray_words_test.cpp ray_words.cpp)

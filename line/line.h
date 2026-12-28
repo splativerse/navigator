@@ -46,6 +46,7 @@ class Line {
     std::function<void(const QJsonObject&)> tell;       // one change
     // What lies beyond the system of an invented star, by its seed: names, directions, distances.
     struct Neighborhood {
+        static constexpr int maxPc = 500, maxHosts = 128;
         QJsonArray signs;
         QJsonObject sample; // sent to views
         // The full catalogue stays with the session, in its original frame.

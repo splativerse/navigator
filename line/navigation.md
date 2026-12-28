@@ -122,6 +122,11 @@ The terminal is a first-class client. It can steer the observer while the window
 
 ## Find another world like this one
 
+For a search around the system on screen, choose **Explore → Find nearby**
+in System or Spatial. Choose a radius, how many stars to check per page,
+and optionally a stellar class and object type. Select a result to browse
+it without moving Ray. See [coverage and search limits](neighborhood-search.md).
+
 Choose **Explore → Find worlds in 300 systems**. The session shows a table of the kinds supplied by Bodies. Select **lakes** to see the matches and their water, sea fraction, mass and incident light. Open a row to inspect that body. The local system changes and Ray stays where it was. This also works with moons.
 
 ```mermaid

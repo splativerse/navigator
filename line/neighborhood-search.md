@@ -1,5 +1,22 @@
 # Search nearby systems
 
+In **System** or **Spatial**, choose **Explore → Find nearby**. This
+option appears when the current system has a stellar catalogue.
+The label **Near** identifies the centre of the search.
+
+1. Set the radius in parsecs and the number of host stars per page.
+2. Choose **Stars** for a quick catalogue lookup. To check systems for
+   **Planets**, **Moons** or **Belts**, start with a small host budget.
+   You can also restrict the search to a stellar class.
+3. Choose **Search**. The bar reports how many hosts have been checked
+   so far and whether the catalogue covers the entire search volume.
+   Use **Next page** to check more hosts or **Cancel** to stop a search.
+4. Select a result row to inspect the system and its matching object
+   while Ray stays in place. The next search starts from this system.
+   **Close** hides the controls and keeps the results in the session history.
+
+## Commands
+
 Use `find near PC HOSTS [conditions]` in the terminal or Navigator. The
 first number is a physical radius in parsecs. The second limits the
 number of stars to examine on this page. The centre is the system you

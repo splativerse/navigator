@@ -19,6 +19,7 @@ class Navigation {
         ScalePane *overview, *comparison;
         ReferencePane *diagram, *map;
         QLabel* facts;
+        std::function<void()> findNearby;
     };
     Navigation(Link& source, Views views);
 

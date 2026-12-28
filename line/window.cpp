@@ -7,6 +7,7 @@
 #include "light.h"
 #include "loading.h"
 #include "navigation.h"
+#include "nearby_search.h"
 #include "scale.h"
 #include "scope_strip.h"
 #include "reference.h"
@@ -139,8 +140,9 @@ int main(int argc, char** argv) {
     auto* order = new QVBoxLayout(lower);
     order->setContentsMargins(0, 0, 0, 0), order->setSpacing(0);
     auto* loading = new LoadingStrip(link, look);
-    const auto low = [&] { return line->lowest() + loading->height(); }; // the height for a short answer
-    order->addWidget(loading), order->addWidget(line, 1);
+    auto* search = new NearbySearch(link, look);
+    const auto low = [&] { return line->lowest() + loading->height() + (search->isHidden() ? 0 : search->sizeHint().height()); };
+    order->addWidget(loading), order->addWidget(search), order->addWidget(line, 1);
     lower->setFocusProxy(line);
     auto* below = pane("Line", lower, Qt::BottomDockWidgetArea);
     auto* details = new QStackedWidget;
@@ -217,8 +219,23 @@ int main(int argc, char** argv) {
                 if (tabs->tabText(i - 1) == "system" && tabs->tabText(i) == "light" && tabs->tabText(i + 1) == "spatial")
                     tabs->moveTab(i + 1, i);
     });
+    int previousHeight = 0;
+    const auto openSearch = [&] {
+        if (search->isHidden()) previousHeight = below->height();
+        below->show();
+        below->raise();
+        search->open();
+        const int height = std::min(window.height() / 2, low() + line->lowest() / 2);
+        if (!below->isFloating() && below->height() < height)
+            window.resizeDocks({top, below}, {window.height() - height, height}, Qt::Vertical);
+    };
+    search->closed = [&] {
+        if (previousHeight && !below->isFloating())
+            window.resizeDocks({top, below}, {window.height() - previousHeight, previousHeight}, Qt::Vertical);
+        line->setFocus();
+    };
     Navigation navigation(link, {systemView, spatialView, summary, projection, details, drawing, space,
-                                 values, overview, comparison, diagram, map, facts});
+                                 values, overview, comparison, diagram, map, facts, openSearch});
     overview->reality->previewChanged = [comparison](const QString& value) { comparison->reality->preview(value); };
     comparison->reality->previewChanged = [overview](const QString& value) { overview->reality->preview(value); };
     link.showView = [&](const QString& id, Link::View view) {
@@ -296,7 +313,7 @@ int main(int argc, char** argv) {
     const std::function<void()> fit = [&] {
         for (auto* dock : {top, lighting}) {
             const QSize size = wants.value(dock);
-            if ((dock == top && !drawing->isVisible()) || size.isEmpty() || hand.dragged || dock->isFloating() || dock->visibleRegion().isEmpty()) continue;
+            if ((dock == top && !drawing->isVisible()) || size.isEmpty() || hand.dragged || search->isVisible() || dock->isFloating() || dock->visibleRegion().isEmpty()) continue;
             const auto screen = window.screen()->availableSize() * .95;
             const bool fixed = window.isMaximized() || window.isFullScreen();
             // First the width: a figure has a least one, and the bar at its right side.
@@ -398,7 +415,7 @@ int main(int argc, char** argv) {
         facts->setFont(letters::font(look.small, look.scale));
         facts->setStyleSheet(QString("color:%1; background:%2").arg(look.ink,look.page));
         diagram->update(), map->update();
-        names(), line->resized(), values->resized(), loading->resized();
+        names(), line->resized(), values->resized(), loading->resized(), search->refresh();
         drawing->draw(), light->draw(), space->update();
         if (!other) return;
         hand.dragged = false; // the panes fit again once the figures have the new size

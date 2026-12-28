@@ -393,11 +393,13 @@ void Navigation::controls() {
         const auto systems = link.now.value("systems").toArray();
         const bool hasAtlas = link.now.value("graph").toObject()["profile"] == "atlas";
         const bool canFind = link.now.value("canFindKinds").toBool();
-        if (atlas || hasAtlas || !systems.isEmpty() || canFind) {
+        const bool canSearchNearby = !atlas && link.now["neighborhood"].toObject().contains("search");
+        if (atlas || hasAtlas || !systems.isEmpty() || canFind || canSearchNearby) {
             auto* explore = new QToolButton;
             explore->setText("Explore");
             explore->setPopupMode(QToolButton::InstantPopup);
             auto* menu = new QMenu(explore);
+            if (canSearchNearby) menu->addAction("Find nearby…", menu, [this] { v.findNearby(); });
             if (atlas) menu->addAction("Return to local system", menu, [this] { v.diagram->back(); });
             else if (hasAtlas) menu->addAction("Example atlas", menu, [this] { link.send("graph near any 0 0 0", "system"); });
             if (canFind)

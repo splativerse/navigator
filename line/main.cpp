@@ -225,6 +225,9 @@ int main(int argc, char** argv) {
         std::for_each(stars.begin(), end, include);
         result.signs = signs;
         result.sample = {{"unit","pc"}, {"points",points}, {"hosts",hosts}, {"current","home"}, {"count",int(stars.size())}};
+        if (!hosts.isEmpty())
+            result.sample["search"] = QJsonObject{{"maxPc",Line::Neighborhood::maxPc}, {"maxHosts",Line::Neighborhood::maxHosts},
+                                                   {"completePc",result.completePc}, {"revision",result.revision}};
         return result;
     };
     line.generate = [program=options.value("generator")](const QStringList& arguments, const QByteArray& input) {

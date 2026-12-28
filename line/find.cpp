@@ -93,8 +93,9 @@ QString Line::findNearby(QStringList args, QString& said) {
     }
     const double radius = args.value(0).toDouble();
     const int limit = args.value(1).toInt();
-    if (!(radius > 0 && radius <= 500) || limit < 1 || limit > 128)
-        return "Use find near PC HOSTS [conditions] with a positive radius up to 500 parsecs and 1 to 128 hosts.";
+    if (!(radius > 0 && radius <= Neighborhood::maxPc) || limit < 1 || limit > Neighborhood::maxHosts)
+        return QString("Use find near PC HOSTS [conditions] with a positive radius up to %1 parsecs and 1 to %2 hosts.")
+            .arg(Neighborhood::maxPc).arg(Neighborhood::maxHosts);
 
     auto conditions = args.mid(2);
     if (conditions.size() == 1)
@@ -184,8 +185,8 @@ QString Line::findNearby(QStringList args, QString& said) {
     const bool completeVolume = origin.distance + radius <= catalogue.completePc;
     const bool more = end < eligible;
     const auto count = matches == 1 ? QString("1 match") : QString("%1 matches").arg(matches);
-    QString summary = QString("%1 within %2 pc of %3. Checked %4 of %5 hosts.")
-        .arg(count).arg(radius).arg(center).arg(end-begin).arg(eligible);
+    QString summary = QString("%1 on this page within %2 pc of %3. Checked %4 of %5 hosts so far.")
+        .arg(count).arg(radius).arg(center).arg(end).arg(eligible);
     if (!completeVolume) summary += " Magnitude-limited catalogue.";
     if (matches > listed) summary += QString(" Showing the first %1.").arg(listed);
     if (more) summary += " Continue with find near more.";

@@ -105,6 +105,7 @@ void Past::arrange() {
             if (i.entry["command"].toString().startsWith("find ") && !heads.isEmpty()) {
                 if (heads.first() == "kind") heads.first() = "Choose a kind";
                 else if (heads.first() == "seed") heads.first() = "Open system";
+                else if (heads.first() == "host") heads.first() = "Open system";
             }
             const auto rows = d["rows"].toArray(), clicks = d["clicks"].toArray();
             const int first = d["first"].toInt(int(rows.size())), all = int(rows.size()), count = i.rest ? all : first;
