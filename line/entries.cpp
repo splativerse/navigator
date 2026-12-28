@@ -1,4 +1,5 @@
 #include "entries.h"
+#include "value_text.h"
 #include "known.h"
 #include "settings.h"
 #include <QHash>
@@ -17,10 +18,9 @@ QString figures(double v) {
 QString shown(const QJsonObject& body, const QString& name) {
     const auto v = body[name].toObject();
     const QJsonValue value = v.value("value");
-    if (value.isUndefined() || value.isNull()) return "none";
-    if (value.isString()) return value.toString();
-    if (value.isArray()) return QString("%1 values").arg(value.toArray().size());
+    if (value.isUndefined() || value.isNull()) return valueText(value);
     const auto unit = v["unit"].toString();
+    if (!value.isDouble()) return (valueCell(valueText(value)) + " " + unit).trimmed();
     if (body["kind"] == "star" && unit == "earth" && name == "mass") return figures(value.toDouble() / 332946) + " sun";
     if (body["kind"] == "star" && unit == "earth" && name == "radius") return figures(value.toDouble() * 6371) + " km";
     return figures(value.toDouble()) + (unit.isEmpty() ? unit : " " + unit);
@@ -34,7 +34,7 @@ QString phrase(const QJsonObject& a, const QJsonObject& b, const QString& name) 
     const QJsonValue x = a[name].toObject().value("value"), y = b[name].toObject().value("value");
     if (name == "class") return shown(a, name) + " to " + shown(b, name);
     if (name == "light" && x.isDouble() && y.isDouble()) return name + " " + QString::number(x.toDouble(), 'g', 2) + " to " + QString::number(y.toDouble(), 'g', 2); // that of the Earth is 1
-    if (shown(b, name) == "none") return "no " + name;
+    if (y.isNull() || y.isUndefined()) return "no " + name;
     return name + " " + (x.isDouble() ? shown(a, name) + " to " : QString()) + shown(b, name);
 }
 } // namespace

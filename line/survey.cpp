@@ -1,4 +1,5 @@
 #include "survey.h"
+#include "value_text.h"
 #include "line.h"
 #include "session_programs.h"
 #include "session_pose.h"
@@ -138,13 +139,9 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
     const auto properties = report["properties"].toObject();
     for (auto it=properties.begin(); it!=properties.end(); ++it) {
         const auto p = it.value().toObject();
-        QString value = p["value"].toVariant().toString();
-        if (p["value"].isArray()) {
-            QStringList components;
-            for (const auto x : p["value"].toArray()) components << x.toVariant().toString();
-            value = components.join(", ");
-        }
-        if (!value.isEmpty()) value = (value+" "+p["unit"].toString()).trimmed();
+        const auto v = p.value("value");
+        auto value = valueText(v, 15);
+        if (!v.isNull() && !v.isUndefined()) value = (value+" "+p["unit"].toString()).trimmed();
         const auto note = p["none"].toString(p["note"].toString());
         html += tableRow({it.key(),value.isEmpty() ? "—" : value,p["origin"].toString(),note});
     }

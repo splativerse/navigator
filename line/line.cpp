@@ -1,5 +1,6 @@
 #include "line.h"
 #include "known.h"
+#include "value_text.h"
 #include "coordinates.h"
 #include <QBuffer>
 #include <QDir>
@@ -360,7 +361,7 @@ Line::Line() {
                  if (!of) return "There is no body " + id + ".";
                  auto value = controls.property(id,of->data,w[2]);
                  if (value.isUndefined()) return "Unknown property " + w[2] + ".";
-                 said = value.isObject() ? text(*of,w[2]) : value.toVariant().toString();
+                 said = value.isObject() ? text(*of,w[2]) : valueText(value, 15);
                  return {};
              }
              const auto why = allValues(id,said);
@@ -960,12 +961,11 @@ void Line::renew() {
 
 QStringList Line::differences(const std::vector<Body>& old, const QStringList& of, const QString& without) const {
     QStringList rows;
-    const auto bare = [](const QString& v) { return v == "none" ? v : v.section(", ", 0, -2); };
     for (const auto& b : old) {
         const auto* is = body(b.id);
         if (!is || !of.contains(b.id)) continue;
         for (const auto& name : known)
-            if (const auto from = bare(text(b, name)), to = bare(text(*is, name)); from != to && b.id + "." + name != without) rows << b.id + "." + name + ": " + from + " -> " + to;
+            if (const auto from = text(b, name, false), to = text(*is, name, false); from != to && b.id + "." + name != without) rows << b.id + "." + name + ": " + from + " -> " + to;
     }
     return rows;
 }
@@ -1040,10 +1040,17 @@ QString Line::now(const QString& id, const QString& property) const {
     const auto* b = body(id);
     return b ? text(*b, property) : "none";
 }
-QString Line::text(const Body& of, const QString& property) {
+QString Line::text(const Body& of, const QString& property, bool withOrigin) {
     const auto v = of.data[property].toObject();
-    if (v["value"].isUndefined() || v["value"].isNull()) return "none";
-    return (v["value"].isString() ? v["value"].toString() : QString::number(v["value"].toDouble(), 'g', 4)) + (v.contains("unit") ? " " + v["unit"].toString() : QString()) + ", " + v["origin"].toString();
+    const auto value = v.value("value");
+    auto result = valueText(value, withOrigin ? 6 : 4);
+    if (value.isNull() || value.isUndefined()) {
+        if (const auto reason = v["none"].toString(); !reason.isEmpty()) result += " · " + reason;
+        return result;
+    }
+    if (const auto unit = v["unit"].toString(); !unit.isEmpty()) result += " " + unit;
+    if (const auto origin = v["origin"].toString(); withOrigin && !origin.isEmpty()) result += ", " + origin;
+    return result;
 }
 
 const std::vector<Line::Alias>& Line::aliases() {

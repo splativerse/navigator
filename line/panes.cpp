@@ -5,6 +5,7 @@
 #include "past.h"
 #include "figure.h"
 #include "known.h"
+#include "value_text.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -688,15 +689,14 @@ void ValuesPane::show() {
             const auto origin = v["origin"].toString();
             const bool none = v["value"].isNull() || v["value"].isUndefined();
             // The signs of the figure.
-            QString value = label.isEmpty() ? "-" : "unknown";
-            if (!none) {
-                value = origin == "drawn" ? "*" : origin == "follows" ? "=" : "";
-                value += v["value"].isString() ? v["value"].toString() : QString::number(v["value"].toDouble(), 'g', 5);
-            }
-            auto* row = new QTreeWidgetItem(rows, {label.isEmpty() ? name : label, value, none ? QString() : v["unit"].toString()});
+            const auto sign = none ? "" : origin == "drawn" ? "*" : origin == "follows" ? "=" : "";
+            const auto value = sign + valueText(v.value("value"));
+            auto* row = new QTreeWidgetItem(rows, {label.isEmpty() ? name : label, valueCell(value), none ? QString() : v["unit"].toString()});
             row->setData(0, Qt::UserRole + 1, name);
+            const auto note = v[none ? "none" : "note"].toString();
+            const auto source = origin.isEmpty() ? QString() : " · " + origin;
             for (int column = 0; column < 3; ++column)
-                row->setToolTip(column, "Why " + name + "?  " + (none ? v["none"].toString() : origin));
+                row->setToolTip(column, "Why " + name + "?  " + value + source + (note.isEmpty() ? "" : "\n" + note));
         };
         auto* standpoint = new QTreeWidgetItem(rows, {"Standpoint", "View"});
         standpoint->setData(0, Qt::UserRole + 1, "map");
@@ -742,7 +742,8 @@ void ValuesPane::show() {
         int left = 0;
         for (const auto& name : names) {
             if (!body[name].isObject()) continue;
-            if (!whole && !known.contains(name) && body[name].toObject()["origin"] != "stated") { ++left; continue; }
+            if (!whole && !known.contains(name) && !name.startsWith("envelope-") &&
+                body[name].toObject()["origin"] != "stated") { ++left; continue; }
             property(name);
         }
         auto* more = new QTreeWidgetItem(rows, {whole ? "fewer" : "more", whole ? QString() : QString::number(left)});

@@ -181,7 +181,15 @@ int main(int argc, char** argv) {
                     {"buried-water", QJsonObject{{"value","possible"},{"note","limited model"}}},
                     {"heat-tide", QJsonObject{{"value",0},{"unit","W/m2"},{"origin","follows"}}}},
         QJsonObject{{"id","b"}, {"buried-water", QJsonObject{{"value",QJsonValue::Null},{"none","pressure limit"}}}},
-        QJsonObject{{"id","c"}, {"water", QJsonObject{{"value","frozen"}}}}};
+        QJsonObject{{"id","c"}, {"water", QJsonObject{{"value","frozen"}}}},
+        QJsonObject{{"id","d"},
+                    {"envelope-wind", QJsonObject{{"value",0},{"unit","m/s"},{"origin","stated"}}},
+                    {"envelope-level", QJsonObject{{"value",false}}},
+                    {"envelope-rotation", QJsonObject{{"value",QJsonValue::Null},{"none","no period"}}},
+                    {"envelope-beta", QJsonObject{{"origin","stated"}}},
+                    {"axis", QJsonObject{{"value",QJsonArray{0,1,0}},{"origin","stated"}}},
+                    {"nested", QJsonObject{{"value",QJsonObject{{"ok",QJsonArray{false,0,QJsonValue::Null}}}},
+                                            {"origin","stated"}}}}};
     ValuesPane inspector(link, look);
     inspector.highlight("a");
     auto* rows = inspector.findChild<QTreeWidget*>();
@@ -197,6 +205,18 @@ int main(int argc, char** argv) {
     check(buried && buried->text(1) == "unknown" && row("pressure limit") && !row("limited model"), "provider limit follows selection");
     inspector.highlight("c");
     check(!row("Buried water") && !row("pressure limit") && row("water"), "provider without ice estimates");
+    inspector.highlight("d");
+    const auto showsValue = [&](const QString& key, const QString& text) {
+        check(row(key) && row(key)->text(1) == text, "preserve the type of " + key);
+    };
+    showsValue("envelope-wind","0");
+    check(row("envelope-wind") && row("envelope-wind")->text(2) == "m/s", "keep units for a stated zero");
+    showsValue("envelope-level","false");
+    showsValue("envelope-rotation","unknown");
+    showsValue("envelope-beta","absent");
+    showsValue("axis","[0,1,0]");
+    showsValue("nested",R"({"ok":[false,0,null]})");
+    check(!row("envelope-radius"), "no inferred envelope geometry");
     if (!bad) printf("A click into the figure keeps a card, and its words lead on.\n");
     return bad ? 1 : 0;
 }

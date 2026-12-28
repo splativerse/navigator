@@ -79,6 +79,20 @@ and external scene paths cannot be reconstructed.
 
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
+### Read a property
+
+Choose **Inspect** and click a property to see its source. When the
+provider supplies `envelope-*` fields, they appear with the other body
+properties. Hover over a row to read the full value and provider notes.
+The visible layer of a gas envelope is an estimate at the body's
+reference radius. It supplies no local weather or surface pressure.
+
+In the session, try `values p3 gas-scatter` after `seed 16` to see all
+three optical depths. Read a selected body's property with
+`cat $selection.gas-scatter`. A complete query preserves every component
+of long vectors that are shortened in tables. An explicit null reads
+as `unknown`. Zero and false remain values.
+
 ### Inspect a physical instant
 
 `clock` reports the paused session time. Use a body with a known day and
@@ -246,7 +260,7 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 | `navigator` | Open another Navigator window for this session. |
 | `ray COMMAND` | Send a command to Ray. |
 | `where` | Show the path to the current body, such as `/p4/m1`. |
-| `values [BODY]` | Show the properties of a body and their sources. |
+| `values [BODY [PROPERTY]]` | Show properties and their sources, or read one complete value. |
 | `frame` | Ask a running Ray for the current view. Show it in the Line pane and compatible terminals such as Kitty. Other terminals get the temporary file path. |
 | `help [WORD]`, `quit yes` | Show command help or explicitly close the whole session. |
 

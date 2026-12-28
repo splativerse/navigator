@@ -210,6 +210,17 @@ def nearby_search():
     assert "changed" in failures[2] and "another neighborhood" in failures[3]
 
 
+def typed_values():
+    events = script("seed 16\nvalues p3 gas-scatter\nvalues p3 gas-absorb\nvalues p3\n")
+    replies = {e["command"]:e for e in all_of(events, "entry") if e.get("done")}
+    spectrum = value(events, "p3", "gas-scatter")["value"]
+    assert len(spectrum) == 3 and max(spectrum) > 0
+    assert json.loads(replies["values p3 gas-scatter"]["summary"].split(", ")[0]) == spectrum
+    assert value(events, "p3", "gas-absorb")["none"] in replies["values p3 gas-absorb"]["summary"]
+    table = {key:cell for key,cell,_ in replies["values p3"]["details"]["rows"]}
+    assert json.loads(table["gas-scatter"]) == spectrum and table["gas-absorb"] == "unknown"
+
+
 def by_text():
     lines = script("at p4.m1\nup\nup\n")
     assert changed(lines, "at") == ["star", "p4.m1", "p4", "star"]
@@ -619,6 +630,9 @@ def by_socket(folder):
         two.send("@selection p12 7.5 S 179.9 E")
         two.send("@key F8")
         until(lambda: any(a.get("said") == "-7.5" for a in one.heard()), "bound command lost the selected latitude")
+        two.send("cat $selection.gas-scatter")
+        until(lambda: any(a.get("said","").startswith("[") and a["said"].endswith(", follows")
+                          for a in one.heard()), "vector read lost its components")
         two.send("ray goto $selection")
         until(lambda: any(a.get("line") == "go p12 7.5 S 179.9 E" for a in one.heard()), "travel lost the point")
         two.send("unbind F8")
@@ -1879,6 +1893,7 @@ def logs(folder):
 def main():
     with tempfile.TemporaryDirectory() as folder:
         session_output(Path(folder))
+    typed_values()
     by_text()
     nearby_search()
     without_the_others()

@@ -66,14 +66,16 @@ QString SessionControls::expand(QStringList& w, const QJsonObject& body, const Q
             w[i] = selection;
         } else {
             const auto name = w[i].mid(11);
-            auto v = property(selection,body,name);
-            if (v.isObject()) v = v.toObject().value("value");
-            if (!v.isString() && !v.isDouble() && !v.isBool()) return "No scalar property " + name + " on " + selection + ".";
-            w[i] = v.toVariant().toString();
+            // Reading the property can show a vector or an explicit null.
+            // Substituting an argument into another command remains scalar.
             if (i == 1 && w.size() == 2 && w[0] == "cat") {
                 w = QStringList{"values",selection,name};
                 return {};
             }
+            auto v = property(selection,body,name);
+            if (v.isObject()) v = v.toObject().value("value");
+            if (!v.isString() && !v.isDouble() && !v.isBool()) return "No scalar property " + name + " on " + selection + ".";
+            w[i] = v.toVariant().toString();
         }
     }
     return {};

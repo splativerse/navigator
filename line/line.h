@@ -272,7 +272,7 @@ class Line {
     Ran make(const State& of, const QStringList& more = {}) const;
     static QString read(State& to, const QString& file);
     static QStringList split(const QString& text);
-    static QString text(const Body& of, const QString& property);
+    static QString text(const Body& of, const QString& property, bool withOrigin = true);
     QString now(const QString& id, const QString& property) const;
     // What one asks for first, where these bodies have another value than before.
     QStringList differences(const std::vector<Body>& old, const QStringList& of, const QString& without = {}) const;
