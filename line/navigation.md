@@ -258,6 +258,20 @@ Double-click to open the parent or neighboring system. Right-click offers
 the same destination. Back restores the departure camera and selected sign.
 These actions browse the diagram. Ray keeps its view until explicit travel.
 
+Fine lines extend the stellar signposts toward their hosts. In **true
+scale**, zoom out until you see the stars at the other ends of the lines.
+**From · Home** marks the system you browsed before opening a neighbor.
+Go on to another star and the label changes to the previous host's name.
+The distance is the separation between systems. The line is a bearing
+for browsing and says nothing about Ray's position or a flight path.
+
+Double-click **From** to restore the last view in that system, including
+its selection, angle and zoom. This can skip several local views, for
+example after inspecting a belt. **Forward** still visits each skipped
+view in order. **Back** always moves one view at a time. The return marker
+remains available outside the chosen radius and does not increase the
+in-radius count. If the catalog supplies no common position, use Back.
+
 The parent arrow appears around a group of moons. Peer arrows use the
 same catalog identifiers and system-opening action as Nearby stars.
 A direction without an address, such as the galactic center in the local

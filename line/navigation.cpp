@@ -94,13 +94,22 @@ Navigation::Frame Navigation::capture() const {
     return saved;
 }
 
-void Navigation::history(bool forward) {
+// The previous system can be several local views back. Keep these entries
+// available to Forward and leave the stacks alone until the session arrives.
+int Navigation::previousSystemSteps() const {
+    for (int steps = 1; steps <= past.size(); ++steps)
+        if (past.at(past.size() - steps).system != current.system) return steps;
+    return 0;
+}
+
+void Navigation::history(bool forward, int steps) {
     auto& from = forward ? future : past;
-    if (restoring || from.isEmpty()) return;
+    if (restoring || steps <= 0 || from.size() < steps) return;
     acceptFrame = false;
-    if (from.last().system != current.system) {
-        restoring = Pending{forward,capture(),from.last()};
-        return link.send("near " + from.last().system + " " + from.last().local,"system");
+    const auto& target = from.at(from.size() - steps);
+    if (target.system != current.system) {
+        restoring = Pending{forward,capture(),target,steps};
+        return link.send("near " + target.system + " " + target.local,"system");
     }
     if (from.last().local != current.local) {
         restoring = Pending{forward, capture(), from.last()};
@@ -162,6 +171,7 @@ void Navigation::nearby(const QString& id, bool activate) {
     const auto host = field["hosts"].toObject()[id].toObject();
     if (activate) {
         if (id == current.system) return open(path().value(0));
+        if (!id.isEmpty() && id == v.space->nearby.previous) return history(false, previousSystemSteps());
         if (id == "home" || !host.isEmpty()) link.send("near " + id,"system");
         return;
     }
@@ -188,7 +198,7 @@ void Navigation::nearby(const QString& id, bool activate) {
             rows << "" << "Distance" << scope::distance(scope::parsec * std::hypot(a[1].toDouble(),a[2].toDouble(),a[3].toDouble()));
             break;
         }
-        rows << "" << "Double-click to open";
+        rows << "" << (id == v.space->nearby.previous ? "Double-click to return to the previous view" : "Double-click to open");
         v.facts->setText(rows.join('\n'));
         present(v.details,v.facts);
     }
@@ -210,8 +220,11 @@ void Navigation::event(const QJsonObject& change) {
         next.system = link.now["neighborhood"].toObject()["current"].toString("home");
         const auto target = std::exchange(restoring,{});
         if (target && target->destination.system == next.system) {
-            (target->forward ? future : past).removeLast();
-            (target->forward ? past : future).append(target->departure);
+            auto& from = target->forward ? future : past;
+            auto& to = target->forward ? past : future;
+            to.append(target->departure);
+            for (int i = 1; i < target->steps; ++i) to.append(from.takeLast());
+            from.removeLast();
             return enter(target->destination,true);
         }
         return enter(next,false,true);
@@ -269,6 +282,8 @@ void Navigation::event(const QJsonObject& change) {
 void Navigation::show() {
     const auto level = current.level;
     const bool atlas = !current.atlas.isEmpty();
+    const int steps = previousSystemSteps();
+    v.overview->nearby.previous = v.space->nearby.previous = steps ? past.at(past.size() - steps).system : QString();
     if (atlas) {
         present(v.summary, v.diagram);
         present(v.projection, v.map);
@@ -416,7 +431,8 @@ void Navigation::controls() {
         if (wide) {
             bar->addAction("Current system", bar, [this] { open(path().value(0)); });
             if (!current.neighbor.isEmpty() && current.neighbor != current.system)
-                bar->addAction("Open " + current.neighbor,bar,[this] { nearby(current.neighbor,true); });
+                bar->addAction((current.neighbor == v.space->nearby.previous ? "Return to " : "Open ") + current.neighbor,
+                               bar,[this] { nearby(current.neighbor,true); });
             for (const auto& level : scope::levels)
                 if (level.power == current.level) bar->addAction(level.name)->setEnabled(false);
             continue;

@@ -579,6 +579,39 @@ int main(int argc, char** argv) {
     click(neighbor);
     mouse(QEvent::MouseButtonDblClick, neighbor);
     check(visits == QStringList{"select s42","open s42"} && sent.isEmpty(), "the peer arrow lost its system id");
+    // Home has no bright-star sign in a translated catalogue. Derive its
+    // position from the same points as the picker in both projections.
+    const auto departure = pane.camera();
+    pane.nearby.previous = "home";
+    say("neighborhood", QJsonObject{{"unit","pc"},{"current","s42"},
+                                    {"points",QJsonArray{QJsonArray{"home",1.,2.,-1.}}}});
+    wait(50);
+    const auto prior = [&] { return post("From · Home"); };
+    check(prior()["target"] == "home" && !prior()["atHost"].toBool(), "missing return bearing in the orbit view");
+    visits.clear();
+    const auto tag = pane.mapFromGlobal(pair(prior()["screen"]));
+    click(tag);
+    mouse(QEvent::MouseButtonDblClick, tag);
+    check(visits == QStringList{"select home","open home"} && sent.isEmpty(), "return tag did not use the browse action");
+    pane.focusScope(scope::region);
+    for (const double perspective : {0., 1.}) {
+        auto field = *pane.camera();
+        field.state.view.depth = perspective;
+        field.state.view.yaw += .4;
+        field.state.radiusPc = 1;
+        pane.restore(field);
+        pane.repaint();
+        const auto tip = pair(prior()["tip"]);
+        const auto* dot = pane.nearby.hit(tip);
+        check(prior()["atHost"].toBool() && dot && dot->id == "home" &&
+              near(dot->metres / scope::parsec, std::sqrt(6.)) && told["visibleStars"].toInt() == 0,
+              "the previous host was misplaced or counted as an in-radius star");
+    }
+    say("neighborhood", QJsonObject());
+    wait(50);
+    check(prior().isEmpty(), "a return bearing survived removal of the catalogue");
+    pane.nearby.previous.clear();
+    pane.restore(*departure);
     pane.nearby.choose = {};
     say("signs", QJsonArray()), say("at", "star"), wait(800);
     check(told["posts"].toArray().isEmpty(), "a star without neighbors has signs");

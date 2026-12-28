@@ -39,12 +39,14 @@ class Navigation {
     struct Pending {
         bool forward;
         Frame departure, destination;
+        int steps = 1;
     };
     std::optional<Pending> restoring;
     bool acceptFrame = true;
 
     Frame capture() const;
-    void history(bool forward);
+    int previousSystemSteps() const;
+    void history(bool forward, int steps = 1);
     void enter(Frame destination, bool restore = false, bool zoom = false);
     void show();
     void select(const QString& id);

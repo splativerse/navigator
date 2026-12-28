@@ -10,6 +10,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSet>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
@@ -141,7 +142,7 @@ OrbitsPane::OrbitsPane(Link& link, const Look& look) : link(link), look(look) {
         const auto key = o["changed"].toString();
         if (key == "seed") frameOnOpen.clear(), fresh = true, requestedLevel.reset(), moving.stop();
         if (key == "at" || key == "seed") highlight({});
-        if (o.contains("now") || key == "at" || key == "bodies" || key == "seed" || key == "neighborhood") soon.start();
+        if (o.contains("now") || key == "at" || key == "bodies" || key == "seed" || key == "neighborhood" || key == "signs") soon.start();
         if (key == "plates" || key == "passing" || key == "settings") update();
     });
 }
@@ -213,10 +214,18 @@ void OrbitsPane::read() {
     const auto field = link.now["neighborhood"].toObject();
     if (field["unit"] == "pc") {
         const double unit = scope::parsec / (most * card::kilometers * 1000);
+        QSet<QString> signedHosts;
+        const auto hosts = field["hosts"].toObject();
+        for (const auto& sign : link.now["signs"].toArray()) {
+            const auto id = sign.toObject()["id"].toString();
+            if (sign.toObject()["kind"] == "star" && hosts.contains(id)) signedHosts.insert(id);
+        }
         for (const auto& item : field["points"].toArray()) {
             if (stars.size() >= 4096) break;
             const auto v = item.toArray();
-            if (v.size() == 4) stars.push_back({v[0].toString(), Vec{v[1].toDouble(), v[2].toDouble(), v[3].toDouble()} * unit});
+            if (v.size() != 4) continue;
+            const auto id = v[0].toString();
+            stars.push_back({id, Vec{v[1].toDouble(), v[2].toDouble(), v[3].toDouble()} * unit, signedHosts.contains(id)});
         }
     }
     for (auto& b : bodies) {
@@ -496,6 +505,7 @@ std::vector<OrbitsPane::Sign> OrbitsPane::signsOf(const QString& id) const {
         const auto to = o["toward"].toArray();
         const double years = o["distance"].toDouble() * 3.26156, ten = years >= 100 ? std::pow(10, std::floor(std::log10(years)) - 1) : .1; // light years, to two digits
         const auto id = o["id"].toString();
+        if (!id.isEmpty() && id == nearby.previous) continue; // one return label, even when it was a bright star
         const auto host = hosts[id].toObject();
         const bool resolved = o["kind"] == "star" && host["seed"].isDouble() && !host["stated"].toObject().isEmpty();
         all.push_back({o["name"].toString(), QLocale(QLocale::English, QLocale::UnitedStates).toString(std::round(years / ten) * ten, 'f', years >= 100 ? 0 : 1) + " light years", o["kind"].toString(), {to[0].toDouble(), to[1].toDouble(), to[2].toDouble()}, true, resolved ? id : QString()});
@@ -583,6 +593,16 @@ QJsonArray OrbitsPane::drawSigns(QPainter& g, const std::vector<Sign>& signs) {
         g.restore();
         const double turn = angle * pi / 180;
         const QPointF tip = *spot + QPointF(std::cos(turn), std::sin(turn)) * end * size;
+        if (s.made && !s.target.isEmpty()) {
+            QLineF extension(tip, tip + (tip - *spot) * ((width() + height()) / (end * size)));
+            if (cut(extension, QRectF(0, strip(), width(), height() - strip() - this->foot()))) {
+                g.save();
+                g.setOpacity(there * along * (nearby.selected == s.target ? .85 : .35));
+                g.setPen(nearby.selected == s.target ? QColor(look.accent) : color);
+                g.drawLine(extension);
+                g.restore();
+            }
+        }
         if (link.tell) {
             const auto screen = mapToGlobal((*spot + tip) / 2);
             posts << QJsonObject{{"target",s.target}, {"screen",QJsonArray{screen.x(),screen.y()}},
@@ -592,6 +612,72 @@ QJsonArray OrbitsPane::drawSigns(QPainter& g, const std::vector<Sign>& signs) {
     }
     g.restore();
     return posts;
+}
+
+// History chooses the host. Only a position in the current translated
+// catalogue can locate it. Keep this one cue independent of the radius filter.
+void OrbitsPane::drawReturn(QPainter& g, QJsonArray& posts, bool outer) {
+    if (nearby.previous.isEmpty()) return;
+    const auto it = std::find_if(stars.begin(), stars.end(), [&](const auto& star) { return star.id == nearby.previous; });
+    if (it == stars.end() || !length(it->position)) return;
+    const auto& view = now.view;
+    const auto origin = outer ? Vec{} : placeOf(stand, now.mix);
+    const auto from = view.project(origin);
+    if (!from) return;
+    const auto& id = it->id;
+    const double metres = length(it->position) * most * card::kilometers * 1000;
+    const auto name = "From · " + (id == "home" ? QString("Home") : id);
+    const auto distance = scope::distance(metres);
+    const auto label = name + "   " + distance;
+    const QRectF field(8, strip() + 5, width() - 16, height() - strip() - foot() - 10);
+    const QSizeF size(g.fontMetrics().horizontalAdvance(label) + 12, g.fontMetrics().height() + 6);
+    if (field.width() < size.width() || field.height() < size.height()) return;
+
+    // A compass bearing at orbital scale becomes an exact projected
+    // segment at stellar scale. If the star is behind the eye, clip
+    // along the projection of the visible end of the same segment.
+    const auto host = outer ? view.project(it->position) : std::nullopt;
+    const auto toward = host ? host : view.project(origin + unit(it->position) * (1 / view.scale));
+    if (!toward) return;
+    QLineF line(*from, *toward);
+    if (!host && !line.isNull()) line.setLength(width() + height());
+    if (!cut(line,field)) return;
+    const auto end = line.p2();
+    const bool visible = host && field.contains(*host);
+    const double x = end.x() < field.center().x() ? end.x() + 10 : end.x() - size.width() - 10;
+    const double y = end.y() < field.center().y() ? end.y() + 9 : end.y() - size.height() - 9;
+    QRectF box(QPointF(std::clamp(x, field.left(), field.right() - size.width()),
+                       std::clamp(y, field.top(), field.bottom() - size.height())), size);
+    // Distant systems can share a screen pixel. Keep both names readable.
+    const QRectF current(*from - QPointF(9, size.height() + 7),
+                         QSizeF(g.fontMetrics().horizontalAdvance("Current system") + 23, size.height() + 16));
+    if (outer && current.intersects(box)) {
+        if (current.bottom() + size.height() < field.bottom()) box.moveTop(current.bottom());
+        else if (current.top() - size.height() > field.top()) box.moveBottom(current.top());
+    }
+    const QColor accent(look.accent), page(look.page);
+    g.save();
+    g.setPen(mixed(accent,page,.58));
+    g.drawLine(line);
+    g.setPen(accent);
+    g.setBrush(page);
+    if (visible) g.drawEllipse(end, 4, 4);
+    else if (!line.isNull()) {
+        const auto along = (end - line.p1()) / line.length();
+        const QPointF side(-along.y(),along.x());
+        for (const int i : {-1,1}) g.drawLine(end, end - along * 7 + side * (i * 3));
+    }
+    if (nearby.selected == id) g.drawRoundedRect(box,3,3);
+    else g.fillRect(box,page);
+    g.drawText(box,Qt::AlignCenter,label);
+    g.restore();
+    signHits.push_back({QPolygonF(box),id,true});
+    if (link.tell) {
+        const auto screen = mapToGlobal(box.center());
+        posts << QJsonObject{{"target",id},{"return",true},{"seen",1},{"name",name},{"far",distance},
+                             {"screen",QJsonArray{screen.x(),screen.y()}},{"tip",QJsonArray{end.x(),end.y()}},
+                             {"selected",nearby.selected == id},{"atHost",visible}};
+    }
 }
 
 // The physical width at the camera target. The ordinary orbits use the
@@ -674,12 +760,17 @@ void OrbitsPane::outerView(QPainter& g, double span) {
     if (span < 1e21) {
         const QColor page(look.page), blue(look.mode == "light" ? "#125997" : "#74bbf5");
         g.setPen(blue);
-        for (const auto& [id,star] : stars) {
+        for (const auto& [id,star,signedHost] : stars) {
             const double fraction = length(star - view.target) * metres / radius;
-            if (fraction > 1.) continue;
+            if (fraction > 1. && id != nearby.previous) continue;
+            if (signedHost && id != nearby.previous) {
+                g.setPen(id == nearby.selected ? accent : mixed(blue, page, .38));
+                segment({}, star);
+            }
             const auto p = view.project(star);
             if (!p || !field.contains(*p)) continue;
             nearby.dots.push_back({*p,id,length(star)*metres});
+            if (fraction > 1.) continue; // the return marker is separate from the radius count
             if (grid.contains(star)) grid.heights.emplace_back(id, star[1]);
             ++visible;
             if ((measuring && visible <= 8) || star[1] == plane.y)
@@ -722,6 +813,8 @@ void OrbitsPane::outerView(QPainter& g, double span) {
     orbits::planePoints(g, feet, ink);
     drawPlaneTools(g);
     nearby.paint(g,accent);
+    QJsonArray posts;
+    if (span < 1e21) drawReturn(g, posts, true);
     g.restore();
     controls(g);
     g.setPen(ink);
@@ -735,7 +828,7 @@ void OrbitsPane::outerView(QPainter& g, double span) {
     }
     if (!link.tell) return;
     const auto text = QJsonDocument(QJsonObject{{"orbits", at}, {"widthMetres", span}, {"sample", int(stars.size())},
-        {"stands", stand}, {"centred", now.centred}, {"places", reportedPlaces()},
+        {"stands", stand}, {"centred", now.centred}, {"places", reportedPlaces()}, {"posts", posts},
         {"visibleStars", visible}, {"radiusMetres", radius}, {"true", now.mix}, {"yaw", view.yaw}, {"pitch", view.pitch}}).toJson(QJsonDocument::Compact);
     if (std::exchange(told, QString::fromUtf8(text)) != QString::fromUtf8(text)) link.tell(told);
 }
@@ -960,7 +1053,7 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
 
     // Below the orbits and the bodies, which have to stay clear.
     const auto signs = signsOf(stand);
-    const auto posts = center ? drawSigns(g, signs) : QJsonArray();
+    auto posts = center ? drawSigns(g, signs) : QJsonArray();
 
     const auto passing = link.now["passing"];
     const auto pale = [&](const QString& id) { return passing.isArray() && id != at && !passing.toArray().contains(id); };
@@ -1081,6 +1174,7 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
     }
     orbits::planePoints(g, feet, ink);
     drawPlaneTools(g);
+    drawReturn(g, posts, false);
     controls(g);
     const bool stars = std::any_of(signs.begin(), signs.end(), [](const Sign& s) { return s.made; });
     const bool known = std::all_of(bodies.begin(), bodies.end(), [](const Body& b) { return b.parent.isEmpty() || b.path.known; });
@@ -1151,6 +1245,8 @@ QJsonArray OrbitsPane::reportedPlaces() const {
 const OrbitsPane::Spot* OrbitsPane::hit(QPointF p) const {
     for (auto s = spots.rbegin(); s != spots.rend(); ++s)
         if (!s->box.isNull() && s->box.contains(p)) return &*s;
+    // The return label is above bodies and belt samples, below active cards.
+    if (const auto* sign = signAt(p); sign && sign->peer && sign->id == nearby.previous) return nullptr;
     const Spot* found = nullptr;
     double least = 1e9;
     for (const auto& s : spots) {
@@ -1199,12 +1295,14 @@ void OrbitsPane::mousePressEvent(QMouseEvent* e) {
 }
 void OrbitsPane::mouseMoveEvent(QMouseEvent* e) {
     if (!pressed) {
-        if (!nearby.dots.empty() && e->position().y() > strip()) return nearby.hover(this,e);
         const auto* spot = hit(e->position());
         const auto id = spot && spot->box.isNull() ? spot->id : QString();
         const auto* sign = spot ? nullptr : signAt(e->position());
+        if (!sign && !nearby.dots.empty() && e->position().y() > strip()) return nearby.hover(this,e);
         if (spot && spot->word == "focus")
             QToolTip::showText(e->globalPosition().toPoint(), now.centred ? "Release focus to zoom at the pointer" : "Centre and lock on " + stand, this);
+        else if (sign && sign->peer && sign->id == nearby.previous)
+            QToolTip::showText(e->globalPosition().toPoint(), "Double-click to return to the previous view", this);
         else if (sign) QToolTip::showText(e->globalPosition().toPoint(), sign->id +
             (sign->peer ? "  ·  Double-click to open system" : "  ·  Double-click to open parent"), this);
         else QToolTip::hideText();
@@ -1231,8 +1329,8 @@ void OrbitsPane::mouseMoveEvent(QMouseEvent* e) {
 void OrbitsPane::mouseDoubleClickEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton || e->modifiers() || link.now["asks"] == "body") return;
     const auto* spot = hit(e->position());
-    if (nearby.pick(e->position(),true)) return;
     if (const auto* sign = signAt(e->position()); !spot && sign) return chooseSign(*sign,true);
+    if (nearby.pick(e->position(),true)) return;
     if (!spot || !spot->box.isNull() || spot->id != held || held.isEmpty()) return;
     openFramed(held);
 }
@@ -1249,6 +1347,8 @@ void OrbitsPane::mouseReleaseEvent(QMouseEvent* e) {
     setCursor(Qt::ArrowCursor);
     if (std::exchange(dragging, false)) return;
     const auto* spot = hit(e->position());
+    if (!spot && !e->modifiers())
+        if (const auto* sign = signAt(e->position())) return chooseSign(*sign,false);
     if (now.mix == 1 && now.view.scale < 8 && (!spot || spot->word.isEmpty())) {
         if (!(e->modifiers() & Qt::ControlModifier) && nearby.pick(e->position(),false)) return;
         if (!spot && !e->modifiers()) markPlane(e->position());
@@ -1267,7 +1367,6 @@ void OrbitsPane::mouseReleaseEvent(QMouseEvent* e) {
         const bool near = fitted && stand == id && shows != All;
         return pick({}), visit(id, near || !steps.contains(id) ? Alone : Main);
     }
-    if (const auto* sign = signAt(e->position()); !spot && sign) return chooseSign(*sign,false);
     if (!spot) {
         if (!e->modifiers()) markPlane(e->position());
         return pick({});
@@ -1343,11 +1442,11 @@ void OrbitsPane::resizeEvent(QResizeEvent* e) {
 }
 void OrbitsPane::contextMenuEvent(QContextMenuEvent* e) {
     QMenu menu(this);
-    nearby.menu(menu,e->pos());
+    if (!signAt(e->pos())) nearby.menu(menu,e->pos());
     if (const auto* spot = hit(e->pos()); spot && !spot->id.isEmpty()) link.menu(menu, spot->id, Link::View::Spatial), menu.addSeparator();
     else if (const auto* sign = signAt(e->pos()); !spot && sign) {
         menu.addSection(sign->id);
-        menu.addAction(sign->peer ? "Open system" : "Open parent", &menu,
+        menu.addAction(!sign->peer ? "Open parent" : sign->id == nearby.previous ? "Return to previous view" : "Open system", &menu,
                        [this, target=*sign] { chooseSign(target,true); });
         menu.addSeparator();
     }

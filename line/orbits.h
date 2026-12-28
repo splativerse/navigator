@@ -125,7 +125,7 @@ class OrbitsPane : public QWidget {
 
     std::optional<int> requestedLevel;
     int lastLevel = 12;
-    struct Neighbor { QString id; orbits::Vec position; };
+    struct Neighbor { QString id; orbits::Vec position; bool signedHost; };
     std::vector<Neighbor> stars;
     double metresAcross() const;
     void reportScope();
@@ -155,6 +155,7 @@ class OrbitsPane : public QWidget {
     double postsAt(const QString& id, double mix) const;                 // how far from a body the signs stand: just outside of the main group
     std::vector<Sign> signsOf(const QString& id) const;
     QJsonArray drawSigns(QPainter& g, const std::vector<Sign>& signs); // and what it drew, for the test
+    void drawReturn(QPainter& g, QJsonArray& posts, bool outer);
     mutable QHash<QString, bool> turned; // the signs whose words run against the arrow
     double extents(const State& s) const;                                // the scale that shows the whole system
     double scaleFor(double reach, double pitch, bool ball = false) const;

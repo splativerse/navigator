@@ -9,7 +9,7 @@
 struct Nearby {
     struct Dot { QPointF at; QString id; double metres; };
     std::vector<Dot> dots;
-    QString selected;
+    QString selected, previous;
     std::function<void(const QString&, bool)> choose;
     const Dot* hit(QPointF p) const {
         const Dot* best = nullptr;
@@ -28,7 +28,8 @@ struct Nearby {
         auto* dot = hit(e->position());
         w->setCursor(dot ? Qt::PointingHandCursor : Qt::ArrowCursor);
         if (!dot) return QToolTip::hideText();
-        QToolTip::showText(e->globalPosition().toPoint(), label(*dot) + "\nDouble-click to open system",w);
+        QToolTip::showText(e->globalPosition().toPoint(), label(*dot) + (dot->id == previous ?
+                             "\nDouble-click to return to the previous view" : "\nDouble-click to open system"),w);
     }
     bool pick(QPointF p, bool open) const {
         const auto* dot = hit(p);
@@ -40,7 +41,7 @@ struct Nearby {
     void menu(QMenu& m, QPointF p) const {
         if (const auto* dot = hit(p); dot && choose) {
             m.addSection(label(*dot));
-            m.addAction("Open system", &m, [this,id=dot->id] { choose(id,true); });
+            m.addAction(dot->id == previous ? "Return to previous view" : "Open system", &m, [this,id=dot->id] { choose(id,true); });
             m.addSeparator();
         }
     }
