@@ -946,6 +946,8 @@ void Line::publishMapping() {
         next = one.json().first().toObject();
         next.remove("file");
         next.remove("unsaved");
+        const auto centers = saved->emissionWavelengths();
+        if (!centers.isEmpty()) next["emissionWavelengthNm"] = centers;
     }
     if (std::exchange(spectralProfile,next)!=next && tell)
         tell({{"changed","spectralProfile"},{"to",next}});

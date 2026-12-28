@@ -20,6 +20,9 @@ struct Mapping {
     qsizetype begin = 0, end = 0, named = 0; // where it stands in the text of its file, and where its name does
     std::vector<Range> ranges;
     std::vector<Band> bands;
+    // Invert one saved continuous range at the Light pane's three display
+    // primaries. An empty result leaves the requested profile intact.
+    QJsonArray emissionWavelengths() const;
 };
 
 // The mappings of a text. faults: file, line, the word, and what is wrong with it. A

@@ -101,7 +101,8 @@ bool Ray::exposed(const QString& text) {
     return true;
 }
 QString Ray::lacks(const QString& setting, const QString& value) {
-    return setting == "mapping" && !value.isEmpty() && value != "eye" ? "Ray cannot draw other light yet, and shows what an eye sees." : QString();
+    return setting == "mapping" && !value.isEmpty() && value != "eye" ?
+        "Use whereami to check the active profile and any fallback in Ray." : QString();
 }
 
 // Ray prints a lot while it starts. An answer is what follows a command.

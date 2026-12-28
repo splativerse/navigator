@@ -71,7 +71,7 @@ Below the star at the left is a scale of stops. Each stop doubles the light in R
 
 Type `undo`, and watch the curve while Ray loads. The peak moves back to 504 nm, and the eye sees 39 % again.
 
-The names in the first line, such as **vegetation**, show how other light could become a picture, for example the infrared that leaves send back. **This is to look at here only.** Ray still draws what an eye sees.
+The names in the first line, such as **vegetation**, show how other light could become a picture, for example the infrared that leaves send back. Ray uses visible light for this vegetation example. Check the active mapping with `whereami`.
 
 *Why:* the curve needs nothing but the temperature of the star, which you have changed by changing its weight.
 

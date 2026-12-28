@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <cmath>
 
-static const QString plain = "eye"; // what Ray draws, and what counts as long as nobody has chosen
+static const QString plain = "eye"; // default when no mapping has been chosen
 
 // The picture, what one can take hold of in it, and what follows the hand.
 struct LightPane::Page : QWidget {
@@ -302,7 +302,7 @@ QJsonObject LightPane::question() const {
             if (m.toObject()["name"] == edited->value("name")) m = *edited;
     const auto [mode, stops] = exposure();
     return {{"body", alone ? QJsonValue("") : body["id"]}, {"star", star["id"]}, {"kelvin", value(star, "temperature")}, {"light", alone ? QJsonValue() : value(body, "light")}, {"air", air},
-            {"mapping", mapping}, {"mappings", mappings}, {"drawn", plain}, {"exposure", mode}, {"stops", held.value_or(stops)}};
+            {"mapping", mapping}, {"mappings", mappings}, {"drawn", ""}, {"exposure", mode}, {"stops", held.value_or(stops)}};
 }
 
 LightPane::~LightPane() { figure::end(drawing); }

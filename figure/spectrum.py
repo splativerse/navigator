@@ -488,10 +488,14 @@ class Light:
         g = self.g
         g.text(LEFT, y, "price", color="thin")
         g.text(X0, y, self.mapping.price())
-        if self.mapping.id != self.drawn:
+        if not self.drawn and self.mapping.id != PLAIN:
+            g.text(LEFT, y + 18, "in Ray", color="thin")
+            g.text(X0, y + 18, "This chart previews starlight. Check the active view with whereami.")
+            y += 18
+        elif self.drawn and self.mapping.id != self.drawn:
             g.text(LEFT, y + 18, "in Ray", color="thin")
             sees = "what the eye sees" if self.drawn == PLAIN else next((m.short for m in self.mappings if m.id == self.drawn), self.drawn)
-            g.text(X0, y + 18, f"Ray draws {sees}. Other mappings are for looking at here.")
+            g.text(X0, y + 18, f"Ray draws {sees}.")
             y += 18
         air = {"earth": f"The air is that of Earth{'' if self.body.lower() in ('', 'earth') else ' and stands in for the air of ' + self.body}, the sun 42 degrees up, from the table ASTM G173-03.", "none": "", "": "What the air here takes away is not known, so only the light of the star is shown."}
         sees = "arrives" if self.air else "the star sends"

@@ -425,7 +425,7 @@ A mapping says which light becomes which color, in nanometers. It is a file `NAM
   (band (at 850) (width 100) (falloff 20) (to 610)))
 ```
 
-Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `titan` and `h-alpha`. Nothing writes over them. One in one's own folder with the same name stands before them. A file with a fault is left out, and the line names the file, the line and the word. The windows get all of them as data. **They are to look at:** Ray cannot draw other light yet.
+Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `titan` and `h-alpha`. Nothing writes over them. One in one's own folder with the same name stands before them. A file with a fault is left out, and the line names the file, the line and the word. The windows get all of them as data. The Light pane previews the incident spectrum. Use `whereami` for the profile Ray actually applied.
 
 The Light editor can preview a draft while the session publishes the
 last saved profile to Ray. Try these commands in order.
@@ -440,7 +440,16 @@ set mapping eye
 
 The requested profile remains `vegetation` until the save. The session
 publishes the validated definition under `spectralProfile` without local
-paths. Ray shows the active mapping as `eye` and labels differing requests
+paths. For one continuous range within 300–2,500 nm covering all three
+display primaries, the session evaluates the inverse range at 610, 549
+and 465 nm. It sends `emissionWavelengthNm` in red, green, blue order.
+A reversed output range reverses the ordering of the samples. Drafts,
+bands and partial ranges never supply replacement centres. The default
+`eye` keeps the ordinary visible rendering path.
+
+A compatible Ray can show ground emission at these wavelengths on bare,
+airless thermal terrain with fixed exposure. The diagram still shows
+light from the star. Ray reports the active mapping and any fallback
 separately. See [recording and comparing profiles](https://github.com/splativerse/splativerse/tree/main/programs#compare-camera-and-spectral-settings).
 
 The word `mapping` changes them:
@@ -514,7 +523,7 @@ Drag the divider between the figure and the command line to resize them. Right-c
 
 **One pane is the active one, and it alone gets the keys.** A click into a pane or on its tab makes it so, and F6 changes between the line and the pane that was active before it. The active pane has a rule along its top edge and the accent color. In the others the accent is gray: the underline of the tab, the marks in the figure, the prompt and its cursor. A refused command keeps its color. In the system and light panes the arrows move a figure that does not fit. "State a value" in a menu makes the line the active one, since it asks for something to type. [active.h](active.h) does this for all panes alike.
 
-**system**, **spatial** and **light** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. One can take hold of a mapping there: of a band at its middle, its edges and its corners, of its end above, and of both ends of a range. A label at the hand says the wavelength or the width, and the colors follow at once. The numbers in the table can be typed, and the words at the upper right are those of [the line](#mappings). The line hears one command when the hand lets go. A mark at the name says that it is not saved. Ray hears of the exposure alone and goes on drawing what the eye sees, and the pane says so when another mapping is chosen.
+**system**, **spatial** and **light** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. One can take hold of a mapping there: of a band at its middle, its edges and its corners, of its end above, and of both ends of a range. A label at the hand says the wavelength or the width, and the colors follow at once. The numbers in the table can be typed, and the words at the upper right are those of [the line](#mappings). The line hears one command when the hand lets go. A mark at the name says that it is not saved. Ray receives the exposure and the last saved mapping. The chart can preview edits before you save.
 
 The Spatial pane ([orbits.h](orbits.h)) shows the system in space, with the axes of Ray: x to the right, y up, z toward the viewer.
 

@@ -116,6 +116,6 @@ The answer is `{"done": FILE}` once all files are whole, or `{"error": "why"}`.
 | `kelvin`, `light` | the temperature of the star, and the light at the body, where that of Earth is 1 |
 | `air` | `"earth"` for the table in [air.csv](air.csv), `"none"` if there is no air, `null` if nobody knows. Then the figure shows the light of the star and says so |
 | `mappings`, `mapping` | all that can be chosen, and the chosen one. A band goes to one wavelength of the screen, a range `from` two `to` two others. All in nm, and `falloff` is the slope on both sides. Of a range, the figure shows what it has room for, and a band outside of it stands in the table as beyond. A mapping that makes no sense is left out, and says why if it is chosen. `note` is a sentence below the figure. `own` adds rename and remove, `unsaved` adds save and a mark at the name |
-| `drawn` | the mapping that Ray draws, `"eye"` if left out. If another one is chosen, the figure says that Ray does not draw it |
+| `drawn` | the mapping Ray confirmed, `"eye"` if omitted. An empty string means the active profile is unknown to the chart |
 
 What an eye sees is filled, and everything else is lines. Each range beyond has a pattern and a color of its own. `python3 figure/spectrum_test.py` checks the program.

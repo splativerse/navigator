@@ -6,6 +6,20 @@
 #include <algorithm>
 #include <stdexcept>
 
+QJsonArray Mapping::emissionWavelengths() const {
+    if (unsaved || name == "eye" || ranges.size() != 1 || !bands.empty()) return {};
+    const auto& r = ranges.front();
+    if (!(r.from[0] >= 300 && r.from[0] < r.from[1] && r.from[1] <= 2500) ||
+        r.to[0] == r.to[1]) return {};
+    QJsonArray centers;
+    for (double display : {610., 549., 465.}) { // figure/spectrum.py SHOWN
+        const double t = (display - r.to[0]) / (r.to[1] - r.to[0]);
+        if (!(t >= 0 && t <= 1)) return {};
+        centers.append(r.from[0] + t * (r.from[1] - r.from[0]));
+    }
+    return centers;
+}
+
 namespace {
 struct Word { QString text; int line = 0; bool quoted = false; qsizetype begin = 0, end = 0; };
 struct Fault : std::runtime_error {

@@ -1227,7 +1227,7 @@ def light(folder):
             shows("follow undo", kelvin=there["kelvin"], light=there["light"])
             whole.type("set mapping vegetation")
             whole.type("set exposure camera -1.5")
-            places = shows("follow the settings", mapping="vegetation", exposure="camera", stops=-1.5, drawn="eye")["places"]
+            places = shows("follow the settings", mapping="vegetation", exposure="camera", stops=-1.5, drawn="")["places"]
             # What one can click is what the line takes.
             assert {p["to"] for p in places if p["what"] == "mapping"} == {"eye", "near-infrared", "vegetation", "titan", "h-alpha"}, places
             assert {p["to"] for p in places if p["what"] == "exposure"} == {"eye", "camera", "fixed"} and [(p["from"], p["to"]) for p in places if p["what"] == "stops"] == [(-10, 10)], places
@@ -1836,16 +1836,29 @@ def spectral_profiles(folder):
     (files / "manual.mapping").write_text(
         '(mapping manual "Manual" (band (at 720) (width 30) (falloff 5) (to 600)))')
     (files / "broken.mapping").write_text('(mapping broken')
+    (files / "ranges.mapping").write_text(
+        '(mapping reverse "Reverse" (range (from 700 1000) (to 640 450)))\n'
+        '(mapping partial "Partial" (range (from 700 1000) (to 480 640)))\n'
+        '(mapping outside "Outside" (range (from 700 2600) (to 450 640)))')
     events = script("""set mapping vegetation
 mapping copy vegetation forest
 mapping forest band 1 at 860
 mapping save forest
 mapping forest band 1 at 870
 set mapping manual
+set mapping near-infrared
+set mapping reverse
+set mapping partial
+set mapping outside
 set mapping eye
 """, "--settings", folder)
     saved = changed(events, "spectralProfile")
-    assert [m["name"] for m in saved] == ["eye", "vegetation", "forest", "manual", "eye"], saved
+    assert [m["name"] for m in saved] == ["eye", "vegetation", "forest", "manual",
+                                          "near-infrared", "reverse", "partial", "outside", "eye"], saved
+    assert [m["name"] for m in saved if "emissionWavelengthNm" in m] == ["near-infrared", "reverse"]
+    for m, start, width in ((saved[4], 450, 190), (saved[5], 640, -190)):
+        assert all(abs(nm - (700 + 300 * (display - start) / width)) < 1e-8
+                   for nm, display in zip(m["emissionWavelengthNm"], (610, 549, 465), strict=True))
     assert saved[2]["bands"][0]["at"] == 860 and saved[3]["bands"][0]["at"] == 720
     assert all("file" not in m and "unsaved" not in m for m in saved)
     assert "broken" not in [m["name"] for m in changed(events, "mappings")[-1]]
