@@ -82,6 +82,13 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
         if (terrain["assumedDepthM"].isDouble())
             html += "<p>Ray assumes a seabed depth of " + metres(terrain["assumedDepthM"].toDouble()) +
                     ". This value gives no information about ice thickness.</p>";
+        const auto facets = terrain["solidFacets"].toObject();
+        if (ice && facets["refractiveIndex"].isDouble() && facets["rmsSlope"].isDouble()) {
+            html += "<section><table><tr><th>Applied setting<th>Value</tr>";
+            html += tableRow({"Refractive index",valueText(facets["refractiveIndex"])});
+            html += tableRow({"RMS slope per axis",valueText(facets["rmsSlope"])});
+            html += "</table><p>The surface is stationary. Roughness affects reflections only.</p></section>";
+        }
         if (!ice) {
             html += "<section><table><tr><th>Applied setting<th>Value</tr>";
             const auto applied = [&](const char* key, const char* label, const char* unit) {
@@ -187,7 +194,7 @@ QString Survey::start() {
     for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light",
                      "gas-height","gas-column","gas-scatter","gas-absorb",
                      "surface-temperature","thermal-model","thermal-base","thermal-solar","thermal-peak","thermal-spectrum",
-                     "sea","sea-of","sea-phase","sea-density","sea-index","sea-tension"})
+                     "sea","sea-of","sea-phase","sea-density","sea-index","sea-tension","sea-rms-slope"})
         if (body->data[key].isObject()) properties[key] = body->data[key];
     QJsonObject wind;
     for (auto key : {"wind-latitude","wind-longitude","wind-east","wind-north","wind-toward","wind-speed"})

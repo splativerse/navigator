@@ -143,7 +143,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         return "The shoreline evidence belongs to another site, time or radius.";
 
     QJsonObject properties;
-    for (auto key : {"ground","air","pressure","water","sea","sea-of","sea-phase","sea-density","sea-index","sea-tension"})
+    for (auto key : {"ground","air","pressure","water","sea","sea-of","sea-phase","sea-density","sea-index","sea-tension","sea-rms-slope"})
         if (target->data.contains(key)) properties[key] = target->data[key];
     const auto host = state.nearby.isEmpty() ? QString("home") : state.nearby;
     const auto system = QFileInfo(state.seed).fileName();
