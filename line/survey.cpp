@@ -91,8 +91,30 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
             applied("refractiveIndex", "Refractive index", "");
             applied("windSpeedMps", "Wind speed", " m/s");
             applied("fetchM", "Wave fetch", " m");
+            applied("heightRmsM", "RMS wave height", " m");
+            applied("waveTimeSeconds", "Wave time", " s");
             html += "</table></section>";
+            const auto wind = terrain["seaWind"].toObject();
+            if (wind["status"] == "applied") {
+                html += QString("<p>Wind anchored at %1°, %2° toward %3°. "
+                                "One local wave spectrum applies across this scene.</p>")
+                    .arg(QString::number(wind["anchorLatitudeDeg"].toDouble(), 'f', 7),
+                         QString::number(wind["anchorLongitudeDeg"].toDouble(), 'f', 7),
+                         QString::number(wind["towardDeg"].toDouble()));
+                if (wind["edge"].toBool()) html += "<p>Fetch is a lower bound at the sample boundary.</p>";
+            } else if (terrain["fetchSource"] == "open-sea-default") {
+                if (!wind.isEmpty())
+                    html += "<p>Wind sample unavailable (" + wind["status"].toString().toHtmlEscaped() + ").</p>";
+                html += "<p>Ray assumes open water for the wave fetch.</p>";
+            }
         }
+    }
+    const auto heat = terrain["center"].toObject()["thermal"].toObject();
+    if (heat["temperatureK"].isDouble() && heat["fluxWm2"].isDouble()) {
+        html += QString("<h2>Surface emission</h2><p>At the camera footprint · %1 K · %2 W/m². "
+                        "Ideal blackbody model. The surface also reflects starlight.</p>")
+            .arg(QString::number(heat["temperatureK"].toDouble(), 'g', 6),
+                 QString::number(heat["fluxWm2"].toDouble(), 'g', 6));
     }
     html += "<h2>Body properties</h2><p>These graph estimates apply to the whole body. "
             "The rendered terrain can differ in scale and composition.</p>"
@@ -101,6 +123,11 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
     for (auto it=properties.begin(); it!=properties.end(); ++it) {
         const auto p = it.value().toObject();
         QString value = p["value"].toVariant().toString();
+        if (p["value"].isArray()) {
+            QStringList components;
+            for (const auto x : p["value"].toArray()) components << x.toVariant().toString();
+            value = components.join(", ");
+        }
         if (!value.isEmpty()) value = (value+" "+p["unit"].toString()).trimmed();
         const auto note = p["none"].toString(p["note"].toString());
         html += tableRow({it.key(),value.isEmpty() ? "—" : value,p["origin"].toString(),note});
@@ -145,11 +172,16 @@ QString Survey::start() {
     file = line.world.file;
     QJsonObject properties;
     for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light",
+                     "surface-temperature","thermal-model","thermal-base","thermal-solar","thermal-peak","thermal-spectrum",
                      "sea","sea-of","sea-phase","sea-density","sea-index","sea-tension"})
         if (body->data[key].isObject()) properties[key] = body->data[key];
+    QJsonObject wind;
+    for (auto key : {"wind-latitude","wind-longitude","wind-east","wind-north","wind-toward","wind-speed"})
+        if (body->data[key].isObject()) wind[key] = body->data[key];
     report = {{"body",body->id},{"host",line.state.nearby},{"system",QFileInfo(line.state.seed).fileName()},
               {"hostId",line.state.nearby.isEmpty() ? QString("home") : line.state.nearby},
               {"clock",observer.current()["clock"]},{"properties",properties},{"notes",QJsonArray::fromStringList(line.world.said)}};
+    if (!wind.isEmpty()) report["windObservation"] = wind;
     deadline.start(5000);
     programs.started(SessionPrograms::Work::Survey);
     return {};

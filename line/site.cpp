@@ -71,7 +71,19 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
               + "   Density " + reading(point["bodies.sea-density"].toObject())
               + "   Index at 589 nm " + reading(point["bodies.sea-index"].toObject())
               + "   Tension " + reading(point["bodies.sea-tension"].toObject());
-    } else local = "Local sea coverage · " + reading(coverage);
+    } else {
+        const auto terrain = point["ray.terrain.sea-covered"].toObject();
+        const auto wet = terrain["value"];
+        if (wet == 0 || wet == 1) {
+            local = wet == 1 ? "Rendered terrain · sea here" : "Rendered terrain · dry here";
+            const auto evidence = result["shoreline"].toObject();
+            if (wet == 1 && evidence["depthM"].isDouble())
+                local += QString(" · depth %1 m").arg(evidence["depthM"].toDouble(), 0, 'f', 2);
+            if (evidence["cellM"].isDouble())
+                local += QString(" · %1 m filter").arg(evidence["cellM"].toDouble());
+            local += "   Physical coverage unresolved.";
+        } else local = "Local sea coverage · " + reading(coverage);
+    }
     QString whole = "Whole body · sea fraction " + reading(properties["sea"].toObject());
     if (sea != 1 && properties["sea-phase"].toObject()["value"].isString())
         whole += "   Reference phase " + reading(properties["sea-phase"].toObject());
