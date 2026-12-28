@@ -295,7 +295,10 @@ void Ray::sampledView(QJsonObject view) {
     }
     // The new scene owns its physical epoch and terrain. timeSeconds and
     // paused are local track state, independent of the physical clock.
-    for (const auto key : {"scene","epochSeconds","terrain","sceneSerial","epochScope","sceneEpochSeconds"}) view.remove(key);
+    // A full moving sphere receipt can exceed the camera token budget.
+    // The destination supplies its own sky and sphere bindings.
+    for (const auto key : {"scene","epochSeconds","terrain","sceneSerial","epochScope","sceneEpochSeconds","distant","farLights"})
+        view.remove(key);
     // Preserve just the datum for Ray to validate against the new scene.
     const auto radius = terrain.toObject().value("referenceRadiusM");
     if (radius.isDouble()) view["terrain"] = QJsonObject{{"referenceRadiusM",radius}};

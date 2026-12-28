@@ -101,7 +101,10 @@ def resolve_surface(host, client):
     camera = json.loads(base64.urlsafe_b64decode(token + "==="))
     expected = json.loads(host.read("view.json") or "{}").get("position", [1,2,3])
     assert camera["position"] == expected and camera["rolled"] and camera["timeSeconds"] == 4.5
-    assert not {"scene", "sceneSerial", "epochSeconds", "epochScope", "sceneEpochSeconds"}.intersection(camera)
+    assert camera["forward"] == [1, 0, 0] and camera["up"] == [0, 0, 1] and camera["focalLengthMm"] == 48
+    assert len(token) <= 32768
+    assert not {"scene", "sceneSerial", "epochSeconds", "epochScope", "sceneEpochSeconds",
+                "distant", "farLights"}.intersection(camera)
     return scene
 
 
