@@ -24,6 +24,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   focus with `./splat journey prompt`. Use `./splat journey recovery` to
   compare a rendered camera across processes. Keep observer checkpoints
   separate from selection and from the held route in Passage.
+- Resolve point irradiance through the sampler capability. Keep site
+  reports usable without renderer scenes. Check explicit zero, missing
+  values, invalid units and a legacy sampler with the site test.
 - Keep the session clock independent of Ray tracks and flight duration.
   Preserve explicit zero and authored lighting as distinct states. Run
   `ctest --test-dir build -R '^clock$'` with matching Bodies tools after
