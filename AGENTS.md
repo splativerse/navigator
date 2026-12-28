@@ -15,6 +15,10 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   ordering, waits and cleanup. SessionPrograms connects completions to it.
   Add commands through the dispatcher and update help, completion, tests
   and the programming guide together. Keep observation sockets read-only.
+- Publish only completed search pages. Preserve both the provider values
+  and the formatted table. Saved records must never supply commands or
+  replace the live search cursor. Exercise saved_search and nearby_search
+  in line/test.py with isolated settings.
 - Interactive clients can connect before any bodies arrive. Handle an
   empty snapshot and incremental updates. Keep provider work off the GUI
   thread and check `./splat journey startup --generation-delay 3` from

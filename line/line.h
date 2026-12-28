@@ -6,6 +6,7 @@
 #include "passage.h"
 #include "ray.h"
 #include "settings.h"
+#include "search_log.h"
 #include "session_controls.h"
 #include "clock_playback.h"
 #include "session_log.h"
@@ -49,6 +50,7 @@ class Line {
     QString clockText() const;
     void adoptSample(Line& staged, const QJsonObject& frame = {});
     QStringList systemParts; // optional generator parts, fixed for the session
+    SearchLog searchLog;
     std::function<void(const QJsonObject&)> clockChanged;
     QJsonObject debris; // bounded member samples by belt, separate from catalogue rows
     QJsonObject positions; // epoch-specific orbital positions for published snapshots

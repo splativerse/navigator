@@ -35,6 +35,7 @@ bool ProviderJob::needed(const Line& line, const QStringList& words) {
 ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject& session) : words(std::move(input)) {
     staged.clock = line.clock;
     staged.systemParts = line.systemParts;
+    if (words.first() == "find") staged.searchLog = line.searchLog;
     if (words.first() == "clock") {
         refusal = line.clockBlocked();
         if (words.size() == 2 && words[1] == "play") {
@@ -126,6 +127,8 @@ void ProviderJob::prepare() {
     else if (words.first() == "cross") refusal = staged.crossing(staged, words[1] == "resume", plan);
     else if (words.first() == "keep" || words.first() == "snapshot") refusal = staged.prepareExport(words, output);
     else refusal = staged.find(words.first())->run(words, result);
+    if (words.first() == "find" && refusal.isEmpty() && words.value(1) != "save" && words.value(1) != "read")
+        staged.searchLog.capture(words, staged.systemParts, staged.answer);
 }
 
 bool ProviderJob::finish(Line& line, const QString& from, const QString& pane, const QString& typed, bool cancelled, bool moreEdits) {
@@ -137,7 +140,7 @@ bool ProviderJob::finish(Line& line, const QString& from, const QString& pane, c
     }
     // Publication is the commit point. An interrupt arriving after the
     // rename must not report a successful export as cancelled.
-    return line.finish(words, from, pane, typed, cancelled && !output.published ? "Command cancelled." : refusal,
+    return line.finish(words, from, pane, typed, cancelled && !output.published && !staged.searchLog.published ? "Command cancelled." : refusal,
                        [&](QString& said) { return apply(line, said, moreEdits); });
 }
 
@@ -193,6 +196,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     line.answer = std::move(staged.answer);
     line.news << staged.news;
     if (verb == "find") line.nextPage = std::move(staged.nextPage);
+    if (verb == "find") line.searchLog.latest = std::move(staged.searchLog.latest);
     if (verb == "why" || verb == "find" || verb == "tool" || verb == "site") return {};
     if (verb == "at" || verb == "up") {
         line.focusOn(staged.state.at);

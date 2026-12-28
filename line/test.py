@@ -266,6 +266,37 @@ def value(lines, body, name):
     return next(b for b in changed(lines, "bodies")[-1] if b["id"] == body)[name]
 
 
+def saved_search():
+    def results(events):
+        return [e["details"] for e in all_of(events, "entry") if "search" in e.get("details", {})]
+
+    run = script("find 100 kind=planet gravity>0\nfind save control\nfind near 5 2 star.class=M kind=belt\nfind save belts\nfind near more\n")
+    many, belts, next_belts = results(run)
+    search = many["search"]
+    assert search["examined"] == search["lastSeed"] == 100 and search["firstSeed"] == 1
+    assert search["truncated"] and search["completed"] and len(search["results"]) == 200 < search["matches"]
+    assert search["results"][0]["units"]["gravity"] == "m/s2" and len(search["generatorSha256"]) == 64
+    assert all(r["id"] == r["frame"] for r in search["results"])
+    assert belts["search"]["results"][0]["host"] == belts["rows"][0][0]
+    assert next_belts["search"]["offset"] == 2
+    folder = Path(REMEMBERED.name, "searches")
+    path = folder / "control.json"
+    assert path.stat().st_mode & 0o077 == 0
+    reopened = script("find read control\nfind read belts\n")
+    assert len(changed(reopened, "bodies")) == 1
+    for live, saved in zip([many, belts], results(reopened), strict=True):
+        assert live["search"] == saved["search"] and live["rows"] == saved["rows"] and "clicks" not in saved
+    original = path.read_bytes()
+    failures = script("find 1 kind=planet\nfind save control\nfind save ../escape\nfind read missing\n", code=1)
+    assert len(all_of(failures, "refused")) == 3 and path.read_bytes() == original
+    broken = json.loads(original)
+    broken["rows"][0].append("extra")
+    (folder / "broken.json").write_text(json.dumps(broken))
+    assert all_of(script("find read broken\n", code=1), "refused")
+    empty = results(script("find 1 gravity>100000\nfind save empty\nfind read empty\n"))
+    assert len(empty) == 2 and empty[0]["search"]["matches"] == 0 and empty[1]["search"] == empty[0]["search"]
+
+
 def nearby_search():
     def pages(events):
         return [e["details"] for e in all_of(events, "entry") if "search" in e.get("details", {})]
@@ -2007,6 +2038,7 @@ def main():
     typed_values()
     by_text()
     nearby_search()
+    saved_search()
     without_the_others()
     names_from_here()
     names_from_unix()

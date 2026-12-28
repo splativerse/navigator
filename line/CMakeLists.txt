@@ -1,5 +1,5 @@
 find_package(spdlog REQUIRED)
-add_executable(ray_line main.cpp session_log.cpp automation.cpp passage.cpp session_programs.cpp neighbors.cpp surface.cpp session_controls.cpp session_sockets.cpp graph_query.cpp line.cpp lists.cpp find.cpp entries.cpp filter.cpp mapping.cpp edits.cpp settings.cpp ray.cpp ray_words.cpp screen.cpp prompt.cpp)
+add_executable(ray_line main.cpp session_log.cpp automation.cpp passage.cpp session_programs.cpp neighbors.cpp surface.cpp session_controls.cpp session_sockets.cpp graph_query.cpp line.cpp lists.cpp find.cpp search_log.cpp entries.cpp filter.cpp mapping.cpp edits.cpp settings.cpp ray.cpp ray_words.cpp screen.cpp prompt.cpp)
 target_sources(ray_line PRIVATE clock_focus.cpp clock_browse.cpp provider_job.cpp session_tools.cpp site.cpp)
 target_compile_definitions(ray_line PRIVATE NAVIGATOR_ROOT="${PROJECT_SOURCE_DIR}")
 target_sources(ray_line PRIVATE survey.cpp observer.cpp session_pose.cpp focus_frame.cpp)

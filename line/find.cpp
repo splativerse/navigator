@@ -26,6 +26,7 @@ std::vector<std::pair<QString, QString>> Line::kinds() const {
 }
 
 QString Line::findBodies(QStringList asked, QString& said) {
+    if (asked.value(0) == "save" || asked.value(0) == "read") return searchLog.fileCommand(asked, said, answer);
     if (asked.value(0) == "near") return findNearby(asked.mid(1), said);
     int count = usual;
     bool number = false;
@@ -50,13 +51,20 @@ QString Line::findBodies(QStringList asked, QString& said) {
     std::vector<QStringList> rows;
     QStringList clicks, columns;
     QJsonObject counts;
+    QJsonArray hits, totals;
     const auto systems_ = count == 1 ? QString("1 system") : many(count) + " systems";
     for (const auto& line : ran.out.split('\n')) {
         const auto o = QJsonDocument::fromJson(line).object();
         if (o.contains("query")) {
             counts = o;
+            if (counts["looked"].toInt() != count || counts["bodies"].toInt(-1) < 0) return "Incomplete system search.";
+            totals << counts;
             if (all) rows.push_back({o["query"].toString(), many(o["bodies"].toDouble()), many(o["systems"].toDouble()), o["conditions"].toString()}), clicks << "find " + (count == usual ? QString() : QString::number(count) + " ") + o["query"].toString();
         } else if (o.contains("found")) {
+            if (hits.size() >= listed || o["id"].toString().isEmpty() || !o["seed"].isDouble()) return "Invalid system search result.";
+            auto hit = o;
+            hit["frame"] = o["id"];
+            hits << hit;
             const auto values = o["values"].toObject();
             if (columns.isEmpty()) {
                 columns = {"seed", "body", "kind"};
@@ -70,10 +78,21 @@ QString Line::findBodies(QStringList asked, QString& said) {
             rows.push_back(row), clicks << "seed " + seed + " " + id;
         }
     }
-    if (all) return rowsAre(many(double(known.size())) + " kinds in " + systems_, {"kind", "bodies", "systems", "conditions"}, rows, clicks, int(rows.size()), said), QString();
+    if (totals.size() != (all ? int(known.size()) : 1) ||
+        hits.size() != (all ? 0 : std::min(listed, counts["bodies"].toInt()))) return "Incomplete system search.";
+    QJsonObject search{{"scope","seeds"}, {"firstSeed",1}, {"lastSeed",count}, {"examined",count},
+                       {"queries",totals}, {"results",hits}, {"truncated",!all && counts["bodies"].toInt() > listed}};
+    if (all) {
+        rowsAre(many(double(known.size())) + " kinds in " + systems_, {"kind", "bodies", "systems", "conditions"}, rows, clicks, int(rows.size()), said);
+        answer.details["search"] = search;
+        return {};
+    }
     const double bodies_ = counts["bodies"].toDouble();
     const auto name = of.isEmpty() ? QString() : " of the kind " + of;
     rowsAre(bodies_ ? many(bodies_) + (bodies_ == 1 ? " body" : " bodies") + name + " in " + many(counts["systems"].toDouble()) + " of " + systems_ + (bodies_ > listed ? ", the first " + many(listed) + " in the list" : "") : "No body" + name + " in " + systems_ + ".", columns, rows, clicks, 12, said);
+    search["matches"] = counts["bodies"];
+    search["conditions"] = counts["conditions"];
+    answer.details["search"] = search;
     return {};
 }
 
@@ -149,19 +168,25 @@ QString Line::findNearby(QStringList args, QString& said) {
     std::vector<QStringList> rows;
     QStringList clicks;
     int matches = 0;
+    QJsonArray hits;
     for (int i = begin; i < end; ++i) {
         if (QThread::currentThread()->isInterruptionRequested()) return "Command cancelled.";
         const auto& [pc,id] = candidates[i];
         const auto host = catalogue.hosts.value(id).system;
         State target;
         if (auto why = hostState(id,target); !why.isEmpty()) return why;
-        const auto add = [&](const QString& body, const QStringList& values) {
+        const auto add = [&](const QString& body, const QStringList& values, QJsonObject hit) {
             if (++matches > listed) return;
+            hit["frame"] = body;
+            hit["host"] = id;
+            hit["distancePc"] = pc;
+            hit["starClass"] = host["class"];
+            hits << hit;
             rows.push_back(QStringList{id,QString::number(pc,'g',6),host["class"].toString()} + values);
             clicks << "near " + id + " " + body + " @" + catalogue.revision;
         };
         if (hostsOnly) {
-            add("star", {});
+            add("star", {}, {{"seed",host["seed"]},{"id","star"},{"kind","star"}});
             continue;
         }
         // --find with only a seed scans unrelated systems starting at 1.
@@ -169,6 +194,7 @@ QString Line::findNearby(QStringList args, QString& said) {
         const auto ran = make(target, {"--find",predicate,"--most",QString::number(listed)});
         if (ran.code) return id + " · " + QString::fromUtf8(ran.error).trimmed();
         QJsonObject counts;
+        int received = 0;
         for (const auto& line : ran.out.split('\n')) {
             const auto o = QJsonDocument::fromJson(line).object();
             if (o.contains("query")) counts = o;
@@ -177,9 +203,11 @@ QString Line::findNearby(QStringList args, QString& said) {
             const auto body = o["id"].toString();
             QStringList row{body,o["kind"].toString()};
             for (const auto& name : fields) row << written(o["values"].toObject()[name]);
-            add(body, row);
+            add(body, row, o);
+            ++received;
         }
         if (counts["looked"].toInt() != 1) return "Expected a single generated system for " + id;
+        if (received != std::min(listed, counts["bodies"].toInt(-1))) return "Incomplete search for " + id;
         matches += std::max(0, counts["bodies"].toInt() - listed);
     }
     const bool completeVolume = origin.distance + radius <= catalogue.completePc;
@@ -192,6 +220,7 @@ QString Line::findNearby(QStringList args, QString& said) {
     if (more) summary += " Continue with find near more.";
     rowsAre(summary, columns + fields, rows, clicks, 12, said);
     answer.details["search"] = QJsonObject{
+        {"scope","nearby"}, {"results",hits},
         {"catalogue",QString::number(*signsOf)}, {"revision",catalogue.revision}, {"center",center},
         {"radiusPc",radius}, {"completeVolume",completeVolume}, {"conditions",predicate},
         {"hostLimit",limit}, {"eligible",eligible}, {"offset",begin}, {"examined",end-begin},

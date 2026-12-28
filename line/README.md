@@ -354,6 +354,14 @@ To [search around the current star](neighborhood-search.md), try `find near 5 16
 
 **Explore → Find worlds in 300 systems** opens a table of generated kinds. Choose a kind and open a result to inspect its diagram. The terminal offers the same search as `find 300 kinds` and accepts custom conditions such as `find 300 sea>.9 water=liquid`. [Follow an example from discovery to flight](navigation.md#find-another-world-like-this-one).
 
+Use `find save NAME` to keep the last completed search page in
+`searches/NAME.json` under the private settings directory. Choose a new
+name of up to 64 letters, digits, hyphens or underscores, starting with
+a letter or digit. `find read NAME` opens a read-only table in any later
+session. It leaves the current selection, observer and live search cursor
+alone. A changed or missing generator raises a warning. Reopen the record
+as data only, even when it matches the current generator.
+
 Choose **Explore → Planet types** to load the Bodies demonstration system, or start it directly with `./splat kinds`. This replaces the current local system. The CLI also supports `load kinds` and `undo`. Select a thumbnail to inspect the data, then click a value such as water to see its derivation. Double-click the body to open its diagram. The thumbnail is an estimate. Ray support varies by body and the mapped coastlines can differ.
 
 ### Browse a graph frame

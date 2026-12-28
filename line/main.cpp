@@ -253,6 +253,8 @@ int main(int argc, char** argv) {
         return ran(program, arguments.contains("--rules") ? arguments : arguments + selected, input);
     };
     const auto source = QStandardPaths::findExecutable(options.value("generator"));
+    line.searchLog.folder = settings.folder();
+    line.searchLog.generator = source;
     const auto sampler = options.isSet("sampler") ? options.value("sampler")
         : source.isEmpty() ? QString() : QFileInfo(source).absoluteDir().filePath("sample");
     // The map and a selected point can ask concurrently. Share one lazy
