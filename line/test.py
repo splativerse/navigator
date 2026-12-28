@@ -1410,6 +1410,17 @@ def flights(folder):
         assert len([a for a in inside() if a[0] == "fly-to"]) == 2
 
 
+def standpoints():
+    events = script("why star.map\nwhy p4.map\nwhy p12.map\n")
+    info = {e["command"]: e["details"]["standpoint"] for e in ended(events)
+            if e["command"].startswith("why ")}
+    assert info["why star.map"]["profile"] == "photosphere"
+    assert info["why p4.map"]["profile"] == "envelope"
+    assert info["why p4.map"]["surface"] == "absent"
+    assert "climate" in info["why p12.map"]["layers"]
+    assert not changed(events, "loading") and not all_of(events, "ray")
+
+
 def anywhere(folder):
     """go takes any latitude and longitude, and finds the ground there by what Ray says."""
     refused = all_of(script("go p12 31.5 N\ngo p12 95 N 14 W\ngo 31.5 N 14 W\ngo p12 3 N 4 E high\ngo p12 3 N 4 S\ngo p12 31,5 14 7\ngo p4 3 N 4 E\n", code=1), "refused")
@@ -1778,6 +1789,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
+    standpoints()
     for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, startup, providers, slow_export, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))

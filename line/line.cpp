@@ -266,10 +266,10 @@ Line::Line() {
              for (const auto& row : differences(old, {w[1], shown}, w[1] + "." + w[2])) said += "\n" + row;
              return {};
          }},
-        {"why", "why BODY.PROPERTY", "Explain how a property was determined. Use why BODY.map to inspect the source of a surface map.", value,
+        {"why", "why BODY.PROPERTY", "Explain how a property was determined. Use why BODY.map for Standpoint, available layers and model limits.", value,
          [this](const QStringList& w, QString& said) -> QString {
              if (!body(w[1])) return "There is no body " + w[1] + ".";
-             if (w[2] == "map" && mapped(w[1])) return surface(data(), w[1], said);
+             if (w[2] == "map" && mapped(w[1])) return surface(data(), w[1], said, answer.details);
              const auto ran = make(state, {"--why", w[1] + "." + w[2]});
              said = QString::fromUtf8(ran.out).trimmed();
              return ran.code ? QString::fromUtf8(ran.error).trimmed() : QString();
@@ -1048,7 +1048,7 @@ QString Line::reach(const QString& name) const {
     return here;
 }
 bool Line::has(const QString& id, const QString& property) const { return body(id) && (properties[body(id)->kind].contains(property) || (property == "map" && mapped(id))); }
-bool Line::mapped(const QString& id) const { return surface && body(id) && (body(id)->kind == "planet" || body(id)->kind == "moon"); }
+bool Line::mapped(const QString& id) const { return surface && body(id); }
 
 QString Line::whole(QStringList& all) const {
     const auto* word = all.size() > 1 ? find(all[0]) : nullptr;

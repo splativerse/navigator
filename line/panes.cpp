@@ -607,7 +607,7 @@ ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), t
         const auto* row = rows->itemAt(at);
         if (!row) return;
         const auto key = row->data(0, Qt::UserRole + 1).toString();
-        if (key.isEmpty()) return;
+        if (key.isEmpty() || key == "map") return;
         const auto name = subject() + "." + key;
         QMenu menu(this);
         menu.addSection(name);
@@ -638,7 +638,7 @@ void ValuesPane::explain(const QString& property) {
         return explanation->hide();
     }
     requested = query;
-    explanation->setPlainText("Reading " + property + "…");
+    explanation->setPlainText(property == "map" ? "Reading Standpoint…" : "Reading " + property + "…");
     explanation->show();
     link.send(query, "values");
 }
@@ -683,6 +683,10 @@ void ValuesPane::show() {
             for (int column = 0; column < 3; ++column)
                 row->setToolTip(column, "Why " + name + "?  " + (none ? v["none"].toString() : origin));
         };
+        auto* standpoint = new QTreeWidgetItem(rows, {"Standpoint", "View"});
+        standpoint->setData(0, Qt::UserRole + 1, "map");
+        standpoint->setForeground(1, QColor(resting ? look.thin : look.accent));
+        standpoint->setToolTip(0, "Show available measurements, map layers and model limits");
         auto names = knownFirst(body.keys());
         // Keep the surface and the interior distinct. The provider owns
         // applicability, units, limits and the reason for a missing value.

@@ -142,6 +142,19 @@ The terminal can run the same search with `find 300 kinds` and `find 300 lakes`,
 
 Use **Explore → Planet types** for authored comparison cases. This answers a different question. A sample may contain no hot giants, while the comparison system deliberately includes one.
 
+## Inspect any body
+
+Select **Inspect → Standpoint** in a body card to see what the provider
+can describe. In system 190 try the star, p4 and p12. A star has a
+photosphere, p4 has a hydrogen envelope and p12 has ground. A belt or
+ring describes a population within an annulus. Only some profiles
+have surface maps. Opening this explanation keeps Ray in place.
+
+The same query works in the terminal as `why p4.map`. Session clients
+can read `entry.details.standpoint` for the profile, available layers,
+facts with units, provenance and missing values, and model limitations.
+Older providers can return only the map explanation.
+
 ## Inspect a surface in both windows
 
 ![The unrolled p12 surface and the star's night side](../media/standpoint-night.png)

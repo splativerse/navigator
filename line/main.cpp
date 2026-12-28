@@ -387,14 +387,25 @@ int main(int argc, char** argv) {
         };
     };
     // What the words under a map say in short.
-    line.surface = [regions=options.value("regions")](const QJsonArray& bodies, const QString& of, QString& said) -> QString {
+    line.surface = [regions=options.value("regions")](const QJsonArray& bodies, const QString& of, QString& said, QJsonObject& details) -> QString {
         QByteArray lines;
         for (const auto& b : bodies) lines += json(b.toObject());
         const auto answer = ran(regions, {of}, lines);
         const auto o = QJsonDocument::fromJson(answer.out).object();
         if (o.isEmpty()) return "The map cannot be read: " + QString::fromUtf8(answer.error).trimmed();
         QStringList rows;
-        for (const auto& r : o[o["reasons"].toArray().isEmpty() ? "says" : "reasons"].toArray()) rows << r.toString();
+        const auto info = o["standpoint"].toObject();
+        if (!info.isEmpty()) {
+            details["standpoint"] = info;
+            rows << info["summary"].toString();
+            QStringList layers;
+            for (const auto layer : info["layers"].toArray()) layers << layer.toString();
+            if (!layers.isEmpty()) rows << "Map layers include " + layers.join(", ") + ".";
+            for (const auto limit : info["limitations"].toArray()) rows << limit.toString();
+        }
+        if (info.isEmpty() || !info["layers"].toArray().isEmpty())
+            for (const auto& r : o[o["reasons"].toArray().isEmpty() ? "says" : "reasons"].toArray()) rows << r.toString();
+        rows.removeDuplicates();
         said = rows.join('\n');
         return {};
     };
