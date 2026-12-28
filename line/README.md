@@ -528,10 +528,14 @@ It takes Ray and its `tools/explainer` from the folder `ray` beside this reposit
 
 [prompt.cpp](prompt.cpp) is a copy of the prompt in Ray's terminal, and [letters.h](letters.h) takes its letters from the folder figure.
 
-## What it does not do yet
+## Surface and travel limits
 
-- `go` jumps. Ray shows only its own planet, which stands in for every body with ground.
-- There is no standpoint map of a generated body.
+`go` jumps to a view. A crossing between stars uses a separate flight
+scene. Standpoint profiles describe generated bodies even when there is
+no exposed surface. Dry relief can supply both the map and Ray. Ray
+uses its own reference radius and adds local detail. Wet worlds can
+have substitute coasts. Use **Inspect → Standpoint** or `why ID.map`
+to see the available layers and limitations.
 
 ## Interrupt a crossing
 
