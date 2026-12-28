@@ -11,6 +11,7 @@
 #include <QMouseEvent>
 #include <QMenu>
 #include <QScrollArea>
+#include <QTreeWidget>
 #include <cstdio>
 
 int main(int argc, char** argv) {
@@ -129,6 +130,30 @@ int main(int argc, char** argv) {
     link.now["asks"] = "body", click(there);
     const bool answers = until([&] { return heard.contains("p4"); }); // the line of an earlier click may come first
     check(answers && card.isEmpty(), "a click does not answer: " + heard.join(", "));
+
+    // The inspector separates an unsupported case, a genuine zero and a
+    // value the provider never offered. Labels still address graph keys.
+    link.now["bodies"] = QJsonArray{
+        QJsonObject{{"id","a"}, {"water", QJsonObject{{"value","frozen"}}},
+                    {"buried-water", QJsonObject{{"value","possible"},{"note","limited model"}}},
+                    {"heat-tide", QJsonObject{{"value",0},{"unit","W/m2"},{"origin","follows"}}}},
+        QJsonObject{{"id","b"}, {"buried-water", QJsonObject{{"value",QJsonValue::Null},{"none","pressure limit"}}}},
+        QJsonObject{{"id","c"}, {"water", QJsonObject{{"value","frozen"}}}}};
+    ValuesPane inspector(link, look);
+    inspector.highlight("a");
+    auto* rows = inspector.findChild<QTreeWidget*>();
+    const auto row = [&](const QString& title) { return rows->findItems(title, Qt::MatchExactly).value(0); };
+    auto* buried = row("Buried water");
+    auto* tide = row("Tidal heat");
+    check(row("Surface water") && buried && buried->text(1) == "possible" && row("limited model"), "separate interior estimate");
+    check(tide && tide->text(1) == "=0" && tide->text(2) == "W/m2", "zero flux retains its unit");
+    if (buried) rows->itemClicked(buried, 0);
+    check(until([&] { return heard.contains("@values why a.buried-water"); }), "inspect by provider key");
+    inspector.highlight("b");
+    buried = row("Buried water");
+    check(buried && buried->text(1) == "unknown" && row("pressure limit") && !row("limited model"), "provider limit follows selection");
+    inspector.highlight("c");
+    check(!row("Buried water") && !row("pressure limit") && row("water"), "provider without ice estimates");
     if (!bad) printf("A click into the figure keeps a card, and its words lead on.\n");
     return bad ? 1 : 0;
 }

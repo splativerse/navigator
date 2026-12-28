@@ -25,6 +25,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -599,12 +600,14 @@ ValuesPane::ValuesPane(Link& link, const Look& look) : link(link), look(look), t
     rows->setHeaderLabels({"Explain", "Value", "Unit"});
     connect(rows, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* row) {
         if (row->data(0, Qt::UserRole).toBool()) return whole = !whole, QTimer::singleShot(0, this, [this] { show(); });
-        explain(row->text(0));
+        if (const auto key = row->data(0, Qt::UserRole + 1).toString(); !key.isEmpty()) explain(key);
     });
     connect(rows, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& at) {
         const auto* row = rows->itemAt(at);
-        if (!row || row->data(0, Qt::UserRole).toBool()) return;
-        const auto name = subject() + "." + row->text(0);
+        if (!row) return;
+        const auto key = row->data(0, Qt::UserRole + 1).toString();
+        if (key.isEmpty()) return;
+        const auto name = subject() + "." + key;
         QMenu menu(this);
         menu.addSection(name);
         menu.addAction("State it", [this, name] { this->link.send("state " + name, "values"); if (this->link.typing) this->link.typing(); });
@@ -664,18 +667,63 @@ void ValuesPane::show() {
     for (const auto& b : link.now["bodies"].toArray()) {
         const auto body = b.toObject();
         if (body["id"] != at) continue;
-        int left = 0;
-        for (const auto& name : knownFirst(body.keys())) {
+        const auto property = [&](const QString& name, const QString& label = {}) {
             const auto v = body[name].toObject();
-            if (!body[name].isObject()) continue;
-            if (!whole && !known.contains(name) && v["origin"] != "stated") { ++left; continue; }
             const auto origin = v["origin"].toString();
             const bool none = v["value"].isNull() || v["value"].isUndefined();
-            const auto value = none ? "-" : v["value"].isString() ? v["value"].toString() : QString::number(v["value"].toDouble(), 'g', 5);
             // The signs of the figure.
-            auto* row = new QTreeWidgetItem(rows, {name, (none ? "" : origin == "drawn" ? "*" : origin == "follows" ? "=" : "") + value, v["unit"].toString()});
+            QString value = label.isEmpty() ? "-" : "unknown";
+            if (!none) {
+                value = origin == "drawn" ? "*" : origin == "follows" ? "=" : "";
+                value += v["value"].isString() ? v["value"].toString() : QString::number(v["value"].toDouble(), 'g', 5);
+            }
+            auto* row = new QTreeWidgetItem(rows, {label.isEmpty() ? name : label, value, none ? QString() : v["unit"].toString()});
+            row->setData(0, Qt::UserRole + 1, name);
             for (int column = 0; column < 3; ++column)
                 row->setToolTip(column, "Why " + name + "?  " + (none ? v["none"].toString() : origin));
+        };
+        auto names = knownFirst(body.keys());
+        // Keep the surface and the interior distinct. The provider owns
+        // applicability, units, limits and the reason for a missing value.
+        if (body["heat-below"].isObject() || body["buried-water"].isObject()) {
+            const auto caption = [&](QString line, const QString& color) {
+                // Spanned rows only get the combined width of the three
+                // content-sized columns. Wrap at a word in the fixed font.
+                for (int start = 0; line.size() - start > 28;) {
+                    const int end = line.lastIndexOf(' ', start + 28);
+                    if (end <= start) break;
+                    line[end] = '\n';
+                    start = end + 1;
+                }
+                auto* row = new QTreeWidgetItem(rows, {line});
+                row->setFirstColumnSpanned(true);
+                row->setForeground(0, QColor(color));
+            };
+            caption("Water and heat estimates", look.accent);
+            QStringList notes;
+            for (const auto& [key, label] : std::initializer_list<std::pair<QString,QString>>{
+                    {"water","Surface water"}, {"buried-water","Buried water"}, {"ice-shell","Ice shell"},
+                    {"ice-column","Ice inventory"}, {"heat-below","Heat flux"}, {"heat-rock","Rock heat"}, {"heat-tide","Tidal heat"}}) {
+                if (!body[key].isObject()) continue;
+                property(key, label);
+                names.removeAll(key);
+                for (const auto* reason : {"none", "note"}) {
+                    const auto text = body[key].toObject()[reason].toString();
+                    // A derived value may already include an input's reason.
+                    if (text.isEmpty() || std::any_of(notes.cbegin(), notes.cend(), [&](const auto& note) {
+                            return note == text || note.endsWith(", " + text);
+                        })) continue;
+                    notes << text;
+                    caption(text, look.thin);
+                }
+            }
+            caption("Other properties", look.accent);
+        }
+        int left = 0;
+        for (const auto& name : names) {
+            if (!body[name].isObject()) continue;
+            if (!whole && !known.contains(name) && body[name].toObject()["origin"] != "stated") { ++left; continue; }
+            property(name);
         }
         auto* more = new QTreeWidgetItem(rows, {whole ? "fewer" : "more", whole ? QString() : QString::number(left)});
         more->setData(0, Qt::UserRole, true), more->setForeground(0, QColor(resting ? look.thin : look.accent)), more->setForeground(1, more->foreground(0));

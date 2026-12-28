@@ -39,7 +39,29 @@ The diagram shows p12 after a surface pick. The card stays near the object. Insp
 
 ## Let the visitor follow a question
 
-**Could there be liquid water here?** Choose Planet types from Explore. Select the ocean thumbnail, choose **Inspect**, then click **water** under **Explain**. Read why the climate calculation permits liquid water. Open the planet, compare sea coverage with the projected surface and select a patch. The globe turns to put the patch in context. When travel is supported, the point offers travel directly. Neither the property names nor a command sequence have to be known before starting.
+**Could there be liquid water here?** Choose Planet types from Explore. Select the ocean thumbnail, choose **Inspect**, then click **Surface water** under **Explain**. Read why the climate calculation permits liquid water. Open the planet, compare sea coverage with the projected surface and select a patch. The globe turns to put the patch in context. When travel is supported, the point offers travel directly. Neither the property names nor a command sequence have to be known before starting.
+
+**What might lie under the ice?** Inspect **frozen** in Planet types.
+Surface water is frozen. **Buried water** shows whether the estimated heat
+could melt ice beneath the surface. Click that row to see the inputs.
+This example uses heat from radioactive decay alone because the model
+requires synchronous rotation for its tidal estimate. A known zero would
+appear as zero. **Ice inventory** gives the equivalent thickness of all
+the water spread as ice across the body. Subtracting the ice shell from
+that thickness cannot tell you the depth of an ocean.
+
+Now inspect **ice**. The shell exceeds the model's thickness limit before
+melting, so the result reads **unknown**. Ganymede in **Solar system**
+shows a different limit where high-pressure ice would form. The
+[Bodies model](https://github.com/splativerse/bodies/blob/main/system/geology.md)
+supplies the values, units and reasons shown in the inspector.
+
+| Possible melt in frozen | Pressure limit on Ganymede |
+| --- | --- |
+| ![Inspector showing a possible melt and missing tidal heat](figures/frozen.png) | ![Inspector showing where the model stops](figures/ganymede.png) |
+
+These offscreen inspector examples use the values returned for each
+body. A possible melt is a model prediction. Confirming liquid water would require other evidence.
 
 The session runs the same `why` query for both clients. The inspector shows the answer and the log retains the expandable result. An advanced user can run or repeat the command directly. Changing selection clears the previous answer.
 
