@@ -388,14 +388,16 @@ void Ray::start(const QByteArray& restoredCamera, FocusFrame restoredFrame, cons
     if (*walking) arguments << "--walk";
     // Select the initial tile footprint before the first draw. The queued
     // viewpoint and any subsequent landing still confirm ordinary arrival.
-    if (launchViewpoint && !initial.isEmpty()) arguments << "--viewpoint" << initial;
+    const bool restoreAtLaunch = launchRestore && !restoredCamera.isEmpty();
+    if (restoreAtLaunch) arguments << "--restore-view" << viewToken(restoredCamera);
+    else if (launchViewpoint && !initial.isEmpty()) arguments << "--viewpoint" << initial;
     process->start(program, arguments << scene);
     // Ray queues the readiness probe behind the restored camera frame.
     if (!restoredFrame.data.isEmpty()) {
         focusCheck = FocusCheck{{},std::move(restoredFrame),0};
         transfer = Transfer::Restoring;
     }
-    if (!restoredCamera.isEmpty()) restore(restoredCamera);
+    if (!restoreAtLaunch && !restoredCamera.isEmpty()) restore(restoredCamera);
     probe(restoredCamera.isEmpty());
     said("Ray starts.");
     runs(true);
@@ -508,6 +510,7 @@ void Ray::land() {
 
 QString Ray::forms(const QString& program) {
     launchViewpoint = false;
+    launchRestore = false;
     pairedEpoch = false;
     skyEpoch = false;
     focusEpoch = false;
@@ -524,6 +527,7 @@ QString Ray::forms(const QString& program) {
         if (words.first() == "far-lights" && words.contains("epoch-axes")) skyEpoch = true;
         if (words.first() == "distant" && words.contains("epoch-focus")) focusEpoch = true;
         if (words.first() == "viewpoint" && words.contains("launch")) launchViewpoint = true;
+        if (words.first() == "camera" && words.contains("launch-restore")) launchRestore = true;
     }
     return advertised;
 }

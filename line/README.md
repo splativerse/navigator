@@ -42,6 +42,10 @@ When Ray advertises `viewpoint launch`, the first named destination also
 guides tile preparation before the first draw. The usual arrival check
 still runs. Home returns to the scene's authored camera. Earlier renderers
 receive the destination after launch.
+For a saved observer, `camera launch-restore` lets Navigator pass the
+exact camera to Ray before tile preparation. Navigator still waits for
+the rendered restore receipt. Earlier versions take the same token
+through stdin once their opening scene is ready.
 Headless sessions and scripts piped in without Navigator still receive a
 complete first system.
 

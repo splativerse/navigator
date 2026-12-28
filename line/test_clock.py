@@ -328,9 +328,11 @@ with TemporaryDirectory() as tmp:
     assert focus.items() <= saved["camera"].items() and "address" not in saved["camera"]
     with viewer(root / "restart", "--restore", system="3", canonical=True) as host:
         loaded(Visitor(host.folder / "s", "two"))
-        commands = [json.loads(v) for v in host.read("ray.in").splitlines()]
-        token, = [c[1] for c in commands if c[0] == "restore-view"]
-        assert focus.items() <= json.loads(base64.urlsafe_b64decode(token + "===")).items()
+        args = host.read("ray.args").splitlines()
+        assert args.count("--restore-view") == 1 and "--viewpoint" not in args
+        token = args[args.index("--restore-view") + 1]
+        assert json.loads(base64.urlsafe_b64decode(token + "===")) == saved["camera"]
+        assert '["restore-view",' not in host.read("ray.in")
 
 
 with TemporaryDirectory() as tmp:

@@ -107,7 +107,7 @@ class Ray {
 
   private:
     std::optional<bool> walking;
-    std::atomic_bool launchViewpoint{false}; // forms can be read on the provider worker
+    std::atomic_bool launchViewpoint{false}, launchRestore{false}; // forms can be read on the provider worker
     QString retry;
     QString scene, was;     // was: the one that shows while another one loads by name
     QString trouble, last;  // the last error that it printed, and the last line before its scene came

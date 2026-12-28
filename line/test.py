@@ -57,7 +57,7 @@ if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
         rotation = " epoch-focus" if os.path.exists("{folder}/rotating") else ""
         print("planet ground\\nsun toward\\ndistant light track focus" + rotation + "\\nfar-lights")
     elif os.path.exists("{folder}/canonical"):
-        print("planet ground frame-canonical\\nsun toward color intensity ambient radius\\ndistant at r color light focus\\ncamera\\nviewpoint\\nphysics\\nrender")
+        print("planet ground frame-canonical\\nsun toward color intensity ambient radius\\ndistant at r color light focus\\ncamera launch-restore\\nviewpoint\\nphysics\\nrender")
     elif os.path.exists("{folder}/sky"):
         axes = " epoch-axes" if os.path.exists("{folder}/sky-axes") else ""
         print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights" + axes + "\\nsurface-gravity")
@@ -74,6 +74,9 @@ if sys.argv[-1] == "no-such-scene":
 scene = sys.argv[-1]
 serial, preview = 41, None
 restored = dict()
+if "--restore-view" in sys.argv:
+    assert os.path.exists("{folder}/canonical")
+    print("Ray restored view", flush=True)
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
     if line.startswith('["scene-view",'):
