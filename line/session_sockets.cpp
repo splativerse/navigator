@@ -1,4 +1,5 @@
 #include "session_sockets.h"
+#include "session_pose.h"
 #include "line.h"
 #include <QDir>
 #include <QFileInfo>
@@ -11,7 +12,7 @@ constexpr qint64 backlog = 8 * 1024 * 1024;
 QByteArray json(const QJsonObject& event) { return QJsonDocument(event).toJson(QJsonDocument::Compact) + "\n"; }
 } // namespace
 
-SessionSockets::SessionSockets(Line& session) : line(session) {
+SessionSockets::SessionSockets(Line& host, SessionPose& live) : line(host), session(live) {
     connect(&control, &QLocalServer::newConnection, this, [this] {
         while (auto* one = control.nextPendingConnection())
             subscribe(one, false);
@@ -54,12 +55,19 @@ void SessionSockets::subscribe(QLocalSocket* one, bool observer) {
     clients.push_back(one);
     if (!observer) one->setProperty("name", QString("visitor %1").arg(++visitors));
     one->setReadBufferSize(observer ? 16 : 65536);
-    connect(one, &QLocalSocket::disconnected, this, [this, one] { std::erase(clients, one), one->deleteLater(); });
+    connect(one, &QLocalSocket::disconnected, this, [this, one] {
+        std::erase(clients, one);
+        if (poseSource == one) {
+            poseSource = nullptr;
+            session.clear();
+        }
+        one->deleteLater();
+    });
     connect(one, &QLocalSocket::readyRead, this, [this, one, observer] {
         if (observer) readObserver(one);
         else readCommands(one);
     });
-    one->write(json(line.everything()));
+    one->write(json(line.everything(session.current())));
 }
 
 void SessionSockets::readObserver(QLocalSocket* one) {
@@ -88,8 +96,15 @@ void SessionSockets::readCommands(QLocalSocket* one) {
         // The first line may say who is there.
         if (!one->property("spoken").toBool() && text.startsWith("hello ")) one->setProperty("name", text.mid(6).left(40));
         else if (text == "\x1b") line.cancel(one->property("name").toString());
-        else if (text.startsWith("@observer ") && one->property("name") == "ray-viewer")
-            line.observe(QJsonDocument::fromJson(text.mid(10).toUtf8()).object());
+        else if (text.startsWith("@observer ") && one->property("name") == "ray-viewer") {
+            const auto pose = QJsonDocument::fromJson(text.mid(10).toUtf8()).object();
+            // Older renderers send only Follow marker coordinates.
+            if (!pose.contains("sample")) line.observe(pose);
+            else if (session.receive(pose)) {
+                poseSource = one;
+                line.observe(pose);
+            }
+        }
         else if (text == "@selection" || text.startsWith("@selection ")) line.pickBody(text.section(' ',1,1),false,text.section(' ',2));
         else if (text.startsWith("@key ")) {
             const auto action = line.controls.bindings.value(text.mid(5)).toString();

@@ -12,14 +12,15 @@ class Passage {
 public:
     using Build = std::function<QJsonObject(quint64,const QString&)>;
     struct Prepared { QString file; QJsonObject route; };
-    Passage(Line&, Ray&, QString scratch, QString profile, Build);
+    Passage(Line&, Ray&, QString scratch, QString settings, QString profile, Build);
 private:
     Line& line;
     Ray& ray;
-    const QString profile;
+    const QString settings;
     QString file;
     QJsonObject route;
-    static QString prepare(Line&, bool resume, const QString& scratch, const QString& profile, const Build&, Prepared&);
+    static QString prepare(Line&, bool resume, const QString& scratch, const QString& settings,
+                           const QString& profile, const Build&, Prepared&);
     QString command(const QStringList& words, QString& said, const Prepared* prepared = nullptr, Line* staged = nullptr);
     void coast(const QJsonObject& camera);
     void publish(const QString& state, const QString& message);

@@ -970,8 +970,9 @@ QJsonObject Line::json() const {
     }
     return {{"guideActions",actions},{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", data()}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"placeNotes", placeNotes}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
 }
-QJsonObject Line::everything() const {
+QJsonObject Line::everything(const QJsonObject& session) const {
     auto o = json();
+    if (!session.isEmpty()) o["session"] = session;
     if (!graph.isEmpty()) o["graph"] = graph;
     if (!startup.isEmpty()) o["startup"] = startup;
     if (!preparing.isEmpty()) o["preparing"] = preparing;

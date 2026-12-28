@@ -1,7 +1,9 @@
+#include "session_pose.h"
 #include "passage.h"
 #include "line.h"
-#include <QCryptographicHash>
+#include "session_storage.h"
 #include <QDir>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QTemporaryDir>
@@ -15,10 +17,6 @@ bool writeFile(const QString& name, const QByteArray& data) {
     return out.open(QIODevice::WriteOnly) &&
            out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner) &&
            out.write(data) == data.size() && out.commit();
-}
-
-QString signature(const QByteArray& bytes) {
-    return QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
 }
 
 // Reconstruct numeric arguments, never a command from the saved file.
@@ -46,8 +44,8 @@ QJsonArray pose(const QJsonObject& view, double seconds = 0) {
 }
 }
 
-Passage::Passage(Line& owner, Ray& viewer, QString directory, QString settings, Build provider)
-    : line(owner), ray(viewer), profile(settings) {
+Passage::Passage(Line& owner, Ray& viewer, QString directory, QString root, QString profile, Build provider)
+    : line(owner), ray(viewer), settings(root) {
     line.words.push_back({"cross","cross start [SECONDS] | stop | resume | continue [SECONDS] | status",
         "Travel from home to a browsed star. Esc or cross stop saves the current crossing. Resume there after restart, then continue.",
         [](const QStringList&){ return Line::Ask{}; },
@@ -55,8 +53,8 @@ Passage::Passage(Line& owner, Ray& viewer, QString directory, QString settings, 
         [](const QStringList& w,const QString&){ return w.size()==1 ?
             QStringList{"start","stop","resume","continue","status"} : QStringList{}; }});
     // All inputs captured here are safe to use with the detached Line.
-    line.crossing = [directory, settings, provider](Line& staged, bool resume, Prepared& out) {
-        return prepare(staged, resume, directory, settings, provider, out);
+    line.crossing = [directory, root, profile, provider](Line& staged, bool resume, Prepared& out) {
+        return prepare(staged, resume, directory, root, profile, provider, out);
     };
     line.openCrossing = [this](const QStringList& words, QString& said, const Prepared& prepared, Line& staged) {
         return command(words, said, &prepared, &staged);
@@ -76,15 +74,26 @@ void Passage::coast(const QJsonObject& camera) {
         line.passage["state"] != "flying" || pose(camera).isEmpty()) return;
     auto saved = camera;
     saved.remove("scene");
+    // Use the home bound at departure even if browsing has moved elsewhere.
+    // Keep the last held pose for diagnostics. A completion marker also
+    // shadows a legacy crossing that would otherwise reappear on resume.
+    const auto directory = session_storage::directory(settings, route["profile"].toString(), route["reality"].toString());
+    const bool arrived = saved["arrived"].toBool();
+    auto checkpoint = route;
+    if (arrived) checkpoint["completed"] = true;
+    else checkpoint["camera"] = saved;
+    const bool written = !settings.isEmpty() && QDir().mkpath(directory) &&
+                         writeFile(directory + "/crossing.json",json(checkpoint));
     route["camera"] = saved;
-    if (camera["arrived"].toBool()) {
-        publish("arrived","At " + route["host"].toString() + ". Choose a body and a view with go.");
+    if (arrived) {
+        QString message = "At " + route["host"].toString() + ". Choose a body and a view with go.";
+        if (!written) message += " Could not mark the crossing complete. An older stop may still be available.";
+        publish("arrived",message);
         return;
     }
     // The observer's clock does not advance by the light travel time.
     // Persist only a confirmed stop, never a requested or still-loading pose.
-    if (profile.isEmpty() || !QDir().mkpath(profile) ||
-        !writeFile(QDir(profile).filePath("crossing.json"),json(route))) {
+    if (!written) {
         publish("held","Stopped in space. Cannot save the crossing.");
         return;
     }
@@ -139,23 +148,36 @@ QString Passage::command(const QStringList& w, QString& said, const Prepared* pr
     return {};
 }
 
-QString Passage::prepare(Line& line, bool resume, const QString& scratch, const QString& profile,
+QString Passage::prepare(Line& line, bool resume, const QString& scratch, const QString& settings, const QString& profile,
                          const Build& build, Prepared& out) {
     if (!line.signsOf || scratch.isEmpty()) return "No neighborhood for this system.";
     const auto& home = line.state.home ? *line.state.home : line.state;
     if (!home.stated.isEmpty()) return "Crossings require the unedited home catalogue.";
     const auto seed = *line.signsOf;
-    const auto reality = signature(home.file.isEmpty() ? home.seed.toUtf8() : home.file);
+    const auto reality = session_storage::sourceId(home.file,home.seed);
     QJsonObject previous;
     QString host = line.state.nearby;
     if (resume) {
-        QFile in(QDir(profile).filePath("crossing.json"));
-        if (!in.open(QIODevice::ReadOnly)) return "No crossing saved in this profile.";
-        previous = QJsonDocument::fromJson(in.read(65537)).object();
+        if (settings.isEmpty()) return "No settings directory for crossing recovery.";
+        const auto path = session_storage::directory(settings,profile,reality) + "/crossing.json";
+        // A legacy save knows no graph profile. Only the original default
+        // can use it, and only while the keyed slot has never been written.
+        const QFileInfo slot(path);
+        const bool legacy = profile == "local" && !slot.exists() && !slot.isSymLink();
+        QFile in(legacy ? QDir(settings).filePath("crossing.json") : path);
+        if (!QFileInfo(in).isFile() || !in.open(QIODevice::ReadOnly))
+            return "No crossing saved for this home and profile.";
+        const auto bytes = in.read(65537);
+        if (bytes.size() > 65536) return "Invalid crossing file.";
+        previous = QJsonDocument::fromJson(bytes).object();
+        const auto expected = legacy ? session_storage::digest(home.file.isEmpty() ? home.seed.toUtf8() : home.file) : reality;
         host = previous["host"].toString();
-        if (previous["reality"] != reality || previous["catalogue"] != QString::number(seed) ||
-            previous["revision"] != 1 || pose(previous["camera"].toObject()).isEmpty())
+        if ((legacy ? previous.contains("profile") : previous["profile"] != profile) ||
+            previous["reality"] != expected || previous["catalogue"] != QString::number(seed) ||
+            previous["revision"] != 1 || previous["clockSeconds"] != SessionPose::epochSeconds)
             return "Invalid crossing or different home reality.";
+        if (previous.contains("completed")) return "This crossing is complete. Start a new crossing.";
+        if (pose(previous["camera"].toObject()).isEmpty()) return "Invalid crossing camera.";
     }
     const auto system = line.catalogue.hosts.value(host).system;
     if (!system["seed"].isDouble())
@@ -165,7 +187,7 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
         plan["systemSeed"]!=QString::number(system["seed"].toInteger()) ||
         pose(plan["start"].toObject()).isEmpty() || pose(plan["end"].toObject()).isEmpty())
         return "No compatible passage from the provider.";
-    const auto key = signature(json(plan));
+    const auto key = session_storage::digest(json(plan));
     if (resume && previous["provider"] != key) return "The saved crossing uses a different sky.";
     const auto scene = plan.take("scene").toString().toUtf8();
     const auto sky = plan.take("lights").toString().toUtf8();
@@ -179,9 +201,10 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
     }
     auto& route = out.route;
     route = plan;
+    route["profile"] = profile;
     route["reality"] = reality;
     route["provider"] = key;
-    route["clockSeconds"] = 0;
+    route["clockSeconds"] = SessionPose::epochSeconds;
     route["camera"] = resume ? previous.value("camera") : plan.value("start");
     out.file = folder.filePath("passage.scene");
     folder.setAutoRemove(false); // owned by the session scratch directory

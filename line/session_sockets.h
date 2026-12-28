@@ -5,12 +5,13 @@
 #include <vector>
 
 class Line;
+class SessionPose;
 
 // Both endpoints observe the same Line. Only control clients can dispatch commands.
 class SessionSockets final : public QObject {
   public:
     using Capture = std::function<QString(QLocalSocket*)>;
-    explicit SessionSockets(Line& session);
+    SessionSockets(Line& host, SessionPose& live);
     Capture capture;
     QString listen(const QString& commands, const QString& observations);
     QString endpoint() const { return control.fullServerName(); }
@@ -20,6 +21,8 @@ class SessionSockets final : public QObject {
 
   private:
     Line& line;
+    SessionPose& session;
+    QLocalSocket* poseSource = nullptr;
     int visitors = 0;
     std::vector<QLocalSocket*> clients;
     QLocalServer control, watch;

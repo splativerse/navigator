@@ -391,6 +391,23 @@ When the application provides `--graph-host FILE`, use `graph schema`, `graph pa
 
 With `--watch-socket FILE`, a local client receives the same initial `now` snapshot and subsequent events as the command socket below. Read the snapshot first. Its `at` is the browser selection. Ray's actual view can change independently. The stream may include history, typed commands and local paths. Share it only with trusted clients on the same account.
 
+Start with `now.session`. Replace it with `to` on each `changed: session`
+event. The session clock currently stays at `{"seconds":0,"paused":true}`
+while Ray can move the camera and animate a scene independently.
+
+When Ray supplies a live camera, `session.pose` includes `sample: live`,
+`scene`, `frame` (`world` or `scene`), `position`, `forward`, `up` and
+`focalLengthMm`. A planetary view can also include an address and angles.
+For generated bodies, `session.system` is the seed or catalogue filename,
+`host` is `home` or a neighbor identifier, and `body` identifies the body
+in that system. These describe the rendered scene even while browsing
+elsewhere. Standalone geometry and crossings omit body context.
+
+During loading, after disconnect, and with older renderers the session can
+contain just the clock. Treat a missing pose as unavailable. Follow controls
+the map marker in `now.observer` independently. A live pose provides no
+guarantee that a frame completed. Use the checkpoint events for that.
+
 The only request on this socket is the six bytes `frame\n`. Wait for a JSON line with `frame` containing a temporary PNG path or `frameError` containing a reason. Other events can arrive first. The reply goes only to the requester. A capture reads the current renderer image, which can differ from the window decorations or overlays. It never opens Ray or changes the camera. Readback can stall the GPU, so the session allows one outstanding capture and at most one start per second. Copy needed images promptly. Only the four most recent captures are kept until the session ends.
 
 Other input disconnects the observer. Reconnect for a fresh snapshot after falling behind. The command socket remains a separate, fully interactive endpoint for the local user. An observation socket restricts the commands on that connection and provides no isolation from other programs running as that user.
@@ -487,7 +504,7 @@ Spatial before committing. Follow Ray can stay off.
 | `cross start [SECONDS]` | Fly from the home system to the browsed star. The default duration is 12 seconds of camera time. |
 | `cross stop` | Stop and save Ray's confirmed pose. Esc in Ray also interrupts. |
 | `cross status` | Inspect the route and its last confirmed stop or arrival. Use `whereami` for a live sample. |
-| `cross resume` | Restore the last interrupted crossing from this profile. The launcher accepts `--resume` for this at startup. |
+| `cross resume` | Restore the last interrupted crossing for the current home and graph profile. The launcher accepts `--resume` for this at startup. |
 | `cross continue [SECONDS]` | Travel on from the held camera. Select a local view at arrival, for example `go p4.m1 orbit`. |
 
 The session publishes `canCross` and `passage` in snapshots and changes.
@@ -498,6 +515,23 @@ the home catalogue and provider fingerprint. During validation a client
 can see `preparing.command` set to `cross` before a `passage` is available.
 Wait for `passage.state` to become `held` and for Ray to finish loading
 before continuing. With `--resume --run NAME`, the program starts only
-after successful validation. A failed restore preserves
-the previous checkpoint. A later interruption replaces it. Normal exit
-and arrival do not overwrite it.
+after successful validation.
+
+Each home and graph profile has one `sessions/<key>/crossing.json` in
+the settings folder, beside its ordinary `session.json`. The key uses
+the original seed or the contents of the home system file. Browsing a
+neighbor leaves the departure key unchanged. Stopping in a different
+reality preserves the earlier stop, even when both destinations have
+the same name.
+
+Only a confirmed stop replaces a held pose. Normal exit and failed
+restores leave it intact. On confirmed arrival the session records
+`completed: true` before publishing `passage.state` as `arrived`.
+The file retains the previous pose for inspection. A completed trip
+cannot be resumed. Check for a warning if the directory is read-only.
+
+The default `local` graph profile can still read an older `crossing.json`
+at the settings root when the home and provider match and there is no
+file for this key. The session leaves that older file untouched.
+An incompatible, unreadable or completed save at the new location
+blocks fallback to the older file.

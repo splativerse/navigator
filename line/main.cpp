@@ -22,6 +22,7 @@
 #include <QFileSystemWatcher>
 #include <QJsonDocument>
 #include "session_sockets.h"
+#include "session_pose.h"
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
@@ -436,7 +437,8 @@ int main(int argc, char** argv) {
         return {};
     };
 
-    SessionSockets sockets(line);
+    SessionPose session(line);
+    SessionSockets sockets(line, session);
     const auto amount = [&] { return settings.value("lines").isEmpty() ? QString("summary") : settings.value("lines"); };
     // What a pane does shows once the hand rests, since a line that stands here stays.
     QTimer rests;
@@ -512,7 +514,7 @@ int main(int argc, char** argv) {
     line.ray = &ray;
     SessionPrograms programs(line,ray,options.value("programs"));
     Survey survey(line,ray,programs);
-    Passage passage(line,ray,own.path(),settings.folder(),[provider=options.value("looks")](quint64 seed,const QString& host) {
+    Passage passage(line,ray,own.path(),settings.folder(),options.value("profile"),[provider=options.value("looks")](quint64 seed,const QString& host) {
         const auto result = ran(provider, {"--crossing",QString::number(seed),host});
         return result.code ? QJsonObject{} : QJsonDocument::fromJson(result.out).object();
     });
@@ -543,8 +545,21 @@ int main(int argc, char** argv) {
     ray.printed = [&](const QString& text) { hear({{"ray", text}}); };
     ray.said = [&](const QString& text) { line.aside(text), hear({{"said", text}, {"from", "ray"}}), done(); };
     ray.refused = [&](const QString& why) { programs.rendererFailed(why); line.aside(why), hear({{"refused", why}, {"from", "ray"}}); };
-    ray.loads = [&](const QJsonObject& how) { observer.loading(how); hear({{"changed", "loading"}, {"to", how}}), line.showing(); };
-    ray.runs = [&](bool now) { if (!now) { observer.ended(); programs.rendererFailed("Ray closed."); } hear({{"changed", "running"}, {"to", now}}), line.showing(); };
+    ray.loads = [&](const QJsonObject& how) {
+        if (!how.contains("done")) session.clear();
+        observer.loading(how);
+        hear({{"changed", "loading"}, {"to", how}});
+        line.showing();
+    };
+    ray.runs = [&](bool now) {
+        if (!now) {
+            session.clear();
+            observer.ended();
+            programs.rendererFailed("Ray closed.");
+        }
+        hear({{"changed", "running"}, {"to", now}});
+        line.showing();
+    };
     line.watched = [&] { return sockets.hasNavigator(); };
     line.quit = [&] { programs.shutdown(); observer.quit(); };
 

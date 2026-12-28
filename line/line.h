@@ -25,6 +25,7 @@ class Line {
     friend class ProviderJob;
     friend class Passage;
     friend class Observer;
+    friend class SessionPose;
     QJsonObject checkpoint;
     QJsonObject passage;
     std::function<QString(Line&,bool,Passage::Prepared&)> crossing;
@@ -108,7 +109,7 @@ class Line {
     QString prompt() const; // the question of the command that waits, with its options
     // What Tab makes of a line, and the names that are possible if there are several.
     std::pair<std::string, std::vector<std::string>> complete(const std::string& text) const;
-    QJsonObject everything() const; // for somebody who has just come
+    QJsonObject everything(const QJsonObject& session = {}) const; // for somebody who has just come
     void renew(); // more pictures of bodies are there
     QJsonObject remembered() const; // the settings
     void remember(const QStringList& remarks); // the settings have been read, and this was wrong with them

@@ -1,6 +1,7 @@
 #include "observer.h"
 #include "coordinates.h"
 #include "ray.h"
+#include "session_storage.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -11,13 +12,8 @@
 namespace {
 QByteArray json(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
 
-QString digest(const QByteArray& data) {
-    return QString::fromLatin1(QCryptographicHash::hash(data,QCryptographicHash::Sha256).toHex());
-}
-
-QString sourceId(const QByteArray& bytes, const QString& name) {
-    return digest(bytes.isEmpty() ? "seed:" + name.toUtf8() : "system:" + bytes);
-}
+using session_storage::digest;
+using session_storage::sourceId;
 
 // A stored catalogue path can only name a scene under the installed root.
 // Resolve symlinks before deciding. Arbitrary files require --scene again.
@@ -71,7 +67,7 @@ Observer::Observer(Line& session, Ray& viewer, QString folder, QString profileNa
 void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)& build) {
     if (!enabled) return;
     reality = sourceId(initial.state.file,initial.state.seed);
-    path = QDir(directory).filePath("sessions/" + digest(profile.toUtf8()+'\0'+reality.toUtf8()) + "/session.json");
+    path = session_storage::directory(directory,profile,reality) + "/session.json";
     QFile file(path);
     if (!restore || !file.exists()) return;
     notice = "Saved observer is incompatible. Keeping the previous save and using the opening view.";

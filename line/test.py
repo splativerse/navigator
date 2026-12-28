@@ -498,13 +498,15 @@ def replaced_source(folder):
 
 
 def observing(folder):
-    with Whole(folder, "--watch-socket", folder / "watch") as whole:
+    clock = {"clock": {"seconds": 0, "paused": True}}
+    with Whole(folder, "--watch-socket", folder / "watch", "--neighborhood", BODIES / "build/bin/neighborhood") as whole:
         until((folder / "watch").exists, "no observation socket")
         with socket.socket(socket.AF_UNIX) as watch:
             watch.settimeout(5)
             watch.connect(str(folder / "watch"))
             with watch.makefile("rb") as events:
-                assert json.loads(events.readline())["now"]["at"] == "star"
+                now = json.loads(events.readline())["now"]
+                assert now["at"] == "star" and now["session"] == clock
                 watch.sendall(b"frame\n")
                 assert "no view" in json.loads(events.readline())["frameError"]
                 whole.type("at p12")
@@ -517,6 +519,51 @@ def observing(folder):
                     pass
         late = Visitor(folder / "s", "late")
         assert until(late.heard, "session ended")[0]["now"]["at"] == "p12"
+        late.send("set follow off")
+        late.send("go p12 coast")
+        until(lambda: any(v.get("done") == "shows" for v in changed(late.heard(), "loading")), "no coast")
+        scene = whole.read("ray.args").splitlines()[-1]
+        viewer = Visitor(folder / "s", "ray-viewer")
+        live = dict(sample="live", frame="world", scene=scene, navigation="walk", position=[1,2,3],
+                    forward=[1,0,0], up=[0,0,1], focalLengthMm=42, latitudeDeg=1, longitudeDeg=2)
+        def send(pose):
+            viewer.send("@observer " + json.dumps(pose))
+
+        def sessions():
+            return changed(late.heard(), "session")
+
+        send(dict(live, sample="rendered"))
+        send(dict(live, scene="old.scene"))
+        send(dict(live, position=[1]))
+        send(dict(live, timeSeconds=99, paused=False, lastRecordedFrame=99))
+        expected = dict(clock, system=KEPT.name, host="home", body="p12", pose=live)
+        assert until(sessions, "no live pose") == [expected]
+        # Follow and checkpoint saving are disabled. Read-only clients
+        # still see the actual camera while browsing another system.
+        late.send("near s16-1")
+        until(lambda: any(n.get("current") == "s16-1" for n in changed(late.heard(), "neighborhood")), "no neighbor")
+        moved = dict(live, position=[7,8,9])
+        send(moved)
+        send(moved)
+        until(lambda: len(sessions()) == 2, "lost moving camera")
+        with socket.socket(socket.AF_UNIX) as watch:
+            watch.settimeout(5)
+            watch.connect(str(folder / "watch"))
+            with watch.makefile("rb") as events:
+                now = json.loads(events.readline())["now"]
+                assert now["session"] == dict(expected, pose=moved)
+                assert now["at"] == "star" and not now["observer"] and not now.get("checkpoint")
+        late.send("scene pendant")
+        until(lambda: sum(v.get("done") == "shows" for v in changed(late.heard(), "loading")) == 2, "no room")
+        assert sessions()[-1] == clock
+        send(live)  # a delayed packet from the previous scene
+        room = dict(sample="live", frame="scene", scene=str(scenes() / "physics/pendant.scene"),
+                    position=[4,5,6], forward=[0,1,0], up=[0,0,1], focalLengthMm=35)
+        send(room)
+        until(lambda: sessions()[-1] == dict(clock, pose=room), "geometry gained a body or lost its pose")
+        viewer.link.close()
+        until(lambda: sessions()[-1] == clock, "disconnected viewer left a stale pose")
+        assert len(sessions()) == 5 and not changed(late.heard(), "observer")
 
 
 def by_socket(folder):
@@ -1154,11 +1201,20 @@ def surfaces(folder):
 
 def crossing(folder):
     """Browse, stop in flight, restart and continue using real neighborhood and route data."""
+    from hashlib import sha256
+
     profile = folder / "profile"
-    checkpoint = profile / "crossing.json"
+
+    def slot(home):
+        reality = sha256(home).hexdigest()
+        key = sha256(b"local\0" + reality.encode()).hexdigest()
+        return profile / "sessions" / key / "crossing.json"
+
+    checkpoint = slot(b"system:" + KEPT.read_bytes())
+    other = slot(b"seed:278")
     options = ("--settings", profile, "--neighborhood", BODIES / "build/bin/neighborhood")
-    departure, arrival = folder / "departure", folder / "arrival"
-    for here in (departure, arrival):
+    departure, arrival, alternate = folder / "departure", folder / "arrival", folder / "alternate"
+    for here in (departure, arrival, alternate):
         here.mkdir()
         (here / "crossing").touch()
 
@@ -1187,6 +1243,8 @@ def crossing(folder):
         visitor.send("cross stop")
         until(lambda: any(p.get("state")=="held" for p in changed(visitor.heard(), "passage")), "no checkpoint")
         saved = json.loads(checkpoint.read_text())
+        assert saved["profile"] == "local"
+        assert dict(saved, state="held") == changed(visitor.heard(), "passage")[-1]
         assert "scene" not in saved["camera"]
         assert pose(saved["camera"])==["pose",21.25,4000000,-450000000,1,0,0,0,0,1,42]
         (departure / "looks.hold").touch()
@@ -1195,6 +1253,50 @@ def crossing(folder):
         visitor.send("\x1b")
         until(lambda: any("cancelled" in e.get("refused", "") for e in visitor.heard()), "restore not cancelled", 3)
         assert len(poses(whole))==2 and json.loads(checkpoint.read_text())==saved
+
+    # Reuse one settings directory. The same host label can exist in both
+    # catalogues without either interrupted flight replacing the other.
+    with Whole(alternate, *options) as whole:
+        visitor = Visitor(alternate / "s", "other")
+        visitor.send("seed 278")
+        until(lambda: "278" in changed(visitor.heard(), "seed"), "missing second home")
+        visitor.send("go p1 orbit")
+        until(lambda: loaded(visitor, "p1"), "missing second orbit")
+        visitor.send("near s16-1")
+        until(lambda: any(n.get("current")=="s16-1" for n in changed(visitor.heard(), "neighborhood")), "missing second host")
+        visitor.send("cross start 15")
+        until(lambda: loaded(visitor, "passage") and len(poses(whole))==2, "missing second passage")
+        visitor.send("cross stop")
+        until(other.exists, "missing independent save")
+        second = json.loads(other.read_text())
+        assert second["catalogue"] == "278" and second["reality"] != saved["reality"]
+        assert second["host"] == saved["host"] and second["provider"] != saved["provider"]
+        assert json.loads(checkpoint.read_text()) == saved
+
+    # A pre-profile save is readable in the original home. Keep it on
+    # disk to exercise precedence after completion and after a failed read.
+    legacy = profile / "crossing.json"
+    old = dict(saved, reality=sha256(KEPT.read_bytes()).hexdigest())
+    del old["profile"]
+    legacy.write_text(json.dumps(old))
+    (folder / "crossing").touch()
+    def refused(reason, *args):
+        events = script("", *options, *args, "--ray", stand_in(folder, "ray"), "--resume", code=1)
+        assert any(reason in x for x in all_of(events, "refused")), events[-1]
+        assert not (folder / "ray.pids").exists(), "invalid checkpoint started the renderer"
+
+    refused("No crossing saved", "--profile", "another")
+    original = folder / "legacy"
+    original.mkdir()
+    (original / "crossing").touch()
+    previous = original / "crossing.json"
+    previous.write_text(json.dumps(dict(old, reality="different")))
+    refused("different home", "--settings", original)
+    previous.write_text(json.dumps(old))
+    with Whole(original, *options, "--settings", original, "--resume") as whole:
+        until(lambda: poses(whole), "legacy resume did not restore the pose")
+        assert poses(whole) == [pose(saved["camera"])] and previous.read_text() == json.dumps(old)
+        assert not list(original.glob("sessions/*/crossing.json"))
 
     (arrival / "finish").touch()
     (arrival / "looks.hold").touch()
@@ -1223,14 +1325,21 @@ def crossing(folder):
         visitor.send("cross continue 3")
         until(lambda: any(p.get("state")=="arrived" for p in changed(visitor.heard(), "passage")), "no arrival")
         assert poses(whole)==[pose(saved["camera"]), pose(flight["end"])+[3]]
+        visitor.send("seed 278")
+        until(lambda: "278" in changed(visitor.heard(), "seed"), "second home unavailable after restart")
+        visitor.send("cross resume")
+        until(lambda: dict(second, state="held") in changed(visitor.heard(), "passage"),
+              "arrival in the first home lost the second stop")
 
-    (folder / "crossing").touch()
-    for mismatch, reason in ((dict(provider="other"), "different sky"),
+    assert json.loads(checkpoint.read_text()) == dict(saved, completed=True)
+    assert json.loads(other.read_text()) == second
+    assert legacy.read_text() == json.dumps(old)
+    refused("crossing is complete")
+    for mismatch, reason in ((dict(profile="other"), "Invalid crossing"),
+                             (dict(provider="other"), "different sky"),
                              (dict(camera=dict(saved["camera"], position=[0, "quit", 0])), "Invalid crossing")):
         checkpoint.write_text(json.dumps(dict(saved, **mismatch)))
-        events = script("", *options, "--ray", stand_in(folder, "ray"), "--resume", code=1)
-        assert any(reason in x for x in all_of(events, "refused")), events[-1]
-        assert not (folder / "ray.pids").exists(), "invalid checkpoint started the renderer"
+        refused(reason)
 
 
 def survey(folder):

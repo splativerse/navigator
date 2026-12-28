@@ -1,0 +1,58 @@
+#include "session_pose.h"
+#include "line.h"
+#include <QDir>
+#include <QFileInfo>
+
+namespace {
+bool matchesScene(const Ray& ray, const QString& scene) {
+    if (scene.isEmpty() || !ray.loading().isEmpty()) return false;
+    if (ray.shows(scene)) return true;
+    // A named standalone scene can be opened by its catalogue name.
+    // Ray reports the resolved path. Never match generated scenes by basename.
+    if (Ray::scenes.isEmpty() || !scene.endsWith(".scene")) return false;
+    const auto path = QDir(Ray::scenes).relativeFilePath(scene);
+    if (path.startsWith("../") || QDir::isAbsolutePath(path)) return false;
+    const auto file = QFileInfo(path).fileName();
+    return ray.shows(path) || ray.shows(path.chopped(6)) || ray.shows(file) || ray.shows(file.chopped(6));
+}
+}
+
+void SessionPose::publish(const QJsonObject& next) {
+    if (state == next) return;
+    state = next;
+    line.tell({{"changed","session"},{"to",state}});
+}
+
+void SessionPose::clear() { publish({{"clock",clock}}); }
+
+bool SessionPose::receive(const QJsonObject& sample) {
+    const auto scene = sample["scene"].toString();
+    if (sample["sample"] != "live" || (sample["frame"] != "world" && sample["frame"] != "scene") ||
+        sample["focalLengthMm"].toDouble() <= 0 || !line.ray || !matchesScene(*line.ray,scene)) return false;
+    for (const auto* key : {"position","forward","up"}) {
+        const auto vector = sample[key].toArray();
+        if (vector.size() != 3) return false;
+        for (auto component : vector) if (!component.isDouble()) return false;
+    }
+    QJsonObject pose;
+    for (const auto* key : {"sample","frame","scene","position","forward","up","focalLengthMm","navigation",
+                            "address","latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg","rollDeg"})
+        if (sample.contains(key)) pose[key] = sample[key];
+
+    // Browsing another host must never reparent Ray's current camera.
+    // Bind once per scene, using the departure if the browser moved first.
+    auto next = state;
+    if (!state.contains("pose")) {
+        const auto& source = line.departure ? line.departure->scene : line.world;
+        const auto& body = line.departure ? line.departure->body : line.shown;
+        if (scene == source.file && !body.isEmpty()) {
+            const auto& origin = line.departure ? line.departure->origin : line.state;
+            next["system"] = QFileInfo(origin.seed).fileName();
+            next["host"] = origin.nearby.isEmpty() ? "home" : origin.nearby;
+            next["body"] = body;
+        }
+    }
+    next["pose"] = pose;
+    publish(next);
+    return true;
+}
