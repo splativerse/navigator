@@ -1096,7 +1096,8 @@ def sky(folder):
     plate.write_text(f"""#!/usr/bin/env python3
 import json, sys
 bodies = [json.loads(line) for line in sys.stdin]
-if sys.argv[1] == "--map":
+# Current Looks requests surface relief. Older adapters request a colour map.
+if sys.argv[1] in ("--surface-map", "--map"):
     with open("{folder}/maps", "a") as f: print(*sys.argv[2:], *(b["id"] for b in bodies), file=f)
     # The adapter validates both format and dimensions before caching a plate.
     import struct, zlib
