@@ -35,6 +35,7 @@ class Line {
     friend class Survey;
   public:
     SessionClock clock;
+    QStringList systemParts; // optional generator parts, fixed for the session
     std::function<void()> clockChanged;
     QJsonObject positions; // epoch-specific orbital positions for published snapshots
     SessionLog diagnostics;

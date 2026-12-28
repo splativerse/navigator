@@ -1005,6 +1005,7 @@ QJsonObject Line::json() const {
 }
 QJsonObject Line::everything(const QJsonObject& session) const {
     auto o = json();
+    if (!systemParts.isEmpty()) o["systemParts"] = QJsonArray::fromStringList(systemParts);
     if (!session.isEmpty()) o["session"] = session;
     if (!graph.isEmpty()) o["graph"] = graph;
     if (!startup.isEmpty()) o["startup"] = startup;

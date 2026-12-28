@@ -199,6 +199,7 @@ QString Survey::start() {
               {"hostId",line.state.nearby.isEmpty() ? QString("home") : line.state.nearby},
               {"clock",observer.current()["clock"]},{"properties",properties},{"notes",QJsonArray::fromStringList(line.world.said)}};
     if (!wind.isEmpty()) report["windObservation"] = wind;
+    if (!line.systemParts.isEmpty()) report["systemParts"] = QJsonArray::fromStringList(line.systemParts);
     deadline.start(5000);
     programs.started(SessionPrograms::Work::Survey);
     return {};

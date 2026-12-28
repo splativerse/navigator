@@ -17,6 +17,20 @@ ctest --test-dir build
 
 It needs Qt 6 with Network and Widgets. The navigator also needs what [its figures](../figure/README.md) need. The [first page](../README.md#the-other-programs) says where it looks for the other programs, and which options name them.
 
+Use `ray_line 406 --with companions` with a Bodies build advertising the
+`companions` part. Repeat `--with PART` for additional generator parts.
+The same selection applies to seed changes, searches and nearby systems.
+The optional parts appear as `systemParts` in session snapshots and
+checkpoints. They scope both observer and crossing recovery. Reordering
+or repeating options leaves the save location unchanged. Graph queries
+still use the independent `--profile` selection.
+
+Try `at s1` and inspect the secondary in Light. Set `clock set 7500` and
+use `site p1.m1 5 12` to compare the two sources at one location. For
+multiple illuminators the report includes the provider's source rows in
+`details.site.sources` alongside the body sample. The fluxes in W/m² are
+incident perpendicular to the rays, before local shading or absorption.
+
 In an interactive terminal or with `--navigator`, the command line opens while
 the providers prepare the first system. Try `help` right away. Commands that
 need a system wait in the foreground queue. You can browse the diagram as soon

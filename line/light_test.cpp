@@ -27,7 +27,8 @@ int main(int argc, char** argv) {
     };
     const auto object = [](const char* text) { return QJsonDocument::fromJson(text).object(); };
     const auto first = object(R"({"now":{"at":"p","settings":{"mapping":"plants"},"bodies":[
-        {"id":"s","kind":"star","temperature":{"value":5772}},{"id":"p","parent":"s","light":{"value":1},"air":{"value":"can stay"}}],
+        {"id":"s","kind":"star","temperature":{"value":5772}},{"id":"p","parent":"s","light":{"value":1},"air":{"value":"can stay"}},
+        {"id":"other","kind":"star","temperature":{"value":2650},"parent":"s"}],
         "mappings":[{"name":"eye","own":false,"unsaved":false,"ranges":[{"from":[380,700],"to":[380,700]}],"bands":[]},
                     {"name":"plants","own":false,"unsaved":false,"ranges":[],"bands":[{"at":850,"width":100,"falloff":20,"to":610},{"at":560,"width":40,"falloff":0,"to":465}]},
                     {"name":"mine","own":true,"unsaved":true,"ranges":[{"from":[1000,1600],"to":[640,450]}],"bands":[{"at":656.28,"width":1,"falloff":0,"to":610}]}]}})");
@@ -149,6 +150,9 @@ int main(int argc, char** argv) {
     }
     tell({{"changed", "settings"}, {"to", QJsonObject{{"mapping", "gone"}}}});
     check(until([&] { return shown["light"].toObject()["mapping"] == "eye"; }), "a mapping that is gone leaves no picture");
+    tell({{"changed", "at"}, {"to", "other"}});
+    check(until([&] { return shown["light"].toObject()["star"] == "other"; }) &&
+          shown["light"].toObject()["kelvin"] == 2650, "a secondary star must show its own spectrum");
     check(troubles.isEmpty(), "trouble: " + troubles.join(", "));
     printf("%s\n", bad ? "failed" : "Pins follow the hand, and the line hears one word for each.");
     return bad != 0;

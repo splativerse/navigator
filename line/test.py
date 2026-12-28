@@ -470,10 +470,10 @@ class Visitor:
 class Whole:
     """The program with a script in the place of each window."""
 
-    def __init__(self, folder, *options):
+    def __init__(self, folder, *options, system=None):
         self.folder = folder
         self.log = open(folder / "log", "w+")
-        self.run = subprocess.Popen(line("--socket", folder / "s", "--shown", "p12", "--ray", stand_in(folder, "ray"), "--window", stand_in(folder, "window"), *options),
+        self.run = subprocess.Popen(line("--socket", folder / "s", "--shown", "p12", "--ray", stand_in(folder, "ray"), "--window", stand_in(folder, "window"), *options, system=system),
                                     stdin=subprocess.PIPE, stdout=self.log, stderr=subprocess.STDOUT, text=True)
         until((folder / "s").exists, "no socket")
 

@@ -55,7 +55,7 @@ Observer::Observer(Line& session, Ray& viewer, QString folder, QString profileNa
 // The scene is regenerated in a new private directory on every launch.
 void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)& build) {
     if (!enabled) return;
-    reality = sourceId(initial.state.file,initial.state.seed);
+    reality = sourceId(initial.state.file,initial.state.seed,initial.systemParts);
     path = session_storage::directory(directory,profile,reality) + "/session.json";
     QFile file(path);
     if (!restore || !file.exists()) return;
@@ -186,7 +186,7 @@ bool Observer::save(QJsonObject camera) {
         if (!source.datum.matches(camera)) return false;
         const auto& origin = line.departure ? line.departure->origin : line.state;
         const auto& home = origin.home ? *origin.home : origin;
-        if (!home.stated.isEmpty() || sourceId(home.file,home.seed)!=reality || !source.refused.isEmpty()) return false;
+        if (!home.stated.isEmpty() || sourceId(home.file,home.seed,line.systemParts)!=reality || !source.refused.isEmpty()) return false;
         anchor = {{"kind","body"},{"host",origin.nearby},
                   {"body",line.departure ? line.departure->body : line.shown},
                   {"place",line.departure ? line.departure->place : line.place}};
@@ -201,6 +201,7 @@ bool Observer::save(QJsonObject camera) {
         : QJsonObject{{"seconds",camera["timeSeconds"]},{"paused",camera["paused"]}};
     QJsonObject next{{"format",line.clock.epoch ? 2 : 1},{"profile",profile},{"reality",reality},{"revision",key},
                      {"anchor",anchor},{"clock",clock},{"camera",camera}};
+    if (!line.systemParts.isEmpty()) next["systemParts"] = QJsonArray::fromStringList(line.systemParts);
     next["checksum"] = digest(json(next));
     const auto bytes = json(next) + '\n';
     QSaveFile out(path);

@@ -102,6 +102,7 @@ int main(int argc, char** argv) {
                         {"graph-host", "Application supplying the graph subcommand.", "file"},
                         {"tools", "Absolute path to the application's trusted Python tool runner.", "file"},
                         {"profile", "Graph profile to inspect in this session.", "name", "local"},
+                        {"with", "Enable an optional system generator part for this session. Repeat for more parts.", "part"},
                         {"programs", "Folder of session command files.", "folder", "programs"},
                         {"run", "Start a named command file.", "name"},
                         {"exit-after", "Exit when the startup program and its deferred commands finish."},
@@ -237,8 +238,17 @@ int main(int argc, char** argv) {
                                                    {"completePc",result.completePc}, {"revision",result.revision}};
         return result;
     };
-    line.generate = [program=options.value("generator")](const QStringList& arguments, const QByteArray& input) {
-        return ran(program, arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate", "--with", "places"}), input);
+    // The provider validates part names. Keep this selection independent of
+    // the separate graph profile used for local scene and atlas queries.
+    line.systemParts = options.values("with");
+    line.systemParts.removeAll("climate");
+    line.systemParts.removeAll("places");
+    line.systemParts.removeDuplicates();
+    line.systemParts.sort();
+    QStringList selected{"--with", "climate", "--with", "places"};
+    for (const auto& part : line.systemParts) selected << "--with" << part;
+    line.generate = [program=options.value("generator"),selected](const QStringList& arguments, const QByteArray& input) {
+        return ran(program, arguments.contains("--rules") ? arguments : arguments + selected, input);
     };
     const auto source = QStandardPaths::findExecutable(options.value("generator"));
     const auto sampler = options.isSet("sampler") ? options.value("sampler")
@@ -766,6 +776,7 @@ int main(int argc, char** argv) {
         phase("system");
         if (options.isSet("navigator")) line.take("navigator", "start");
         initial = std::make_unique<Line>();
+        initial->systemParts = line.systemParts;
         initial->generate = line.generate;
         initial->beyond = line.beyond;
         initial->places = places;

@@ -24,11 +24,11 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args):
+def viewer(folder, *args, system=None):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
-    return Whole(folder, "--settings", folder.parent / "profile", *args)
+    return Whole(folder, "--settings", folder.parent / "profile", *args, system=system)
 
 
 def loaded(client, count=1):
@@ -121,6 +121,38 @@ with TemporaryDirectory() as tmp:
         loaded(client)
         assert changed(client.heard(), "session")[-1]["clock"] == clock(111)
         assert changed(client.heard(), "passage")[-1]["clockSeconds"] == 111
+
+
+with TemporaryDirectory() as tmp:
+    # Identical seed and anchor, different provider selection. Each save
+    # should remain readable only from the session that produced it.
+    root = Path(tmp)
+    profile = ("--with", "companions")
+    with viewer(root / "binary", "--restore", *profile, system="406") as host:
+        client = Visitor(host.folder / "s", "binary")
+        client.send("clock set 7500")
+        client.send("go p1.m1 orbit")
+        loaded(client)
+        finish(host, client)
+    path, = (root / "profile").glob("sessions/*/session.json")
+    saved = path.read_bytes()
+    assert json.loads(saved)["systemParts"] == ["companions"]
+    with viewer(root / "single", "--restore", "--with", "places", system="406") as host:
+        client = Visitor(host.folder / "s", "single")
+        client.send("go p1.m1 orbit")
+        loaded(client)
+        assert '["restore-view",' not in host.read("ray.in")
+        finish(host, client)
+    assert path.read_bytes() == saved and len(list((root / "profile").glob("sessions/*/session.json"))) == 2
+    with viewer(root / "restart", "--restore", *profile, "--with", "climate", *profile, system="406") as host:
+        client = Visitor(host.folder / "s", "back")
+        loaded(client)
+        assert '["restore-view",' in host.read("ray.in")
+        late = Visitor(host.folder / "s", "reader")
+        now = until(late.heard, "no snapshot")[0]["now"]
+        assert now["systemParts"] == ["companions"] and now["session"]["clock"] == clock(7500)
+        assert {s["id"] for s in now["illumination"]["p1.m1"]} == {"star", "s1"}
+        finish(host, client)
 
 
 with TemporaryDirectory() as tmp:

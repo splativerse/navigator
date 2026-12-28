@@ -283,7 +283,11 @@ QJsonObject LightPane::question() const {
     // As long as nobody has chosen a planet, it is the one that Ray shows.
     if (const auto shown = link.now["shown"].toString(); !bodies.contains(body["parent"].toString()) && bodies.contains(shown)) body = bodies.value(shown);
     auto star = body;
-    for (qsizetype k = 0; k < bodies.size() && bodies.contains(star["parent"].toString()); ++k) star = bodies.value(star["parent"].toString());
+    // A selected luminous source can itself orbit another source.
+    for (qsizetype k = 0; k < bodies.size() && bodies.contains(star["parent"].toString()); ++k) {
+        if (star["kind"] == "star") break;
+        star = bodies.value(star["parent"].toString());
+    }
     const auto value = [](const QJsonObject& of, const char* name) -> QJsonValue { return of[name].toObject()["value"]; };
     const bool alone = star["id"] == body["id"];
     // What the air of a generated body takes away is not known.

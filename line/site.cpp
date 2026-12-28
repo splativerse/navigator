@@ -32,16 +32,29 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     for (const auto& item : bodies) append(item.data);
     append(anchor);
     const double seconds = clock["seconds"].toDouble();
-    const auto reply = sample({anchor["id"].toString(), "0", "0", "0", QString::number(seconds,'g',17), "0", target->id},input);
+    // Compare multiple illuminators at the selected point. The adapter's
+    // overview is evaluated at the body's centre and cannot supply that flux.
+    QStringList requested{target->id};
+    const auto lights = illumination[target->id].toArray();
+    if (lights.size() > 1) {
+        for (const auto& light : lights) {
+            const auto id = light.toObject()["id"].toString();
+            if (body(id) && !requested.contains(id)) requested << id;
+        }
+    }
+    const auto reply = sample(QStringList{anchor["id"].toString(), "0", "0", "0", QString::number(seconds,'g',17), "0"} + requested,input);
     if (reply.code) return "Cannot inspect this site. " + QString::fromUtf8(reply.error).trimmed().left(400);
 
-    const auto result = QJsonDocument::fromJson(reply.out).object();
-    const auto targets = result["targets"].toArray();
-    const auto point = targets.size() == 1 ? targets.first().toObject() : QJsonObject{};
+    auto result = QJsonDocument::fromJson(reply.out).object();
+    auto targets = result["targets"].toArray();
     if (result["frame"] != anchor["id"] || result["parent"] != target->id ||
         result["seconds"] != seconds || result["radius"] != 0 || result["metres"].toArray() != QJsonArray{0,0,0} ||
-        targets.size() != 1 || point["id"] != target->id)
+        targets.size() != requested.size())
         return "The point provider did not confirm the requested site and time.";
+    for (qsizetype i = 0; i < targets.size(); ++i)
+        if (targets[i].toObject()["id"] != requested[i]) return "The point provider returned a different target.";
+    const auto point = targets.takeAt(0).toObject();
+    result["targets"] = QJsonArray{point};
 
     QJsonObject properties;
     for (auto key : {"ground","air","pressure","water","sea","sea-of","sea-phase","sea-density","sea-index","sea-tension"})
@@ -51,6 +64,8 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     QJsonObject site{{"system",system}, {"host",host}, {"body",target->id}, {"clock",clock},
                      {"frame",anchor}, {"sample",result}, {"properties",properties}};
     if (state.catalogue) site["catalogue"] = QString::number(*state.catalogue);
+    if (!systemParts.isEmpty()) site["systemParts"] = QJsonArray::fromStringList(systemParts);
+    if (!targets.isEmpty()) site["sources"] = targets;
     answer.details["site"] = site;
     answer.open = true;
 
@@ -88,6 +103,10 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     if (sea != 1 && properties["sea-phase"].toObject()["value"].isString())
         whole += "   Reference phase " + reading(properties["sea-phase"].toObject());
     whole += "   Pressure " + reading(properties["pressure"].toObject());
+    for (const auto& source : targets) {
+        const auto row = source.toObject();
+        whole += "\nIrradiance from " + row["id"].toString() + " · " + reading(row["bodies.irradiance"].toObject());
+    }
     answer.details["text"] = local + '\n' + whole;
     said = answer.summary + '\n' + answer.details["text"].toString();
     return {};

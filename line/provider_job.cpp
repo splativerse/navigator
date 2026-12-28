@@ -16,6 +16,7 @@ bool ProviderJob::needed(const Line& line, const QStringList& words) {
 
 ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject& session) : words(std::move(input)) {
     staged.clock = line.clock;
+    staged.systemParts = line.systemParts;
     if (words.first() == "clock") refusal = line.clockBlocked();
     if (words.first() == "tool") {
         staged.tools = line.tools;
@@ -24,6 +25,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     }
     if (words.first() == "site") {
         staged.sample = line.sample;
+        staged.illumination = line.illumination;
         staged.state = line.state;
         staged.bodies = line.bodies;
         staged.about = line.about;

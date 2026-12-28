@@ -154,7 +154,7 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
     const auto& home = line.state.home ? *line.state.home : line.state;
     if (!home.stated.isEmpty()) return "Crossings require the unedited home catalogue.";
     const auto seed = *line.signsOf;
-    const auto reality = session_storage::sourceId(home.file,home.seed);
+    const auto reality = session_storage::sourceId(home.file,home.seed,line.systemParts);
     const auto originalClock = line.clock;
     QJsonObject previous;
     QString host = line.state.nearby;
@@ -164,7 +164,7 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
         // A legacy save knows no graph profile. Only the original default
         // can use it, and only while the keyed slot has never been written.
         const QFileInfo slot(path);
-        const bool legacy = profile == "local" && !slot.exists() && !slot.isSymLink();
+        const bool legacy = profile == "local" && line.systemParts.isEmpty() && !slot.exists() && !slot.isSymLink();
         QFile in(legacy ? QDir(settings).filePath("crossing.json") : path);
         if (!QFileInfo(in).isFile() || !in.open(QIODevice::ReadOnly))
             return "No crossing saved for this home and profile.";
@@ -213,6 +213,7 @@ QString Passage::prepare(Line& line, bool resume, const QString& scratch, const 
     auto& route = out.route;
     route = plan;
     route["profile"] = profile;
+    if (!line.systemParts.isEmpty()) route["systemParts"] = QJsonArray::fromStringList(line.systemParts);
     route["reality"] = reality;
     route["provider"] = key;
     route["clockSeconds"] = line.clock.epoch.value_or(0);
