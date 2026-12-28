@@ -28,6 +28,7 @@ class Line {
     friend class Passage;
     friend class Observer;
     friend class SessionPose;
+    QJsonObject lastSite; // immutable input for registered tools, separate from the live camera
     QJsonObject checkpoint;
     QJsonObject passage;
     std::function<QString(Line&,bool,Passage::Prepared&)> crossing;

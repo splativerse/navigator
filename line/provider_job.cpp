@@ -21,6 +21,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     if (words.first() == "tool") {
         staged.tools = line.tools;
         sessionSnapshot = session;
+        if (!line.lastSite.isEmpty()) sessionSnapshot["site"] = line.lastSite;
         return;
     }
     if (words.first() == "site") {
@@ -114,6 +115,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     if (verb == "cross") return line.openCrossing(words, said, plan, staged);
     if (verb == "keep" || verb == "snapshot") return line.exportResult(output, said);
     said = std::move(result);
+    if (verb == "site") line.lastSite = staged.answer.details.value("site").toObject();
     line.answer = std::move(staged.answer);
     line.news << staged.news;
     if (verb == "find") line.nextPage = std::move(staged.nextPage);

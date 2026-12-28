@@ -97,3 +97,21 @@ print(json.dumps(reply))
         assert not any(e.get("changed") in {"at", "selection", "session", "shown", "loading"}
                        for e in client.heard()[before:])
         assert original == host.read("ray.in")
+
+# A tool receives the last successful selection, even without a live viewer.
+# Failed samples and subsequent clock changes cannot rewrite that selection.
+with TemporaryDirectory() as tmp:
+    runner = Path(tmp) / "inspect.py"
+    runner.write_text('''import json, sys
+if "--list" in sys.argv:
+    print(json.dumps({"tools":[dict(name="inspect",usage="inspect",summary="Read the previous site")]}))
+else:
+    session = json.load(sys.stdin)["session"]
+    print(json.dumps(dict(summary="Inspected",details=dict(snapshot=session))))
+''')
+    events = script("tool inspect\nsite p12 15 -20\nsite absent 10 30\nclock set 50\ntool inspect\n",
+                    "--tools", runner, code=1)
+    before, after = [d["snapshot"] for e in all_of(events, "entry") if "snapshot" in (d := e.get("details", {}))]
+    assert "site" not in before and "pose" not in after
+    assert after["site"] == sites(events)[0] and after["site"]["clock"]["seconds"] == 0
+    assert after["clock"]["seconds"] == 50 and all("site" not in s for s in changed(events, "session"))
