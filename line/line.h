@@ -150,11 +150,12 @@ class Line {
   private:
     QString clockBlocked() const;
     QString attached;
+    FocusFrame::Mode attachmentMode = FocusFrame::Mode::Focus;
     std::function<void()> commitFocus;
     QString setFrame(const QStringList& words, QString& said);
     QString playFrame(QString& said);
     QString stepFrame(Line& staged, QString& said);
-    void attach(QString id);
+    void attach(QString id, FocusFrame::Mode mode = FocusFrame::Mode::Focus);
     QJsonObject savedClock() const;
     QString prepareClock(const QStringList&, QString&);
     void adoptClock(SessionClock);

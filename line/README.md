@@ -165,6 +165,15 @@ step preserves the lens. The transferred pose uses Cartesian coordinates.
 Opening another body detaches the camera. Browsing in Navigator alone
 does not move it. Return to the world frame before resetting the clock.
 
+Two additional camera modes use paused steps. `clock frame translating`
+follows the centre while keeping the camera offset and orientation in
+the provider's system axes. `clock frame inertial` fixes the position
+and orientation in that system as the centre moves. Both require
+`focusFrame.reference`. Its `originM` locates the centre in physical
+metres and the three columns of `axes` project system directions into
+Ray. A moving primary in a binary can supply translation. Inertial
+hold needs a fixed system origin. Switch to `focus` for live rotation.
+
 Attach at a paused, explicit epoch. The scene provider must supply
 `render[body].focusFrame` in the same units as Ray's distant sphere.
 Navigator checks the focus, scale, geometry, epoch and scene serial on a
@@ -172,7 +181,7 @@ completed frame. It rejects a missing frame or a change in scale and
 publishes the new clock only when Ray confirms the replacement. Wait for
 the loading result after attaching or stepping. A failed replacement
 keeps the previous checkpoint. Reopen the body if Ray reports a restore
-failure. Attached sessions carry `clock.frame` set to `focus` and
+failure. Attached sessions carry the chosen mode in `clock.frame` and
 `clock.focusId`. Restart checks the saved frame against both the regenerated
 scene and the newly rendered sphere. Older saves use the world frame.
 

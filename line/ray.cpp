@@ -226,12 +226,12 @@ void Ray::show(const QString& file, const Goal& to, bool stay, SessionClock cloc
 
 // Attachment alone checks the displayed sphere. Stepping also checks the
 // restored sphere in the replacement scene before publishing its clock.
-QString Ray::checkFocus(const FocusFrame& current, const QString& file, SessionClock clock, FocusFrame destination, bool requireLight) {
+QString Ray::checkFocus(const FocusFrame& current, const QString& file, SessionClock clock, FocusFrame destination, bool requireLight, FocusFrame::Mode mode) {
     if (!running() || !ready || transferring() || since.isValid() || landing || !next.file.isEmpty() || sceneSerial <= 0)
         return "Wait for Ray's first camera sample before following the focus.";
     if (!knows("view-sample") || !knows("restore-view"))
         return "Following a focus requires a renderer with view-sample and restore-view.";
-    focusCheck = FocusCheck{current,std::move(destination),sceneSerial,requireLight};
+    focusCheck = FocusCheck{current,std::move(destination),sceneSerial,requireLight,mode};
     if (!file.isEmpty()) next = {file,{},true,clock,{}};
     requestView(Transfer::Sampling);
     return {};
@@ -266,7 +266,7 @@ void Ray::sampledView(QJsonObject view) {
             return finish("shows");
         }
         if (!valid || !check.current.matches(view,check.serial,{},check.requireLight) ||
-            (!next.file.isEmpty() && !check.current.transform(view,check.destination))) {
+            (!next.file.isEmpty() && !check.current.transform(view,check.destination,check.mode))) {
             was = scene;
             next = {};
             refused("Rendered focus or camera did not match. Ray kept the previous scene and clock.");

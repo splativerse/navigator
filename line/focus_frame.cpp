@@ -83,7 +83,33 @@ bool FocusFrame::compatible(const FocusFrame& next) const {
     return !data.isEmpty();
 }
 
-bool FocusFrame::sameAttachment(const QJsonObject& saved) const {
+std::optional<FocusFrame::Mode> FocusFrame::mode(const QString& name) {
+    if (name == "focus") return Mode::Focus;
+    if (name == "translating") return Mode::Translating;
+    if (name == "inertial") return Mode::Inertial;
+    return {};
+}
+
+QString FocusFrame::label(Mode mode) {
+    if (mode == Mode::Translating) return "translating";
+    if (mode == Mode::Inertial) return "inertial";
+    return "focus";
+}
+
+bool FocusFrame::supports(Mode mode) const {
+    if (mode == Mode::Focus) return true;
+    const auto ref = data["reference"].toObject();
+    return (ref["id"] == "system" || (mode == Mode::Translating && ref["id"] == "primary")) &&
+        vector(ref["originM"]) && validAxes(ref["axes"].toArray());
+}
+
+bool FocusFrame::sameAttachment(QJsonObject saved, Mode mode) const {
+    if (!supports(mode)) return false;
+    // Older body-fixed checkpoints predate the optional system reference.
+    if (mode == Mode::Focus && saved.contains("reference") != data.contains("reference")) {
+        if (data.contains("reference")) saved["reference"] = data["reference"];
+        else saved.remove("reference");
+    }
     if (data == saved) return true;
     // Adding or removing preview capability does not change a paused
     // attachment. Only a complete pair of preview fields is optional.
@@ -139,10 +165,13 @@ bool FocusFrame::matches(const QJsonObject& view, qint64 serial, SessionClock ba
 
 // Both frames have already passed valid(). Express vectors in the old
 // local axes, then expand them in the new ones. Only points translate.
-bool FocusFrame::transform(QJsonObject& camera, const FocusFrame& next) const {
-    if (!compatible(next) || !number(camera["distance"]) || camera["distance"].toDouble() <= 0) return false;
+bool FocusFrame::transform(QJsonObject& camera, const FocusFrame& next, Mode mode) const {
+    if (!supports(mode) || !next.supports(mode) || !compatible(next) || !number(camera["distance"]) || camera["distance"].toDouble() <= 0) return false;
     for (const auto key : {"position","forward","up"}) if (!vector(camera[key])) return false;
-    const auto from = data["axes"].toArray(), to = next.data["axes"].toArray();
+    const auto source = mode == Mode::Focus ? data : data["reference"].toObject();
+    const auto dest = mode == Mode::Focus ? next.data : next.data["reference"].toObject();
+    if (source["id"] != dest["id"]) return false;
+    const auto from = source["axes"].toArray(), to = dest["axes"].toArray();
     // A preview can resolve to exactly its own basis. Projecting out
     // and back changes low bits and invalidates an unchanged eye pose.
     const bool sameBasis = from == to;
@@ -153,8 +182,14 @@ bool FocusFrame::transform(QJsonObject& camera, const FocusFrame& next) const {
         return result;
     };
     const auto offset = add(xyz(camera["position"]),xyz(data["center"]),-1.);
-    const auto position = sameBasis && data["center"] == next.data["center"]
+    auto position = sameBasis && data["center"] == next.data["center"]
         ? xyz(camera["position"]) : add(xyz(next.data["center"]),rotate(offset));
+    if (mode == Mode::Inertial) {
+        // Subtract the two large origins before adding the small local pose.
+        const auto shift = add(xyz(source["originM"]),xyz(dest["originM"]),-1.);
+        for (int i=0; i<3; ++i)
+            position = add(position,xyz(to[i]),shift[i]/data["metresPerUnit"].toDouble());
+    }
     const auto forward = rotate(xyz(camera["forward"])), up = rotate(xyz(camera["up"]));
     const auto target = add(position,forward,camera["distance"].toDouble());
     if (std::abs(dot(forward,forward)-1) > 1e-6 || std::abs(dot(up,up)-1) > 1e-6 ||

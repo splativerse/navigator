@@ -41,7 +41,8 @@ Observer::Observer(Line& session, Ray& viewer, QString folder, QString profileNa
     ray.restored = [this] {
         if (!awaiting) return;
         awaiting = false;
-        if (record["clock"].toObject()["frame"] == "focus") line.attach(body);
+        if (const auto mode = FocusFrame::mode(record["clock"].toObject()["frame"].toString()))
+            line.attach(body,*mode);
         publish("restored",record["camera"].toObject());
     };
 }
@@ -64,6 +65,7 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
     SessionClock saved;
     const auto clock = stored["clock"].toObject();
     QString focus;
+    const auto mode = FocusFrame::mode(clock["frame"].toString());
     if (stored["format"] == 1) {
         // Legacy saves contain only Ray's local track clock.
         if (clock.contains("frame") || clock.contains("focusId") ||
@@ -72,10 +74,10 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
         if (!clock["seconds"].isDouble() || !SessionClock::valid(clock["seconds"].toDouble())) return;
         saved.epoch = clock["seconds"].toDouble();
         auto expected = saved.json();
-        if (clock["frame"] == "focus") {
+        if (mode) {
             focus = clock["focusId"].toString();
             if (focus.isEmpty()) return;
-            expected["frame"] = "focus";
+            expected["frame"] = FocusFrame::label(*mode);
             expected["focusId"] = focus;
         }
         if (expected != clock) return;
@@ -97,7 +99,7 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
         initial.clock = saved;
         if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"] || !prepared.datum.matches(camera) ||
             (!focus.isEmpty() && (focus != id || !prepared.focus.valid(focus,saved) ||
-              !prepared.focus.sameAttachment(anchor["focusFrame"].toObject()) ||
+              !prepared.focus.sameAttachment(anchor["focusFrame"].toObject(),*mode) ||
               !prepared.focus.matches(camera,camera["sceneSerial"].toInteger()))) ||
             (saved.epoch && !initial.places(initial,initial.data()).isEmpty())) {
             initial.clock = {};
@@ -139,8 +141,12 @@ bool Observer::open() {
     awaiting = true;
     publish("restoring");
     ray.begin(scene,line.clock);
-    const bool attached = record["clock"].toObject()["frame"] == "focus";
-    ray.start(json(record["camera"].toObject()), attached ? prepared.focus : FocusFrame{});
+    const bool attached = record["clock"].toObject().contains("focusId");
+    // Keep the full observation for attachment checks. The rebuilt scene
+    // supplies the sky, which can exceed the launch token's size limit.
+    auto camera = record["camera"].toObject();
+    for (const auto key : {"distant","farLights","epochInterval","epochSegment"}) camera.remove(key);
+    ray.start(json(camera), attached ? prepared.focus : FocusFrame{});
     return true;
 }
 

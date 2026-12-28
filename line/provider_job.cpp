@@ -48,7 +48,9 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     if (words.first() == "clock") {
         refusal = line.clockBlocked();
         if (words.size() == 2 && words[1] == "play") {
-            if (!line.places) refusal = "Clock playback requires a provider for moving positions.";
+            if (!line.attached.isEmpty() && line.attachmentMode != FocusFrame::Mode::Focus)
+                refusal = "Use clock step with this frame. Switch to clock frame focus for live rotation.";
+            else if (!line.places) refusal = "Clock playback requires a provider for moving positions.";
             else if (line.preview && !line.playback.running())
                 refusal = "Run clock pause to resolve the interrupted preview first.";
             else if (line.attached.isEmpty() && line.ray && line.ray->running()) {
@@ -65,6 +67,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
         staged.playback = line.playback;
         staged.preview = line.preview;
         staged.attached = line.attached;
+        staged.attachmentMode = line.attachmentMode;
         if (!line.attached.isEmpty() && words[1] == "reset")
             refusal = "Run clock frame world before resetting time.";
     }
@@ -158,7 +161,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     const auto& verb = words.first();
     if (verb == "clock") {
         if (const auto why = line.clockBlocked(); !why.isEmpty()) return why;
-        if (staged.attached != line.attached) return "The camera frame changed while preparing the clock. Try again.";
+        if (staged.attached != line.attached || staged.attachmentMode != line.attachmentMode) return "The camera frame changed while preparing the clock. Try again.";
         const bool play = words[1] == "play", pause = words[1] == "pause";
         const bool switching = play ? !line.playback.running() : pause && (line.playback.running() || line.preview);
         if (staged.clock == line.clock && !switching) {
@@ -327,7 +330,7 @@ void Line::adoptSample(Line& staged, const QJsonObject& frame) {
 QJsonObject Line::savedClock() const {
     auto state = clock.json();
     if (!attached.isEmpty()) {
-        state["frame"] = "focus";
+        state["frame"] = FocusFrame::label(attachmentMode);
         state["focusId"] = attached;
     }
     return state;
@@ -342,7 +345,8 @@ QJsonObject Line::clockState() const {
 }
 
 QString Line::clockText() const {
-    if (!attached.isEmpty() && !preview) return clock.text() + " · following " + attached;
+    if (!attached.isEmpty() && !preview)
+        return clock.text() + " · " + FocusFrame::label(attachmentMode) + " · " + attached;
     if (preview) return QString::number(clock.epoch.value_or(0),'g',12) +
         (playback.running() ? " s · playing" : " s · stopped") +
         (followingPreview() ? " · following " + attached + " rotation only" :

@@ -126,7 +126,7 @@ Line::Line() {
              if (w.size() == 1) return QStringList{"orbit","clear"};
              return w.size() == 2 && w[1] == "orbit" ? pinTargets() : QStringList{};
          }},
-        {"clock", "clock [set SECONDS | step DELTA | reset | speed RATE | play | pause | frame focus|world]", "Step from the paused time by +1h, -5m or signed seconds (authored lighting starts at zero). Play at up to ±1000000 simulated seconds per second. Negative rates rewind. With Ray, set an epoch to preview surface lighting or use clock frame focus on a supported distant body to follow its rotation. Pause to resolve the full scene before survey or travel.",
+        {"clock", "clock [set SECONDS | step DELTA | reset | speed RATE | play | pause | frame focus|translating|inertial|world]", "Step from the paused time by +1h, -5m or signed seconds (authored lighting starts at zero). Play at up to ±1000000 simulated seconds per second. Negative rates rewind. With Ray, set an epoch to preview surface lighting or use clock frame focus to follow rotation. With paused steps, translating follows the centre without spin and inertial holds the system pose. Pause to resolve the full scene before survey or travel.",
          [](const QStringList&) { return Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              if (w.value(1) == "frame") return setFrame(w,said);
@@ -138,7 +138,7 @@ Line::Line() {
              said = clockText();
              return {};
          }, [](const QStringList& w, const QString&) {
-             if (w.size() == 2 && w[1] == "frame") return QStringList{"focus","world"};
+             if (w.size() == 2 && w[1] == "frame") return QStringList{"focus","translating","inertial","world"};
              return w.size() == 1 ? QStringList{"set","step","reset","play","pause","speed","frame"} : QStringList{};
          }},
         {"site", "site BODY LAT LON [within METRES [filter METRES]]", "Inspect a point without moving Ray. Try site p12 31.5 N 14 W. Add within 100 to sample the center and four points 100 m away. The default terrain filter is 2 m. Use survey for the ground below Ray's camera.", which,

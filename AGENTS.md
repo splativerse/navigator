@@ -42,6 +42,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   checkpoint until full scene and camera restoration succeed.
   For interpolated sphere updates, exercise interruption between endpoints.
   Transfer only a camera from the same interval, request and scene serial.
+  For attachment changes run the focus-frame test and the application's
+  `./splat journey frame-step`. Keep system origins in physical metres
+  until subtraction and check both camera direction and position on return.
 - Preview drafts in Light. Publish only saved, validated profiles to the
   viewer. Expose the difference between requested and rendered mappings.
 - Build with cmake --build build --target ray_line after configuring as in

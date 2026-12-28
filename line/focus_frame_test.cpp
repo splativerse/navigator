@@ -62,6 +62,40 @@ int main() {
                      {"metresPerUnit",13},{"distant",distant},{"position",QJsonArray{10,20,35}},
                      {"forward",QJsonArray{0,0,-1}},{"up",x},{"distance",2},{"focalLengthMm",55}};
     check(initial.matches(view,20) && !initial.matches(view,19), "stale scene serial");
+    {
+        using Mode = FocusFrame::Mode;
+        auto a = initial, b = next;
+        // The view basis changes independently of the body's spin. This
+        // non-unit scale also exercises subtraction of distant origins.
+        const double far = 1.e13;
+        a.data["reference"] = QJsonObject{{"id","system"},{"originM",QJsonArray{far,0,0}},
+                                           {"axes",QJsonArray{x,y,z}}};
+        b.data["reference"] = QJsonObject{{"id","system"},{"originM",QJsonArray{far+26,0,0}},
+                                           {"axes",QJsonArray{x,z,QJsonArray{0,-1,0}}}};
+        check(a.sameAttachment(initial.data) && initial.sameAttachment(a.data) &&
+              !a.sameAttachment(initial.data,Mode::Inertial) && !initial.sameAttachment(a.data,Mode::Translating),
+              "a legacy save can only recover a body-fixed frame");
+        auto changed = a.data;
+        changed["reference"] = b.data["reference"];
+        check(!a.sameAttachment(changed), "accepted a changed system reference");
+        auto pose = view;
+        check(a.transform(pose,b,Mode::Translating) && pose["position"].toArray() == QJsonArray{-4,1,42} &&
+              pose["up"].toArray() == x && pose["forward"].toArray() == y, "translation inherited body spin");
+        pose = view;
+        check(a.transform(pose,b,Mode::Inertial) && pose["position"].toArray() == QJsonArray{-6,1,42} &&
+              pose["target"].toArray() == QJsonArray{-6,3,42}, "inertial eye moved with the system origin");
+        check(b.transform(pose,a,Mode::Inertial) && pose["position"] == view["position"] &&
+              pose["forward"] == view["forward"] && pose["up"] == view["up"], "reverse step drifted");
+        auto ref = b.data["reference"].toObject();
+        ref["id"] = "primary";
+        b.data["reference"] = ref;
+        check(!b.supports(Mode::Inertial) && b.supports(Mode::Translating) &&
+              !a.transform(pose,b,Mode::Translating), "mixed or moving origins accepted");
+        ref["axes"] = QJsonArray{x,x,z};
+        b.data["reference"] = ref;
+        check(!b.supports(Mode::Translating) && !initial.supports(Mode::Inertial),
+              "missing or invalid reference accepted");
+    }
     auto lit = initial;
     lit.data["lightTowardWorld"] = QJsonArray{0,0,2};
     lit.data["lightStrength"] = 0;

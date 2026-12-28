@@ -1,15 +1,17 @@
 #include "line.h"
 #include <QJsonDocument>
 
-void Line::attach(QString id) {
-    if (attached == id) return;
+void Line::attach(QString id, FocusFrame::Mode mode) {
+    if (attached == id && attachmentMode == mode) return;
+    attachmentMode = mode;
     attached = std::move(id);
     if (clockChanged) clockChanged({});
 }
 
 QString Line::setFrame(const QStringList& words, QString& said) {
-    if (words.size() != 3 || (words[2] != "world" && words[2] != "focus"))
-        return "Use clock frame focus or clock frame world.";
+    const auto mode = FocusFrame::mode(words.value(2));
+    if (words.size() != 3 || (words[2] != "world" && !mode))
+        return "Use clock frame focus, translating, inertial or world.";
     if (commitFocus) return "Wait for Ray to confirm the focus.";
     if (preview || playback.running()) return "Run clock pause before changing camera frames.";
     if (words[2] == "world") {
@@ -23,7 +25,9 @@ QString Line::setFrame(const QStringList& words, QString& said) {
     if (!ray || !ray->shows(world.file) || !world.focus.valid(shown,clock))
         return "Open a distant body with a resolved rotating frame in Ray first.";
 
-    commitFocus = [this, id=shown] { attach(id); };
+    if (!world.focus.supports(*mode))
+        return "This view lacks the requested reference frame. Use clock frame focus or world.";
+    commitFocus = [this, id=shown, selected=*mode] { attach(id,selected); };
     const auto why = ray->checkFocus(world.focus);
     if (!why.isEmpty()) commitFocus = {};
     else said = "Checking the rendered focus of " + shown + ".";
@@ -34,7 +38,8 @@ QString Line::stepFrame(Line& staged, QString& said) {
     const auto current = preview ? FocusFrame{previewBindings.focus[attached].toObject()} : world.focus;
     if (attached != shown || staged.shown != shown || !ray || !ray->shows(world.file) ||
         !current.valid(shown,clock) || !staged.world.focus.valid(shown,staged.clock) ||
-        !current.compatible(staged.world.focus) || staged.world.file.isEmpty() ||
+        !current.compatible(staged.world.focus) || !staged.world.focus.supports(attachmentMode) ||
+        staged.world.file.isEmpty() ||
         (!preview && staged.world.file == world.file) ||
         (preview && (staged.clock != clock || staged.world.focus.data != current.data)))
         return "No matching focus frame at that time and scale. Ray kept the current scene and clock.";
@@ -60,9 +65,9 @@ QString Line::stepFrame(Line& staged, QString& said) {
         publishChanges(was);
     };
     const auto why = preview ? ray->resolveFocus(current,staged.world.file,staged.clock,staged.world.focus)
-                             : ray->checkFocus(current,staged.world.file,staged.clock,staged.world.focus);
+                             : ray->checkFocus(current,staged.world.file,staged.clock,staged.world.focus,false,attachmentMode);
     if (!why.isEmpty()) commitFocus = {};
-    else said = "Following " + shown + " to " + staged.clock.text() + ".";
+    else said = "Resolving " + shown + " at " + staged.clock.text() + ".";
     return why;
 }
 

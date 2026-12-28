@@ -14,11 +14,16 @@ bool confirmedSpheres(const QJsonArray& expected, const QJsonObject& report, Ses
 // deriving rotation from an orbit, spin model, or an object's name.
 struct FocusFrame {
     QJsonObject data;
+    // An unattached camera keeps the scene's own coordinates ("world").
+    enum class Mode { Focus, Translating, Inertial };
+    static std::optional<Mode> mode(const QString& name);
+    static QString label(Mode mode);
+    bool supports(Mode mode) const;
     bool valid(const QString& id, SessionClock clock) const;
     bool compatible(const FocusFrame& next) const;
     static QString previewScope() { return "focus-rotation-preview"; }
-    bool sameAttachment(const QJsonObject& saved) const;
+    bool sameAttachment(QJsonObject saved, Mode mode = Mode::Focus) const;
     bool hasLight() const;
     bool matches(const QJsonObject& rendered, qint64 serial, SessionClock base = {}, bool requireLight = false) const;
-    bool transform(QJsonObject& camera, const FocusFrame& next) const;
+    bool transform(QJsonObject& camera, const FocusFrame& next, Mode mode = Mode::Focus) const;
 };
