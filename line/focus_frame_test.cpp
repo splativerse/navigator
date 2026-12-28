@@ -22,6 +22,18 @@ int main() {
     turned = sky;
     turned["body"] = "other";
     check(loadedSkyAxes(sky,turned).isEmpty(), "different sky host accepted");
+    const QJsonObject row{{"id","one"},{"center",x},{"radius",3.},{"axis",y},{"turnDeg",15.},
+                          {"lightTowardWorld",z},{"lightStrength",2.},{"track",QJsonObject{{"center",x},{"u",y},{"v",z}}}};
+    const QJsonArray expected{row};
+    QJsonObject report{{"epochSeconds",12.},{"count",1},{"units","scene"},{"spheres",expected}};
+    check(confirmedSpheres(expected,report,{12}) && !confirmedSpheres(expected,report,{0}),"sphere epoch mismatch");
+    for (const auto field : {"id","center","radius","axis","turnDeg","lightTowardWorld","lightStrength","track"}) {
+        auto missing = row;
+        missing.remove(field);
+        report["spheres"] = QJsonArray{missing};
+        check(!confirmedSpheres(expected,report,{12}),"partial moving sky receipt accepted");
+    }
+
     const FocusFrame initial{{{"id","focus"},{"epochSeconds",0},{"axes",QJsonArray{x,y,z}},
                               {"axis",y},{"turnDeg",0},{"center",QJsonArray{10,20,30}},
                               {"radius",2},{"metresPerUnit",13}}};

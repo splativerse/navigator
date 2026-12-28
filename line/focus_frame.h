@@ -6,6 +6,10 @@
 // Empty if either basis is invalid or the catalogue changed.
 QJsonArray loadedSkyAxes(const QJsonObject& loaded, const QJsonObject& current);
 
+// Check the actual mutable fields of every submitted sphere, including
+// orbit guides. A partial report cannot confirm the surface frame.
+bool confirmedSpheres(const QJsonArray& expected, const QJsonObject& report, SessionClock clock);
+
 // The provider supplies the frame. Navigator changes coordinates without
 // deriving rotation from an orbit, spin model, or an object's name.
 struct FocusFrame {

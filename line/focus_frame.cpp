@@ -50,6 +50,24 @@ QJsonArray loadedSkyAxes(const QJsonObject& loaded, const QJsonObject& current) 
     return rotation;
 }
 
+bool confirmedSpheres(const QJsonArray& expected, const QJsonObject& report, SessionClock clock) {
+    const auto rows = report["spheres"].toArray();
+    if (expected.isEmpty() || !clock.epoch || !clock.matches(report) || report["units"] != "scene" ||
+        report["count"].toInteger() != expected.size() || rows.size() != expected.size()) return false;
+    for (qsizetype i=0;i<rows.size();++i) {
+        const auto a = expected[i].toObject(), b = rows[i].toObject();
+        if (a["id"].toString().isEmpty() || !vector(a["center"]) || !number(a["radius"]) ||
+            !number(a["lightStrength"]) || !number(a["turnDeg"]) || !number(b["turnDeg"]) ||
+            std::abs(a["turnDeg"].toDouble()-b["turnDeg"].toDouble()) > 1e-8) return false;
+        for (const auto key : {"id","radius","center","track","lightStrength"})
+            if (a[key] != b[key]) return false;
+        // Scene load and clock updates both normalize rounded directions.
+        for (const auto key : {"axis","lightTowardWorld"})
+            if (!vector(a[key]) || !vector(b[key]) || !close(xyz(a[key]),xyz(b[key]))) return false;
+    }
+    return true;
+}
+
 bool FocusFrame::valid(const QString& id, SessionClock clock) const {
     if (id.isEmpty() || data["id"] != id || !clock.epoch || !clock.matches(data) ||
         !vector(data["center"]) || !vector(data["axis"]) || !number(data["turnDeg"])) return false;

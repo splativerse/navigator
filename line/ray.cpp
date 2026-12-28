@@ -1,4 +1,5 @@
 #include "ray.h"
+#include "focus_frame.h"
 #include "hud_modes.h"
 #include <QDir>
 #include <QFileInfo>
@@ -408,7 +409,7 @@ QString Ray::run(const QString& typed) {
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
     if (args[0] == "scene-view") return "Use clock pause to resolve the attached camera.";
-    if (args[0] == "epoch-sun" || args[0] == "epoch-lights" || args[0] == "epoch-focus") return "Use clock play to keep the session and Ray at the same instant.";
+    if (args[0] == "epoch-sun" || args[0] == "epoch-lights" || args[0] == "epoch-spheres" || args[0] == "epoch-focus") return "Use clock play to keep the session and Ray at the same instant.";
     if (transferring()) {
         // A script must observe the new camera, including the asynchronous
         // interval before its scene command can be sent.
@@ -513,6 +514,7 @@ QString Ray::forms(const QString& program) {
     launchRestore = false;
     pairedEpoch = false;
     skyEpoch = false;
+    sphereEpoch = false;
     focusEpoch = false;
     QProcess ask;
     ask.start(program, {"--forms"});
@@ -525,6 +527,7 @@ QString Ray::forms(const QString& program) {
         const auto words = line.simplified().split(' ');
         if (words.first() == "directional" && words.contains("epoch-lights")) pairedEpoch = true;
         if (words.first() == "far-lights" && words.contains("epoch-axes")) skyEpoch = true;
+        if (words.first() == "distant" && words.contains("epoch-spheres")) sphereEpoch = true;
         if (words.first() == "distant" && words.contains("epoch-focus")) focusEpoch = true;
         if (words.first() == "viewpoint" && words.contains("launch")) launchViewpoint = true;
         if (words.first() == "camera" && words.contains("launch-restore")) launchRestore = true;
@@ -564,6 +567,7 @@ QStringList Ray::words() {
     auto names = told().words.names();
     names.removeAll("epoch-sun"); // private transport, advertised by the standalone viewer
     names.removeAll("epoch-lights");
+    names.removeAll("epoch-spheres");
     names.removeAll("epoch-focus");
     return names;
 }
@@ -639,7 +643,17 @@ bool Ray::previewLights(qint64 id, SessionClock before, SessionClock after, cons
     }
     for (qsizetype i = 5; i < command.size(); ++i)
         if (!command[i].isDouble() || !std::isfinite(command[i].toDouble())) return false;
-    pendingSun = LightRequest{*after.epoch, previewScope(pair),sky};
+    const auto spheres = binding["spheres"].toArray();
+    if (!spheres.isEmpty()) {
+        if (sky.isEmpty() || !sphereEpoch || !knows("epoch-spheres")) return false;
+        QJsonArray lighting;
+        for (qsizetype i=5;i<command.size();++i) lighting.append(command[i]);
+        const QJsonObject packet{{"epochSeconds",*after.epoch},{"lighting",lighting},{"spheres",spheres}};
+        const auto token = QJsonDocument(packet).toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding);
+        if (token.size() > 128 * 1024) return false;
+        command = {"epoch-spheres",id,sceneSerial,*before.epoch,*after.epoch,QString::fromLatin1(token)};
+    }
+    pendingSun = LightRequest{*after.epoch,previewScope(pair),sky,spheres};
     tell(command);
     return true;
 }
@@ -658,6 +672,8 @@ bool Ray::confirmSun(const QJsonObject& view, SessionClock target, const Surface
         if (!target.matches(sky) || sky["sceneEpochSeconds"] != *requested.epoch ||
             sky["loadedFromWorld"].toArray() != pendingSun->sky || !sky["submitted"].toBool()) return false;
     }
+    if (!pendingSun->spheres.isEmpty() &&
+        !confirmedSpheres(pendingSun->spheres,view["distant"].toObject(),target)) return false;
     active = target;
     pendingSun.reset();
     return true;

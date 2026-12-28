@@ -63,8 +63,20 @@ QJsonObject Line::previewLights(const Line& sample) const {
     const auto withSky = [&](QJsonObject binding) -> QJsonObject {
         if (!loaded.contains("previewSky") && !current.contains("previewSky")) return binding;
         const auto base = loaded["previewSky"].toObject();
-        const auto axes = loadedSkyAxes(base,current["previewSky"].toObject());
+        const auto next = current["previewSky"].toObject();
+        const auto axes = loadedSkyAxes(base,next);
         if (axes.isEmpty() || base["body"] != shown || !loaded["epochSeconds"].isDouble()) return {};
+        if (base.contains("spheres") || next.contains("spheres")) {
+            if (!base["spheres"].isArray() || !next["spheres"].isArray()) return {};
+            const auto before = base["spheres"].toArray(), after = next["spheres"].toArray();
+            if (before.size() != after.size() || after.size() > 128) return {};
+            for (qsizetype i=0;i<after.size();++i) {
+                const auto a = before[i].toObject(), b = after[i].toObject();
+                if (a["id"].toString().isEmpty() || a["id"] != b["id"] || a["radius"] != b["radius"] ||
+                    a.contains("track") != b.contains("track")) return {};
+            }
+            if (!after.isEmpty()) binding["spheres"] = after;
+        }
         binding["loadedFromWorld"] = axes;
         binding["sceneEpochSeconds"] = loaded["epochSeconds"];
         return binding;

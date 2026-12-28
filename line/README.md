@@ -266,11 +266,19 @@ When Ray advertises `far-lights epoch-axes` and the provider gives a
 Navigator composes the inverse current frame with the loaded frame. It
 accepts a tick only when `applied.farLights` confirms both epochs, the
 nine coefficients of `loadedFromWorld` and submission to the renderer.
-Older providers and renderers keep their original light-only previews.
+If Ray also advertises `distant epoch-spheres` and the provider supplies
+`previewSky.spheres`, the same tick includes the positions, spin,
+lighting and orbit guides of the loaded spheres. Navigator checks the
+complete `applied.distant.spheres` receipt against that sample, including
+bodies outside the view. A changed roster, radius or missing field stops
+the preview. The transport accepts up to 128 spheres and 128 KiB per
+encoded update.
 
-Distant geometry and thermal inputs retain their loaded values. You can
-inspect graph sites while playing. Live surveys and movement between
-systems require a full scene.
+Earlier providers and renderers retain the preview features they
+support. Without sphere updates, distant positions remain fixed until
+pause. Loaded textures, ring descriptors and thermal inputs always
+require a fresh scene. You can inspect graph sites while playing. Live
+surveys and movement between systems require a full scene.
 
 Use `clock pause` to load that scene at the last confirmed observation.
 Wait for the viewer to restore the camera before surveying. After a failed

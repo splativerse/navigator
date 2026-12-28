@@ -37,6 +37,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     if os.path.exists("{folder}/combined"): print("  scene-view FILE TOKEN")
     if os.path.exists("{folder}/rotating"):
         print("  epoch-focus REQUEST SERIAL BEFORE AFTER ID X Y Z R M U V W TURN LX LY LZ STRENGTH")
+    if os.path.exists("{folder}/spheres"): print("  epoch-spheres REQUEST SERIAL BEFORE AFTER TOKEN")
     if os.path.exists("{folder}/preview"): print("  epoch-sun REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS")
     if os.path.exists("{folder}/pair") and not os.path.exists("{folder}/no-pair-command"):
         print("  epoch-lights REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS U V W RED GREEN BLUE POWER")
@@ -59,8 +60,9 @@ if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
     elif os.path.exists("{folder}/canonical"):
         print("planet ground frame-canonical\\nsun toward color intensity ambient radius\\ndistant at r color light focus\\ncamera launch-restore\\nviewpoint\\nphysics\\nrender")
     elif os.path.exists("{folder}/sky"):
+        motion = " epoch-spheres" if os.path.exists("{folder}/spheres") else ""
         axes = " epoch-axes" if os.path.exists("{folder}/sky-axes") else ""
-        print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights" + axes + "\\nsurface-gravity")
+        print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings" + motion + "\\nfar-lights" + axes + "\\nsurface-gravity")
     if os.path.exists("{folder}/epoch"): print("epoch")
     sys.exit(0 if os.path.exists("{folder}/sky") else 1)
 if "--control-stdin" in sys.argv:
@@ -94,9 +96,16 @@ for line in sys.stdin:
             import base64
             restored = json.loads(base64.urlsafe_b64decode(json.loads(line)[1] + "==="))
         if line.startswith('["restore-view",') and not os.path.exists("{folder}/silent"): print("Ray restored view", flush=True)
-        advancing = line.startswith(('["epoch-sun",', '["epoch-lights",', '["epoch-focus",'))
+        advancing = line.startswith(('["epoch-spheres",', '["epoch-sun",', '["epoch-lights",', '["epoch-focus",'))
         if advancing:
             command = json.loads(line)
+            if os.path.exists("{folder}/spheres"):
+                import base64
+                assert command[0] == "epoch-spheres" and len(command) == 6
+                packet = json.loads(base64.urlsafe_b64decode(command[5]))
+                assert packet["epochSeconds"] == command[4]
+                spheres = packet["spheres"]
+                command = ["epoch-sun", *command[1:5], *packet["lighting"]]
             pair = command[0] == "epoch-lights"
             size = 21 if pair else 19 if command[0] == "epoch-focus" else 14
             assert len(command) == size + (10 if os.path.exists("{folder}/sky-axes") else 0) and command[2] == serial
@@ -148,6 +157,8 @@ for line in sys.stdin:
                 view["terrain"].update(epochSeconds=preview[4], primaryEnabled=True, primaryTowardWorld=preview[5:8],
                     primaryColor=preview[8:11], primaryIntensity=preview[11], primaryAmbient=preview[12],
                     primaryRadiusDeg=preview[13], referenceRadiusM=radius)
+                if os.path.exists("{folder}/spheres"):
+                    view["distant"] = dict(epochSeconds=preview[4], count=len(spheres), units="scene", spheres=spheres)
                 if os.path.exists("{folder}/sky-axes"):
                     view["farLights"] = dict(sceneEpochSeconds=preview[-10], epochSeconds=preview[4],
                                              loadedFromWorld=preview[-9:], submitted=True)
