@@ -29,11 +29,11 @@ int main(int argc, char** argv) {
         QJsonObject told;
         QStringList sent;
         OrbitsPane pane{link, look};
-        Seen(const QJsonArray& bodies) {
+        Seen(const QJsonArray& bodies, const QJsonObject& debris) {
             link.tell = [this](const QString& text) { told = QJsonDocument::fromJson(text.toUtf8()).object(); };
             pane.send = [this](const QString& text) { sent << text; };
             pane.resize(1000, 1000), pane.show();
-            link.now = {{"at", "star"}, {"bodies", bodies}};
+            link.now = {{"at", "star"}, {"bodies", bodies}, {"debris", debris}};
             for (const auto& l : link.listeners) l({{"now", link.now}});
             pane.front(true), wait(60);
         }
@@ -75,29 +75,66 @@ int main(int argc, char** argv) {
     for (const auto& b : all)
         if (b["kind"] == "planet") most = std::max(most, is(b["id"].toString(), "orbit"));
 
-    // From above and in the true scale, the dots of each belt lie between its edges, but for what their bent paths add.
-    Seen s(bodies);
+    // A provider fixture in parent-relative metres. Change clock and seed
+    // separately so only an updated sample can move a dot.
+    constexpr int count = 192;
+    const auto sample = [&](int seconds, int n) {
+        QJsonObject out;
+        for (const auto* id : {"b1", "b2"}) {
+            const double inner = is(id, "inner") * 1000, outer = is(id, "outer") * 1000;
+            QJsonArray members;
+            for (int i = 0; i < n; ++i) {
+                const double r = inner + (outer - inner) * ((i % 11) + 1) / 12;
+                const double angle = .23 + .1 * seconds + 2 * orbits::pi * i / n;
+                members << QJsonObject{{"id", QString("%1.d%2").arg(id).arg(i + 1)},
+                                       {"positionM", QJsonArray{r * std::cos(angle), 0, r * std::sin(angle)}}};
+            }
+            out[id] = QJsonObject{{"seconds", seconds}, {"frame", "parent"}, {"members", members},
+                                  {"method", "fixture"}, {"opticalDepth", .004}};
+        }
+        return out;
+    };
+    const auto initial = sample(0, count);
+    Seen s(bodies, initial);
+    check(s.belt("b2")["samples"] == count && s.belt("b2")["dots"].toInt() > 0, "missing even-scale members");
     s.click(s.spot("word", "true scale")), s.wait(500), s.click(s.spot("word", "top")), s.wait(500);
     for (const auto* id : {"b1", "b2"}) {
         s.say("at", id), s.wait(1300);
-        check(s.belt(id)["dots"].toInt() == 600, QString("%1 shows %2 of 600 dots").arg(id).arg(s.belt(id)["dots"].toInt()));
+        check(s.belt(id)["dots"].toInt() == count, QString("%1 shows %2 of %3 dots").arg(id).arg(s.belt(id)["dots"].toInt()).arg(count));
         check(s.told["stands"] == "star" && s.told["orbits"] == id, QString("the view does not stand at the star of ") + id);
         const double share = au(id, "outer") / most * s.told["scale"].toDouble() / 500;
         check(share > .6 && share < .9, QString("%1 reaches %2 of the way to the edge").arg(id).arg(share));
         int inside = 0, near = 0;
         for (const double far : s.blue(most)) near += far > .6 * au(id, "inner") && far < 1.3 * au(id, "outer"), inside += far > .95 * au(id, "inner") && far < 1.05 * au(id, "outer");
-        check(near > 400 && inside > .85 * near, QString("%1 of %2 dots of %3 lie between its edges").arg(inside).arg(near).arg(id));
+        check(near > count && inside > .85 * near, QString("%1 of %2 dots of %3 lie between its edges").arg(inside).arg(near).arg(id));
     }
-    // The same each time, and others for another star.
+    // The same sample is independent of the seed in the graph.
     const auto first = s.belt("b2")["from"].toDouble();
-    Seen again(bodies);
+    Seen again(bodies, initial);
     again.click(again.spot("word", "true scale")), again.wait(500);
     check(std::abs(again.belt("b2")["from"].toDouble() - first) < 1e-9, "the dots are others the next time");
     auto other = bodies;
     auto star = other[0].toObject();
     star["seed"] = 5, other[0] = star;
     again.say("bodies", other), again.wait(20);
-    check(std::abs(again.belt("b2")["from"].toDouble() - first) > 1e-6, "another star has the same dots");
+    check(std::abs(again.belt("b2")["from"].toDouble() - first) < 1e-9, "the view generated positions from the seed");
+    const auto moved = sample(10, count);
+    const auto beforeClock = again.dot("b2");
+    again.say("debris", moved), again.wait(20);
+    const auto reported = again.belt("b2");
+    check(reported["seconds"] == 10 && reported["method"] == "fixture" && reported["opticalDepth"] == .004 &&
+          reported["firstMember"] == moved["b2"].toObject()["members"].toArray().first() && again.dot("b2") != beforeClock,
+          "a new epoch did not update projected and reported positions");
+    auto wrongFrame = moved;
+    auto row = wrongFrame.value("b2").toObject();
+    row["parent"] = "another";
+    wrongFrame["b2"] = row;
+    for (const auto& missing : {QJsonObject{}, sample(0, 257), wrongFrame}) {
+        again.say("debris", missing), again.wait(20);
+        const auto empty = again.belt("b2");
+        check(empty["dots"] == 0 && empty["samples"] == 0 && !empty.contains("firstMember") && !empty.contains("seconds") &&
+              empty["innerKm"].toDouble() > 0, "unavailable or incompatible sample should leave only catalogue bounds");
+    }
 
     // A dot brings up the card of its belt, and that leads there.
     s.say("at", "star"), s.wait(1300);
@@ -117,7 +154,7 @@ int main(int argc, char** argv) {
     const double last = is("p7", "orbit") / most * s.told["scale"].toDouble() / 500;
     check(last > .6 && last < .9, "the view does not open on the planets, but shows p7 at " + QString::number(last));
     s.click({20, 900}, Qt::ShiftModifier), s.wait(1300);
-    check(s.belt("b1")["dots"].toInt() == 600, "the last step out does not show the outer belt");
+    check(s.belt("b1")["dots"].toInt() == count, "the last step out does not show the outer belt");
 
     // The dots grow with the letters, and with the pane.
     const auto pixels = [&] { return double(s.blue(most).size()) / (s.belt("b1")["dots"].toInt() + s.belt("b2")["dots"].toInt()); };
@@ -130,7 +167,7 @@ int main(int argc, char** argv) {
     check(small > 2.5 && large > 1.8 * small && wide > 1.4 * small, QString("a dot has %1 pixels, %2 with larger letters and %3 in a larger pane").arg(small).arg(large).arg(wide));
 
     // Held back by a filter it gets pale, and without room it is not there.
-    check(s.blue(most).size() > 600, "no dots to compare with");
+    check(s.blue(most).size() > count, "no dots to compare with");
     s.say("passing", QJsonArray{"p1"}), s.wait(20);
     check(s.blue(most).empty(), "a belt that the filter holds back keeps its color");
     auto less = bodies;

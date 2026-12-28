@@ -335,7 +335,7 @@ int main(int argc, char** argv) {
         const auto reply = looks(bodies, QStringList{"--quick"} + session.clock.arguments());
         const auto unavailable = QString("This provider could not resolve the selected epoch.");
         if (reply.code && session.clock.epoch) return unavailable;
-        QJsonObject worlds, notes, lights, positions;
+        QJsonObject worlds, notes, lights, positions, debris;
         for (const auto& row : reply.out.split('\n')) {
             if (row.trimmed().isEmpty()) continue;
             const auto o = QJsonDocument::fromJson(row).object();
@@ -344,12 +344,17 @@ int main(int argc, char** argv) {
             if (!o["places"].toArray().isEmpty()) worlds[id] = o["places"];
             if (o.contains("placeNotes")) notes[id] = o["placeNotes"];
             if (o.contains("illumination")) lights[id] = o["illumination"];
+            const auto sample = o["debris"].toObject();
+            if (sample["frame"] == "parent" && sample["seconds"] == session.clock.epoch.value_or(0)
+                && sample["members"].isArray() && sample["members"].toArray().size() <= 256)
+                debris[id] = sample;
             if (session.clock.epoch && o["place"].isObject()) positions[id] = o["place"];
         }
         if (session.clock.epoch && reply.out.trimmed().isEmpty()) return unavailable;
         session.worlds = worlds;
         session.illumination = lights;
         session.placeNotes = notes;
+        session.debris = debris;
         session.positions = positions;
         return {};
     };

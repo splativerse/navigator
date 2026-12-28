@@ -582,6 +582,7 @@ void Line::adopt(Line& initial) {
 
 void Line::adoptData(Line& initial) {
     adoptClock(initial.clock);
+    debris = std::move(initial.debris);
     positions = std::move(initial.positions);
     state = std::move(initial.state);
     bodies = std::move(initial.bodies);
@@ -1006,7 +1007,7 @@ QJsonObject Line::json() const {
             available.append(QJsonObject{{"label","Orbit " + b.id},{"command","go " + b.id + " orbit"}});
         actions[b.id] = available;
     }
-    return {{"guideActions",actions},{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", displayed}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"placeNotes", placeNotes}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
+    return {{"guideActions",actions},{"debris",debris},{"illumination",lights},{"selection",controls.selection},{"spot",controls.spot},{"bindings",controls.bindings},{"seed", state.seed}, {"at", state.at}, {"sort", state.sort}, {"stated", stated}, {"about", about}, {"bodies", displayed}, {"filter", filter.text()}, {"passing", filter.empty() ? QJsonValue() : QJsonArray::fromStringList(passing)}, {"from", from}, {"worlds", worlds}, {"placeNotes", placeNotes}, {"signs", neighborhood.signs}, {"neighborhood", neighborhood.sample}, {"paints", bool(paint)}};
 }
 QJsonObject Line::everything(const QJsonObject& session) const {
     auto o = json();

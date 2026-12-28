@@ -58,6 +58,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     staged.nextPage = line.nextPage;
     staged.worlds = line.worlds;
     staged.illumination = line.illumination;
+    staged.debris = line.debris;
     staged.positions = line.positions;
     staged.placeNotes = line.placeNotes;
     staged.been = line.been;
@@ -101,6 +102,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
         const auto was = line.json();
         line.adoptClock(staged.clock);
         line.worlds = std::move(staged.worlds);
+        line.debris = std::move(staged.debris);
         line.positions = std::move(staged.positions);
         line.illumination = std::move(staged.illumination);
         line.placeNotes = std::move(staged.placeNotes);

@@ -55,12 +55,13 @@ class OrbitsPane : public QWidget {
     };
     // Countless bodies around a star. Some dots stand for them, each on a path of its own.
     struct Belt {
-        struct Dot { orbits::Vec way; double even, truly; }; // where it stands on an orbit of size 1, and the size in both scales
+        struct Dot { orbits::Vec way; double even, truly; }; // unit direction and distance in each scale
         QString id, parent, kind;
         double from = 0, to = 0; // au
         QJsonObject data;
         std::vector<Dot> dots;
         std::vector<QPointF> drawn; // where they were in the last picture
+        QJsonObject evidence{}; // supplied member identity and epoch for the link
     };
   public:
     enum Step { Alone, Main, All, Cloud, Bounds }; // how much of a body shows: itself with its rings, the main group of what circles it, all of that, or up to the end of a belt
@@ -143,7 +144,7 @@ class OrbitsPane : public QWidget {
     QJsonArray reportedPlaces() const;
     void outerView(QPainter& g, double span);
     void read();   // the bodies, from what the line says
-    void scatter(Belt& belt) const; // the dots of a belt, the same each time
+    void readMembers(Belt& belt) const;
     const Belt* beltAt(const QString& id) const;
     std::vector<std::pair<double, double>> sizesOf(const QString& id, double mix) const; // of the orbits and belts around a body, and the farthest point of each
     void follow(); // the line is somewhere, or knows something new
