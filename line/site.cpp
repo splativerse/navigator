@@ -35,7 +35,11 @@ QString pointDescription(const QJsonObject& point, const QJsonObject& evidence) 
     const auto coverage = point["bodies.sea-covered"].toObject();
     const auto sea = coverage["value"];
     QString local;
-    if (sea == 0) local = "No sea at this point.";
+    const auto temperature = point["bodies.thermal-temperature"].toObject();
+    if (temperature["status"] == "available" && temperature["unit"] == "K" &&
+        temperature["value"].isDouble())
+        local = "Projected ground temperature · " + reading(temperature);
+    else if (sea == 0) local = "No sea at this point.";
     else if (sea == 1) {
         local = "Sea here · reference phase " + reading(point["bodies.sea-phase"].toObject())
               + "   Density " + reading(point["bodies.sea-density"].toObject())
