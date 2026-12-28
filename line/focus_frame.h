@@ -1,5 +1,10 @@
 #pragma once
 #include "session_clock.h"
+#include <QJsonArray>
+
+// Three columns taking current world directions into a loaded angular catalogue.
+// Empty if either basis is invalid or the catalogue changed.
+QJsonArray loadedSkyAxes(const QJsonObject& loaded, const QJsonObject& current);
 
 // The provider supplies the frame. Navigator changes coordinates without
 // deriving rotation from an orbit, spin model, or an object's name.

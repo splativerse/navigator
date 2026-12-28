@@ -26,6 +26,28 @@ bool close(Vec a, Vec b) {
     const auto error = add(a,b,-1.);
     return dot(error,error) < 1e-16;
 }
+bool validAxes(const QJsonArray& axes) {
+    if (axes.size() != 3 || !vector(axes[0]) || !vector(axes[1]) || !vector(axes[2])) return false;
+    const auto x = xyz(axes[0]), y = xyz(axes[1]), z = xyz(axes[2]);
+    for (auto axis : {x,y,z}) if (std::abs(dot(axis,axis)-1) > 1e-9) return false;
+    return std::abs(dot(x,y)) < 1e-9 && close(cross(x,y),z);
+}
+}
+
+QJsonArray loadedSkyAxes(const QJsonObject& loaded, const QJsonObject& current) {
+    if (loaded["body"].toString().isEmpty() || loaded["body"] != current["body"] ||
+        loaded["catalogue"].toObject().isEmpty() || loaded["catalogue"] != current["catalogue"]) return {};
+    const auto base = loaded["axes"].toArray(), target = current["axes"].toArray();
+    if (!validAxes(base) || !validAxes(target)) return {};
+    // Bases take catalogue directions into the world at each epoch.
+    // Compose base * transpose(target) from scratch on every request.
+    QJsonArray rotation;
+    for (int j=0;j<3;++j) {
+        Vec column{};
+        for (int k=0;k<3;++k) column = add(column,xyz(base[k]),xyz(target[k])[j]);
+        for (const auto v : column) rotation.append(v);
+    }
+    return rotation;
 }
 
 bool FocusFrame::valid(const QString& id, SessionClock clock) const {
@@ -34,10 +56,7 @@ bool FocusFrame::valid(const QString& id, SessionClock clock) const {
     for (const auto key : {"radius","metresPerUnit"})
         if (!number(data[key]) || data[key].toDouble() <= 0) return false;
     const auto axes = data["axes"].toArray();
-    if (axes.size() != 3 || !vector(axes[0]) || !vector(axes[1]) || !vector(axes[2])) return false;
-    const auto x = xyz(axes[0]), y = xyz(axes[1]), z = xyz(axes[2]);
-    for (auto axis : {x,y,z}) if (std::abs(dot(axis,axis)-1) > 1e-9) return false;
-    return std::abs(dot(x,y)) < 1e-9 && close(y,xyz(data["axis"])) && close(cross(x,y),z);
+    return validAxes(axes) && close(xyz(axes[1]),xyz(data["axis"]));
 }
 
 bool FocusFrame::compatible(const FocusFrame& next) const {

@@ -8,6 +8,20 @@ int main() {
         if (!ok) ++bad, printf("%s\n",message);
     };
     const QJsonArray x{1,0,0}, y{0,1,0}, z{0,0,1}, west{-1,0,0};
+    const QJsonObject sky{{"body","focus"},{"catalogue",QJsonObject{{"host",7}}},{"axes",QJsonArray{x,y,z}}};
+    auto turned = sky;
+    turned["axes"] = QJsonArray{z,y,west};
+    check(loadedSkyAxes(sky,turned) == QJsonArray{0,0,-1,0,1,0,1,0,0}, "sky must index the loaded basis");
+    check(loadedSkyAxes(turned,sky) == QJsonArray{0,0,1,0,1,0,-1,0,0}, "sky reversal");
+    check(loadedSkyAxes(turned,turned) == QJsonArray{1,0,0,0,1,0,0,0,1}, "absolute sky transform");
+    turned["axes"] = QJsonArray{z,y,x};
+    check(loadedSkyAxes(sky,turned).isEmpty(), "reflected sky accepted");
+    turned = sky;
+    turned["catalogue"] = QJsonObject{{"host",8}};
+    check(loadedSkyAxes(sky,turned).isEmpty(), "different sky catalogue accepted");
+    turned = sky;
+    turned["body"] = "other";
+    check(loadedSkyAxes(sky,turned).isEmpty(), "different sky host accepted");
     const FocusFrame initial{{{"id","focus"},{"epochSeconds",0},{"axes",QJsonArray{x,y,z}},
                               {"axis",y},{"turnDeg",0},{"center",QJsonArray{10,20,30}},
                               {"radius",2},{"metresPerUnit",13}}};

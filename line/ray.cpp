@@ -509,6 +509,7 @@ void Ray::land() {
 QString Ray::forms(const QString& program) {
     launchViewpoint = false;
     pairedEpoch = false;
+    skyEpoch = false;
     focusEpoch = false;
     QProcess ask;
     ask.start(program, {"--forms"});
@@ -520,6 +521,7 @@ QString Ray::forms(const QString& program) {
     for (const auto& line : advertised.split('\n')) {
         const auto words = line.simplified().split(' ');
         if (words.first() == "directional" && words.contains("epoch-lights")) pairedEpoch = true;
+        if (words.first() == "far-lights" && words.contains("epoch-axes")) skyEpoch = true;
         if (words.first() == "distant" && words.contains("epoch-focus")) focusEpoch = true;
         if (words.first() == "viewpoint" && words.contains("launch")) launchViewpoint = true;
     }
@@ -624,9 +626,16 @@ bool Ray::previewLights(qint64 id, SessionClock before, SessionClock after, cons
     if (!append(sun)) return false;
     for (const auto key : {"ambient","radiusDeg"}) command.append(sun[key]);
     if (pair && !append(binding["directional"].toObject())) return false;
+    const auto sky = binding["loadedFromWorld"].toArray();
+    if (binding.contains("loadedFromWorld")) {
+        if (!skyEpoch || sky.size() != 9 || !requested.epoch || binding["sceneEpochSeconds"] != *requested.epoch)
+            return false;
+        command.append(*requested.epoch);
+        for (const auto& v : sky) command.append(v);
+    }
     for (qsizetype i = 5; i < command.size(); ++i)
         if (!command[i].isDouble() || !std::isfinite(command[i].toDouble())) return false;
-    pendingSun = LightRequest{*after.epoch, previewScope(pair)};
+    pendingSun = LightRequest{*after.epoch, previewScope(pair),sky};
     tell(command);
     return true;
 }
@@ -640,6 +649,11 @@ bool Ray::confirmSun(const QJsonObject& view, SessionClock target, const Surface
         !target.matches(view["terrain"].toObject())) return false;
     if (pendingSun->scope == previewScope(true) &&
         view["terrain"].toObject()["sceneEpochSeconds"] != *requested.epoch) return false;
+    if (!pendingSun->sky.isEmpty()) {
+        const auto sky = view["farLights"].toObject();
+        if (!target.matches(sky) || sky["sceneEpochSeconds"] != *requested.epoch ||
+            sky["loadedFromWorld"].toArray() != pendingSun->sky || !sky["submitted"].toBool()) return false;
+    }
     active = target;
     pendingSun.reset();
     return true;

@@ -257,6 +257,13 @@ slots in `applied.terrain.directionalLights` against the requested frame.
 A missing source or a changed shadow policy stops playback at the last
 confirmed instant.
 
+When Ray advertises `far-lights epoch-axes` and the provider gives a
+`previewSky`, both light previews also turn the angular star field.
+Navigator composes the inverse current frame with the loaded frame. It
+accepts a tick only when `applied.farLights` confirms both epochs, the
+nine coefficients of `loadedFromWorld` and submission to the renderer.
+Older providers and renderers keep their original light-only previews.
+
 Distant geometry and thermal inputs retain their loaded values. You can
 inspect graph sites while playing. Live surveys and movement between
 systems require a full scene.

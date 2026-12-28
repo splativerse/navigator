@@ -58,7 +58,9 @@ if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
         print("planet ground\\nsun toward\\ndistant light track focus" + rotation + "\\nfar-lights")
     elif os.path.exists("{folder}/canonical"):
         print("planet ground frame-canonical\\nsun toward color intensity ambient radius\\ndistant at r color light focus\\ncamera\\nviewpoint\\nphysics\\nrender")
-    elif os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights\\nsurface-gravity")
+    elif os.path.exists("{folder}/sky"):
+        axes = " epoch-axes" if os.path.exists("{folder}/sky-axes") else ""
+        print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights" + axes + "\\nsurface-gravity")
     if os.path.exists("{folder}/epoch"): print("epoch")
     sys.exit(0 if os.path.exists("{folder}/sky") else 1)
 if "--control-stdin" in sys.argv:
@@ -93,7 +95,8 @@ for line in sys.stdin:
         if advancing:
             command = json.loads(line)
             pair = command[0] == "epoch-lights"
-            assert len(command) == (21 if pair else 19 if command[0] == "epoch-focus" else 14) and command[2] == serial
+            size = 21 if pair else 19 if command[0] == "epoch-focus" else 14
+            assert len(command) == size + (10 if os.path.exists("{folder}/sky-axes") else 0) and command[2] == serial
             assert pair == ("(directional " in open(scene).read())
             assert command[3] == (preview[4] if preview else epoch["epochSeconds"])
             preview = command
@@ -142,6 +145,9 @@ for line in sys.stdin:
                 view["terrain"].update(epochSeconds=preview[4], primaryEnabled=True, primaryTowardWorld=preview[5:8],
                     primaryColor=preview[8:11], primaryIntensity=preview[11], primaryAmbient=preview[12],
                     primaryRadiusDeg=preview[13], referenceRadiusM=radius)
+                if os.path.exists("{folder}/sky-axes"):
+                    view["farLights"] = dict(sceneEpochSeconds=preview[-10], epochSeconds=preview[4],
+                                             loadedFromWorld=preview[-9:], submitted=True)
                 if preview[0] == "epoch-lights":
                     view["epochScope"] = view["terrain"]["epochScope"] = "directional-light-preview"
                     view["terrain"]["sceneEpochSeconds"] = epoch["epochSeconds"]

@@ -59,10 +59,20 @@ QJsonObject Line::previewLights(const Line& sample) const {
         if (source["id"].toString().isEmpty() || source["id"] != world.lights[i].toObject()["id"] ||
             !sample.clock.matches(source)) return {};
     }
+    const auto loaded = world.lights.first().toObject(), current = sources.first().toObject();
+    const auto withSky = [&](QJsonObject binding) -> QJsonObject {
+        if (!loaded.contains("previewSky") && !current.contains("previewSky")) return binding;
+        const auto base = loaded["previewSky"].toObject();
+        const auto axes = loadedSkyAxes(base,current["previewSky"].toObject());
+        if (axes.isEmpty() || base["body"] != shown || !loaded["epochSeconds"].isDouble()) return {};
+        binding["loadedFromWorld"] = axes;
+        binding["sceneEpochSeconds"] = loaded["epochSeconds"];
+        return binding;
+    };
     if (sources.size() == 1) {
         const auto sun = sources[0].toObject()["previewSun"].toObject();
         if (sun.isEmpty() || !world.lights[0].toObject().contains("previewSun")) return {};
-        return {{"primary",sun}};
+        return withSky({{"primary",sun}});
     }
     // Quick offers never create new slots. Start only on an actual paired
     // scene, then keep the loaded identities and shadow policies until pause.
@@ -77,7 +87,7 @@ QJsonObject Line::previewLights(const Line& sample) const {
         if (source["id"] != slot["id"] || !triple(source["toward"],slot["towardWorld"]) ||
             !(slot["intensity"].toDouble() > 0)) return {};
     }
-    return binding;
+    return withSky(binding);
 }
 
 // A tick never writes a temporary scene or reloads the renderer.

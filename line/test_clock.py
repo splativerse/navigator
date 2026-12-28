@@ -31,10 +31,12 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args, system=None, canonical=False, preview=False, pair=None, focus=False, wrong_turn=False, rotate=False, combined=False):
+def viewer(folder, *args, system=None, canonical=False, preview=False, sky_axes=False, pair=None, focus=False, wrong_turn=False, rotate=False, combined=False):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
+    if sky_axes:
+        (folder / "sky-axes").touch()
     if focus:
         (folder / "focus").touch()
     if combined:
@@ -135,7 +137,7 @@ with TemporaryDirectory() as tmp:
         assert changed(client.heard(), "session")[-1]["clock"] == clock(0)
         finish(host, client, status=1)
 
-    with viewer(root / "confirmed", "--restore", preview=True) as host:
+    with viewer(root / "confirmed", "--restore", preview=True, sky_axes=True) as host:
         client = Visitor(host.folder / "s", "four")
         original = play_surface(host, client)
         until(lambda: len(changed(client.heard(), "motion")) >= 2, "no successive acknowledged lights")
@@ -159,6 +161,9 @@ with TemporaryDirectory() as tmp:
             light, = motion["illumination"]["p12"]
             assert view["epochSeconds"] == light["epochSeconds"] == stamp["seconds"] > 0
             assert view["terrain"]["primaryTowardWorld"] == light["previewSun"]["towardWorld"]
+            sky = view["farLights"]
+            assert sky["submitted"] and sky["sceneEpochSeconds"] == 0 and sky["epochSeconds"] == stamp["seconds"]
+            assert len(sky["loadedFromWorld"]) == 9 and light["previewSky"]["body"] == "p12"
         paused = clock(snapshots[-1]["clock"]["seconds"])
         assert changed(client.heard(), "session")[-1]["clock"] == paused
         finish(host, client, status=1)
