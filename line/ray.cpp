@@ -285,7 +285,10 @@ void Ray::sampledView(QJsonObject view) {
         view["sceneSerial"].toInteger() == sceneSerial && sceneSerial > 0 &&
         view["epochScope"] == pendingSun->scope && requested.epoch &&
         view["sceneEpochSeconds"] == *requested.epoch && terrain.toObject()["epochSeconds"] == pendingSun->seconds;
-    const bool matched = active.matches(view) && (!terrain.isObject() || active.matches(terrain.toObject()));
+    // Reloading the same file at the same epoch creates a different
+    // camera owner. Older viewers may never have supplied a serial.
+    const bool matched = (!sceneSerial || view["sceneSerial"].toInteger() == sceneSerial) &&
+        active.matches(view) && (!terrain.isObject() || active.matches(terrain.toObject()));
     if (view["scene"] != scene || !(matched || pending) || !validCamera(view) || !next.datum.matches(view)) {
         retry = next.file;
         next = {};

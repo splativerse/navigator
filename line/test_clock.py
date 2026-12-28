@@ -266,16 +266,25 @@ with TemporaryDirectory() as tmp:
         finish(host, client)
     assert json.loads(path.read_bytes()) == saved
 
-    for failure, outcome in [("stale", "refused"), ("refuses", "refused"), ("silent", "restore failed")]:
+    for failure, outcome in [("stale", "refused"), ("serial", "refused"), ("refuses", "refused"), ("silent", "restore failed")]:
         with viewer(root / failure, "--restore") as host:
             client = Visitor(host.folder / "s", "test")
             loaded(client)
-            (host.folder / failure).touch()
+            if failure == "serial":
+                # Same path and epoch, but the rendered sample belongs to an older load.
+                renderer = Visitor(host.folder / "s", "ray-viewer")
+                current = dict(sample, scene=host.read("ray.args").splitlines()[-1], sceneSerial=42, epochSeconds=-321)
+                renderer.send("@observer " + json.dumps(current))
+                until(lambda: any(s.get("pose", {}).get("sceneSerial") == 42 for s in changed(client.heard(), "session")),
+                      "no live scene serial")
+                (host.folder / "view.json").write_text(json.dumps({"sceneSerial": 41}))
+            else:
+                (host.folder / failure).touch()
             client.send("clock set 42")
             until(lambda: any(v.get("done") == outcome for v in changed(client.heard(), "loading")),
                   "failed camera transfer reported success")
             commands = [json.loads(v) for v in host.read("ray.in").splitlines()]
-            assert sum(c[0] == "scene" for c in commands) == (failure != "stale")
+            assert sum(c[0] == "scene" for c in commands) == (failure not in ("stale", "serial"))
             assert sum(c[0] == "restore-view" for c in commands) == (2 if failure == "silent" else 1)
             assert all(c[0] not in ("copy-address", "goto") for c in commands)
             finish(host, client, status=1)
