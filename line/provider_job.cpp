@@ -33,6 +33,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input) : words(std::move(
     staged.signsOf = line.signsOf;
     staged.catalogue = line.catalogue;
     staged.neighborhood = line.neighborhood;
+    staged.nextPage = line.nextPage;
     staged.worlds = line.worlds;
     staged.illumination = line.illumination;
     staged.placeNotes = line.placeNotes;
@@ -66,6 +67,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     said = std::move(result);
     line.answer = std::move(staged.answer);
     line.news << staged.news;
+    if (verb == "find") line.nextPage = std::move(staged.nextPage);
     if (verb == "why" || verb == "find") return {};
     if (verb == "at" || verb == "up") {
         line.focusOn(staged.state.at);

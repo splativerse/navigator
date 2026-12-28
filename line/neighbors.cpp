@@ -3,24 +3,32 @@
 #include "line.h"
 #include <cmath>
 
+// Use identical generation inputs for a catalogue search and a later visit.
+QString Line::hostState(const QString& id, State& target) const {
+    const auto host = catalogue.hosts.value(id).system;
+    if (!signsOf || !host["seed"].isDouble()) return "No system for " + id + " in this neighborhood.";
+    const auto properties = host["stated"].toObject();
+    if (properties.isEmpty()) return "Missing host properties for " + id;
+    target.seed = QString::number(host["seed"].toInteger());
+    for (auto it=properties.begin();it!=properties.end();++it)
+        target.stated[it.key()] = it.value().toString();
+    return {};
+}
+
 QString Line::visitNeighbor(const QStringList& w, QString& said) {
-    const auto hosts = catalogue.sample["hosts"].toObject();
-    if (w.size() < 2 || w.size() > 3) return "Use near STAR or near home.";
+    if (w.size() < 2 || w.size() > 4) return "Use near STAR or near home.";
+    // A result in command history can outlive the catalogue it came from.
+    if (w.size() == 4 && w[3] != "@" + catalogue.revision)
+        return "That result belongs to another neighborhood. Repeat the search here.";
     const auto id = w[1];
     State next;
     if (id == "home") next = state.home ? *state.home : state;
     else if (id == state.nearby) next = state;
     else {
-        const auto host = hosts[id].toObject();
-        if (!signsOf || !host["seed"].isDouble()) return "No system for " + id + " in this neighborhood.";
+        if (auto why = hostState(id, next); !why.isEmpty()) return why;
         next.home = state.home ? state.home : std::make_shared<State>(state);
         next.catalogue = signsOf;
         next.nearby = id;
-        next.seed = QString::number(host["seed"].toInteger());
-        const auto properties = host["stated"].toObject();
-        if (properties.isEmpty()) return "Missing host properties for " + id;
-        for (auto it=properties.begin();it!=properties.end();++it)
-            next.stated[it.key()] = it.value().toString();
         next.frame = state.frame;
         if (!state.home) {
             const auto& star = bodies.front().data;
@@ -35,12 +43,30 @@ QString Line::visitNeighbor(const QStringList& w, QString& said) {
 }
 
 void Line::centerNeighborhood() {
+    const auto previous = neighborhood.revision == catalogue.revision
+        ? neighborhood.sample["current"].toString() : QString();
     neighborhood = catalogue;
+    auto points = catalogue.sample["points"].toArray();
+    auto hosts = catalogue.sample["hosts"].toObject();
+    // A search can reach a star outside the display subset. Reserve the
+    // last ordinary slots for those hosts so every point fits in Spatial.
+    auto tail = points.size();
+    for (const auto& id : {state.nearby, previous}) {
+        const auto host = catalogue.hosts.constFind(id);
+        if (host == catalogue.hosts.cend() || hosts.contains(id)) continue;
+        while (tail > 0) {
+            const auto old = points.at(--tail).toArray().at(0).toString();
+            if (old == state.nearby || old == previous) continue;
+            hosts.remove(old);
+            points.replace(tail, host->point);
+            hosts[id] = host->system;
+            break;
+        }
+    }
+    neighborhood.sample["hosts"] = hosts;
+    neighborhood.sample["points"] = points;
     if (!state.home) return;
-    const auto points = catalogue.sample["points"].toArray();
-    QJsonArray origin;
-    for (const auto& point : points)
-        if (point.toArray().at(0) == state.nearby) origin = point.toArray();
+    const auto origin = catalogue.hosts.value(state.nearby).point;
     if (origin.size() != 4) return;
     QJsonArray centered;
     for (const auto& item : points) {

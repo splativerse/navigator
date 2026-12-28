@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QThread>
 #include <algorithm>
 #include <cmath>
 
@@ -25,6 +26,7 @@ std::vector<std::pair<QString, QString>> Line::kinds() const {
 }
 
 QString Line::findBodies(QStringList asked, QString& said) {
+    if (asked.value(0) == "near") return findNearby(asked.mid(1), said);
     int count = usual;
     bool number = false;
     if (const int n = asked.value(0).toInt(&number); number) {
@@ -72,5 +74,128 @@ QString Line::findBodies(QStringList asked, QString& said) {
     const double bodies_ = counts["bodies"].toDouble();
     const auto name = of.isEmpty() ? QString() : " of the kind " + of;
     rowsAre(bodies_ ? many(bodies_) + (bodies_ == 1 ? " body" : " bodies") + name + " in " + many(counts["systems"].toDouble()) + " of " + systems_ + (bodies_ > listed ? ", the first " + many(listed) + " in the list" : "") : "No body" + name + " in " + systems_ + ".", columns, rows, clicks, 12, said);
+    return {};
+}
+
+// Search the source catalogue independently of the view's zoom and sample.
+// Keep one bounded page in flight. The worker publishes its continuation
+// only on success, so cancellation can safely retry the same page.
+QString Line::findNearby(QStringList args, QString& said) {
+    if (!signsOf || catalogue.revision.isEmpty()) return "No stellar neighborhood is available here.";
+    const auto center = state.home ? state.nearby : QString("home");
+    int begin = 0;
+    if (args == QStringList{"more"}) {
+        if (!nextPage) return "No more nearby results. Start with find near 5 16.";
+        if (nextPage->revision != catalogue.revision || nextPage->center != center)
+            return "The search center or neighborhood changed. Start a new search.";
+        args = nextPage->arguments;
+        begin = nextPage->offset;
+    }
+    const double radius = args.value(0).toDouble();
+    const int limit = args.value(1).toInt();
+    if (!(radius > 0 && radius <= 500) || limit < 1 || limit > 128)
+        return "Use find near PC HOSTS [conditions] with a positive radius up to 500 parsecs and 1 to 128 hosts.";
+
+    auto conditions = args.mid(2);
+    if (conditions.size() == 1)
+        for (const auto& [name, query] : kinds())
+            if (conditions[0] == name) { conditions = split(query); break; }
+    const auto predicate = conditions.join(' ');
+    QString stellarClass;
+    bool hostsOnly = true;
+    const QRegularExpression classTest("^star\\.class=([A-Za-z])$");
+    for (const auto& word : conditions) {
+        if (const auto m = classTest.match(word); m.hasMatch()) {
+            if (!stellarClass.isEmpty() && stellarClass != m.captured(1).toUpper())
+                return "Choose one stellar class per search.";
+            stellarClass = m.captured(1).toUpper();
+        }
+        else if (word != "kind=star") hostsOnly = false;
+    }
+    // Ask the provider to parse the predicate even if the radius is empty.
+    // --rules exits before system generation. An unsupported property is
+    // different from a successful search with no matches.
+    if (!conditions.isEmpty()) {
+        const auto check = generate({"--find", predicate, "--rules"}, {});
+        if (check.code) return QString::fromUtf8(check.error).trimmed() + ".";
+    }
+
+    struct Candidate { double pc; QString id; };
+    std::vector<Candidate> candidates;
+    const auto origin = catalogue.hosts.value(center);
+    if (state.home && origin.point.size() != 4) return "The search center is missing from the catalogue.";
+    for (auto it = catalogue.hosts.cbegin(); it != catalogue.hosts.cend(); ++it) {
+        if (it.key() == center) continue;
+        const auto& p = it->point;
+        const auto delta = [&](int i) { return p[i].toDouble() - origin.point[i].toDouble(); };
+        const double pc = state.home ? std::hypot(delta(1),delta(2),delta(3)) : it->distance;
+        if (pc <= radius && (stellarClass.isEmpty() || it->system["class"] == stellarClass))
+            candidates.push_back({pc, it.key()});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+        return a.pc < b.pc || (a.pc == b.pc && a.id < b.id);
+    });
+    const int eligible = int(candidates.size());
+    const int end = std::min(eligible, begin + limit);
+    QStringList columns{"host","pc","star"};
+    if (!hostsOnly) columns << "body" << "kind";
+    QStringList fields;
+    if (!hostsOnly)
+        for (const auto& word : conditions) {
+            const auto name = word.section(QRegularExpression("[!=<>]"),0,0);
+            if (name != "kind" && name != "star.class" && !fields.contains(name)) fields << name;
+        }
+    std::vector<QStringList> rows;
+    QStringList clicks;
+    int matches = 0;
+    for (int i = begin; i < end; ++i) {
+        if (QThread::currentThread()->isInterruptionRequested()) return "Command cancelled.";
+        const auto& [pc,id] = candidates[i];
+        const auto host = catalogue.hosts.value(id).system;
+        State target;
+        if (auto why = hostState(id,target); !why.isEmpty()) return why;
+        const auto add = [&](const QString& body, const QStringList& values) {
+            if (++matches > listed) return;
+            rows.push_back(QStringList{id,QString::number(pc,'g',6),host["class"].toString()} + values);
+            clicks << "near " + id + " " + body + " @" + catalogue.revision;
+        };
+        if (hostsOnly) {
+            add("star", {});
+            continue;
+        }
+        // --find with only a seed scans unrelated systems starting at 1.
+        // Use exactly the same host overrides as a subsequent near command.
+        const auto ran = make(target, {"--find",predicate,"--most",QString::number(listed)});
+        if (ran.code) return id + " · " + QString::fromUtf8(ran.error).trimmed();
+        QJsonObject counts;
+        for (const auto& line : ran.out.split('\n')) {
+            const auto o = QJsonDocument::fromJson(line).object();
+            if (o.contains("query")) counts = o;
+            if (!o.contains("found")) continue;
+            if (o["seed"] != host["seed"]) return "Mismatched system for " + id;
+            const auto body = o["id"].toString();
+            QStringList row{body,o["kind"].toString()};
+            for (const auto& name : fields) row << written(o["values"].toObject()[name]);
+            add(body, row);
+        }
+        if (counts["looked"].toInt() != 1) return "Expected a single generated system for " + id;
+        matches += std::max(0, counts["bodies"].toInt() - listed);
+    }
+    const bool completeVolume = origin.distance + radius <= catalogue.completePc;
+    const bool more = end < eligible;
+    const auto count = matches == 1 ? QString("1 match") : QString("%1 matches").arg(matches);
+    QString summary = QString("%1 within %2 pc of %3. Checked %4 of %5 hosts.")
+        .arg(count).arg(radius).arg(center).arg(end-begin).arg(eligible);
+    if (!completeVolume) summary += " Magnitude-limited catalogue.";
+    if (matches > listed) summary += QString(" Showing the first %1.").arg(listed);
+    if (more) summary += " Continue with find near more.";
+    rowsAre(summary, columns + fields, rows, clicks, 12, said);
+    answer.details["search"] = QJsonObject{
+        {"catalogue",QString::number(*signsOf)}, {"revision",catalogue.revision}, {"center",center},
+        {"radiusPc",radius}, {"completeVolume",completeVolume}, {"conditions",predicate},
+        {"hostLimit",limit}, {"eligible",eligible}, {"offset",begin}, {"examined",end-begin},
+        {"generated",hostsOnly ? 0 : end-begin}, {"matches",matches}, {"truncated",matches>listed}, {"more",more}};
+    if (more) nextPage = SearchPage{catalogue.revision,center,args.mid(0,2)+conditions,end};
+    else nextPage.reset();
     return {};
 }

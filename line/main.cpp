@@ -177,10 +177,24 @@ int main(int argc, char** argv) {
         std::vector<QJsonObject> stars, chosen;
         QJsonArray signs;
         const auto sign = [&](const QString& name, const char* kind, const QJsonObject& of) { signs << QJsonObject{{"id", of["id"]}, {"name", name}, {"kind", kind}, {"toward", of["toward"]}, {"distance", of["distance"]}, {"unit", "pc"}, {"origin", "made up"}}; };
-        for (const auto& text : run.readAllStandardOutput().split('\n')) {
+        Line::Neighborhood result;
+        const auto source = run.readAllStandardOutput();
+        result.revision = QString::fromLatin1(QCryptographicHash::hash(source, QCryptographicHash::Sha256).toHex().left(16));
+        for (const auto& text : source.split('\n')) {
             const auto o = QJsonDocument::fromJson(text).object();
+            if (o["units"].toObject()["distance"] == "pc") result.completePc = o["close"].toDouble();
             if (o["kind"] == "galaxy center") sign("center of the galaxy", "galaxy", o);
-            else if (o["kind"] == "star") stars.push_back(o);
+            else if (o["kind"] == "star") {
+                const auto id = o["id"].toString();
+                const auto v = o["toward"].toArray();
+                const double pc = o["distance"].toDouble();
+                if (id.isEmpty() || v.size() != 3 || pc <= 0) continue;
+                auto host = o["system"].toObject();
+                if (!host.isEmpty())
+                    for (auto key : {"temperature","class","giant"}) host[key] = o[key];
+                result.hosts.insert(id, {host, {id,pc*v[0].toDouble(),pc*v[1].toDouble(),pc*v[2].toDouble()}, pc});
+                stars.push_back(o);
+            }
         }
         const auto first = [&](const char* by) { // the three with the least of it
             const auto end = stars.begin() + std::min<std::ptrdiff_t>(3, std::ssize(stars));
@@ -196,15 +210,10 @@ int main(int argc, char** argv) {
         QJsonArray points;
         QJsonObject hosts;
         const auto include = [&](const QJsonObject& star) {
-            const auto v = star["toward"].toArray();
-            const double pc = star["distance"].toDouble();
-            if (v.size() != 3 || pc <= 0) return;
-            if (star["system"].isObject()) {
-                auto host = star["system"].toObject();
-                for (auto key : {"temperature","class","giant"}) host[key] = star[key];
-                hosts[star["id"].toString()] = host;
-            }
-            points << QJsonArray{star["id"], pc * v[0].toDouble(), pc * v[1].toDouble(), pc * v[2].toDouble()};
+            const auto id = star["id"].toString();
+            const auto& host = *result.hosts.constFind(id);
+            if (!host.system.isEmpty()) hosts[id] = host.system;
+            points << host.point;
         };
         const auto near = stars.begin() + std::min<std::ptrdiff_t>(256, std::ssize(stars));
         const auto bright = stars.begin() + std::min<std::ptrdiff_t>(prefix, std::ssize(stars));
@@ -214,7 +223,9 @@ int main(int argc, char** argv) {
         std::partial_sort(near, bright, stars.end(), [](const auto& a, const auto& b) { return a["magnitude"].toDouble() < b["magnitude"].toDouble(); });
         std::partial_sort(bright, end, stars.end(), closer);
         std::for_each(stars.begin(), end, include);
-        return Line::Neighborhood{signs, {{"unit", "pc"}, {"points", points}, {"hosts",hosts}, {"current","home"}, {"count", int(stars.size())}}};
+        result.signs = signs;
+        result.sample = {{"unit","pc"}, {"points",points}, {"hosts",hosts}, {"current","home"}, {"count",int(stars.size())}};
+        return result;
     };
     line.generate = [program=options.value("generator")](const QStringList& arguments, const QByteArray& input) {
         return ran(program, arguments + (arguments.contains("--rules") ? QStringList() : QStringList{"--with", "climate", "--with", "places"}), input);

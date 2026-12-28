@@ -94,6 +94,8 @@ Galaxy through Reality are reference scales. System shows reference distances wh
 
 ### Explore different planets
 
+To [search around the current star](neighborhood-search.md), try `find near 5 16 kind=planet pressure>1`. This checks up to 16 hosts within 5 parsecs. Choose a row to inspect the matching system or use `find near more` to continue. The search uses the catalog independently of the dots in Spatial.
+
 **Explore → Find worlds in 300 systems** opens a table of generated kinds. Choose a kind and open a result to inspect its diagram. The terminal offers the same search as `find 300 kinds` and accepts custom conditions such as `find 300 sea>.9 water=liquid`. [Follow an example from discovery to flight](navigation.md#find-another-world-like-this-one).
 
 Choose **Explore → Planet types** to load the Bodies demonstration system, or start it directly with `./splat kinds`. This replaces the current local system. The CLI also supports `load kinds` and `undo`. Select a thumbnail to inspect the data, then click a value such as water to see its derivation. Double-click the body to open its diagram. The thumbnail is an estimate. Ray support varies by body and the mapped coastlines can differ.

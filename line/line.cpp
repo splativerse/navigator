@@ -84,9 +84,9 @@ Line::Line() {
         {"grep", "grep TEXT", "Search the current system by name, type or feature. Try grep ice or grep ring. The search ignores filters.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"grep for what?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) { return search(w.mid(1).join(' '), said); }},
-        {"find", "find [SYSTEMS] KIND | CONDITION ...", "Search generated systems by kind or conditions, starting at seed 1. The default is 1,000 systems. Try find lakes or find 100 star.class=G class=rock air. Use find kinds for counts.",
+        {"find", "find [SYSTEMS] KIND | CONDITION ... | near PC HOSTS [CONDITION ...]", "Search seeds starting at 1 (default 1,000). Try find lakes or find kinds for counts. To search around the browsed star, try find near 5 16 kind=planet pressure>0. This checks up to 16 hosts within 5 parsecs. Use find near more for the next page.",
          [this](const QStringList& w) {
-             QStringList names{"kinds"};
+             QStringList names{"kinds", "near"};
              for (const auto& k : kinds()) names << k.first;
              bool number = false;
              w.value(1).toInt(&number);
@@ -94,11 +94,17 @@ Line::Line() {
          },
          [this](const QStringList& w, QString& said) { return findBodies(w.mid(1), said); },
          [this](const QStringList& w, const QString& start) {
+             if (w.value(1) == "near") {
+                 if (w.size() == 2) return nextPage ? QStringList{"5", "more"} : QStringList{"5"};
+                 if (w.size() == 3) return w[2] == "more" ? QStringList{} : QStringList{"16"};
+                 return QStringList{"star.class=", "kind=planet", "kind=moon", "kind=belt"} + Filter::offers(start, allProperties(), values());
+             }
              bool number = false;
              w.value(1).toInt(&number);
              QStringList all = Filter::offers(start, allProperties(), values());
              if (w.size() == (number ? 2 : 1)) {
                  all.prepend("kinds");
+                 if (!number) all.prepend("near");
                  for (const auto& k : kinds()) all << k.first;
              }
              return all;

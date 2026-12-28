@@ -45,7 +45,15 @@ class Line {
     std::function<QString()> frame;                     // request a picture from a running Ray
     std::function<void(const QJsonObject&)> tell;       // one change
     // What lies beyond the system of an invented star, by its seed: names, directions, distances.
-    struct Neighborhood { QJsonArray signs; QJsonObject sample; };
+    struct Neighborhood {
+        QJsonArray signs;
+        QJsonObject sample; // sent to views
+        // The full catalogue stays with the session, in its original frame.
+        struct Host { QJsonObject system; QJsonArray point; double distance; };
+        QMap<QString, Host> hosts;
+        QString revision;
+        double completePc = 0;
+    };
     std::function<Neighborhood(quint64 seed)> beyond;
     Settings* settings = nullptr;                       // what lasts. Without it, set is refused
     std::function<Mappings()> readMappings;             // the files as they are now
@@ -151,6 +159,14 @@ class Line {
     QJsonArray about;                      // lines of the data that speak of the whole system
     QMap<QString, QMap<QString, QJsonObject>> first; // by seed: the bodies before anybody stated anything
     Neighborhood neighborhood, catalogue;
+    struct SearchPage {
+        QString revision, center;
+        QStringList arguments;
+        int offset = 0;
+    };
+    std::optional<SearchPage> nextPage;
+    QString findNearby(QStringList arguments, QString& said);
+    QString hostState(const QString& id, State& target) const;
     QString visitNeighbor(const QStringList& words, QString& said);
     void centerNeighborhood();
     std::optional<quint64> signsOf;        // the seed that they belong to

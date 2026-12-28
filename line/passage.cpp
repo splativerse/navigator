@@ -130,13 +130,14 @@ QString Passage::command(const QStringList& w, QString& said, const QJsonObject*
             previous["revision"] != 1 || pose(previous["camera"].toObject()).isEmpty())
             return "Invalid crossing or different home reality.";
     }
-    if (!line.catalogue.sample["hosts"].toObject().contains(host))
+    const auto system = line.catalogue.hosts.value(host).system;
+    if (!system["seed"].isDouble())
         return "Browse a neighboring star first, for example near s16-1.";
     if (!resume && (!line.departure || line.departure->origin.home || !ray.shows(line.departure->scene.file)))
         return "Begin in a home-system view in Ray, then browse a neighboring star.";
     auto plan = prepared ? *prepared : build(seed,host);
     if (plan["revision"]!=1 || plan["host"]!=host || plan["catalogue"]!=QString::number(seed) ||
-        plan["systemSeed"]!=QString::number(line.catalogue.sample["hosts"].toObject()[host].toObject()["seed"].toInteger()) ||
+        plan["systemSeed"]!=QString::number(system["seed"].toInteger()) ||
         pose(plan["start"].toObject()).isEmpty() || pose(plan["end"].toObject()).isEmpty())
         return "No compatible passage from the provider.";
     const auto key = signature(json(plan));

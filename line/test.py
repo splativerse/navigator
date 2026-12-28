@@ -143,6 +143,43 @@ def value(lines, body, name):
     return next(b for b in changed(lines, "bodies")[-1] if b["id"] == body)[name]
 
 
+def nearby_search():
+    def pages(events):
+        return [e["details"] for e in all_of(events, "entry") if "search" in e.get("details", {})]
+
+    # Scope follows the browsed host. The search never visits a result by itself.
+    query = "find near 5 2 star.class=M kind=belt\n"
+    events = script(query + "find near more\n" + query + "find near 1 16\nfind near 500 128 star.class=M\n")
+    first, second, again, empty, distant = pages(events)
+    assert first == again and len(changed(events, "bodies")) == 1
+    assert first["search"]["generated"] == 2 and first["search"]["completeVolume"]
+    assert first["search"]["more"] and second["search"]["offset"] == 2
+    assert set(r[0] for r in first["rows"]).isdisjoint(r[0] for r in second["rows"])
+    assert not empty["search"]["eligible"] and not empty["search"]["more"]
+    assert not distant["search"]["completeVolume"] and distant["search"]["generated"] == 0
+    # A system is identified by its catalogue host and stated stellar values.
+    # A seed by itself would search unrelated worlds.
+    assert {r[3] for r in first["rows"] if r[0] == "s16-1"} == {"b1","b2"}
+    click = next(c for c in first["clicks"] if c.startswith("near s16-1 b2 "))
+    visit = script(click + "\nfind near 5 1\n")
+    assert changed(visit, "at")[-1] == "b2" and pages(visit)[0]["search"]["center"] == "s16-1"
+    # Enter an actual host omitted from the 4096 display points.
+    home = changed(events, "neighborhood")[0]
+    outside = [(r[0], c) for r,c in zip(distant["rows"], distant["clicks"]) if r[0] not in home["hosts"]]
+    (a, first_click), (b, second_click) = outside[:2]
+    away, onward, back = changed(script(first_click + "\n" + second_click + "\nnear home\n"), "neighborhood")[1:]
+    assert away["current"] == a and onward["current"] == b
+    for sample in (away, onward, back):
+        assert len(sample["points"]) == len(sample["hosts"]) == 4096
+    assert back["points"][:2048] == home["points"][:2048]
+    assert {"home", a} <= {p[0] for p in onward["points"]} and a in onward["hosts"]
+    assert b in {p[0] for p in back["points"]} and b in back["hosts"]
+    bad = script("find near 1 1 star.binary\nfind near 5 129\n" + query + "seed 5\nfind near more\n" + click + "\n", code=1)
+    failures = all_of(bad, "refused")
+    assert len(failures) == 4 and "star.binary" in failures[0] and "128" in failures[1]
+    assert "changed" in failures[2] and "another neighborhood" in failures[3]
+
+
 def by_text():
     lines = script("at p4.m1\nup\nup\n")
     assert changed(lines, "at") == ["star", "p4.m1", "p4", "star"]
@@ -560,6 +597,8 @@ def completes(folder):
         until(lambda: {"changed": "at", "to": "p12"} in one.heard(), "nobody goes to p12")
         assert tab("go ")[1][:3] == ["coast", "orbit", "home"] and tab("go co") == ("go coast", [])
         one.send("at star")
+        until(lambda: changed(one.heard(), "at")[-1:] == ["star"], "completion still at p12")
+        assert tab("find nea")[0].strip() == "find near"
         assert tab("ls sys") == ("ls systems", []) and tab("cd p1")[1] == tab("at p1")[1] != []
         assert tab("cat p12") == ("cat p12", []) and tab("man filt") == ("man filter", []) and tab("hist") == ("history", []) and tab("cd") == ("cd ", [])
         # An answer goes on with the word that waits.
@@ -737,7 +776,7 @@ def providers(folder):
 import os, sys, time
 from pathlib import Path
 gate = Path(__file__).with_suffix(".hold")
-if gate.exists():
+if gate.exists() and "--rules" not in sys.argv:
     gate.with_suffix(".waiting").touch()
     while gate.exists(): time.sleep(.01)
 os.execv({str(BODIES / "build/bin" / name)!r}, sys.argv)
@@ -786,6 +825,23 @@ os.execv({str(BODIES / "build/bin" / name)!r}, sys.argv)
         (folder / "system.hold").unlink()
         until(lambda: any(e.get("programDone") for e in late.heard()), "program cleanup lost")
         assert changed(late.heard(), "at") == ["p8"] and not changed(late.heard(), "seed")
+        # Cancel during generation, then retry the same page.
+        def offsets():
+            return [e["details"]["search"]["offset"] for e in all_of(late.heard(), "entry")
+                    if "search" in e.get("details", {})]
+        late.send("find near 5 1 kind=planet")
+        until(lambda: offsets() == [0], "first page missing")
+        (folder / "system.waiting").unlink()
+        (folder / "system.hold").touch()
+        late.send("find near more")
+        until((folder / "system.waiting").exists, "no blocked search")
+        seen = len(late.heard())
+        late.send("\x1b")
+        until(lambda: any("cancelled" in e.get("refused","") for e in late.heard()[seen:]), "search did not cancel", 3)
+        (folder / "system.hold").unlink()
+        late.send("find near more")
+        until(lambda: offsets() == [0, 1], "cancellation skipped a page")
+        assert not whole.pids("ray")
         (folder / "looks.waiting").unlink()
         late.send("go p4 orbit")
         until((folder / "looks.waiting").exists, "no scene during quit")
@@ -1339,7 +1395,8 @@ if sys.argv[1] in ("--surface-map", "--map"):
         assert '(distant "p4" ' in day and '(distant "p4.m1" ' not in day
         maps = lambda: [line.split() for line in whole.read("maps").splitlines()]
         assert [m[:2] for m in maps()] == [["p4", "2048"], ["p4.m2", "512"]] and maps()[0][2:] == ["star", "p4"], maps()
-        face = Path(re.search(r'"p4" [^\n]*\(picture "(.*?)"\)', day)[1])
+        directory = Path(whole.read("ray.args").splitlines()[-1]).parent
+        face = directory / re.search(r'"p4" [^\n]*\(picture "(.*?)"\)', day)[1]
         assert struct.unpack(">II", face.read_bytes()[16:24]) == (2048, 1024) and re.search(r'"p6" [^\n]*\(color ', day), day[-3000:]
         stars = Path(whole.read("ray.args").splitlines()[-1]).with_name("sky.lights").read_text().splitlines()
         assert '(far-lights "sky.lights")' in day and len(stars) > 5000 and len(stars[1].split()) == 7
@@ -1528,6 +1585,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         session_output(Path(folder))
     by_text()
+    nearby_search()
     without_the_others()
     names_from_here()
     names_from_unix()
