@@ -104,8 +104,8 @@ class Ray {
     struct Next { QString file; Goal to; bool stay = false; } next; // waits until Ray has loaded, or has said where the camera is
     bool locating = false; // Ray was asked for the address of its camera
     void open(const QString& address = {});
-    // Only Ray knows how high the ground is at a spot. It says how far an address lies below
-    // the ground, so the camera goes there from below: once deep, once closer, then onto it.
+    // Legacy renderers without goto ADDRESS [LANDING] report the ground
+    // through a series of probes from below the reference surface.
     struct Landing { Goal::Spot at; double probe = 0, rough = 0; std::optional<double> surface = {}; bool sea = false; };
     std::optional<Landing> landing;
     int probing = 0; // questions about the ground that have no answer yet

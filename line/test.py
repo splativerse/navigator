@@ -27,7 +27,10 @@ os.environ["SPLATIVERSE_SETTINGS"] = REMEMBERED.name
 STAND_IN = """#!/usr/bin/env python3
 import json, os, sys, time
 if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
-    print(open("{words}").read(), end="")
+    commands = open("{words}").read()
+    if os.path.exists("{folder}/landing"):
+        commands = commands.replace("  goto ADDRESS", "  goto ADDRESS [LANDING]")
+    print(commands, end="")
     if os.path.exists("{folder}/survey"): print("  site-sample")
     if os.path.exists("{folder}/crossing"): print("  pose X Y Z FX FY FZ UX UY UZ FOCAL [SECONDS]\\n  stop-flight")
     if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]\\n  hud [MODE]")
@@ -75,7 +78,7 @@ for line in sys.stdin:
         elif isinstance(words[1], str) and not (os.path.exists("{folder}/new") and isinstance(words[2], (int, float))): print("Rejected scene command: STOPS must be a number from -10 to 10.", flush=True)
         elif len(words) > 2 and not isinstance(words[2], (bool, int, float)): print("Rejected scene command: ADAPTS must be on or off.", flush=True)
         elif isinstance(words[1], str): print("The exposure is " + words[1] + ", " + str(words[2]) + " stops.", flush=True)
-    if line.startswith('["goto","1-plates'):  # west of longitude 0 all is sea, east of it 812.4 m high
+    if line.startswith('["goto","1-plates') and len(json.loads(line)) == 2:  # west of longitude 0 all is sea, east of it 812.4 m high
         at = [float(v) for v in json.loads(line)[1].split("@")[1].split(",")]
         deep = (0 if at[1] < 0 else 812.4) - at[2]
         if deep > .05 and not os.path.exists("{folder}/says-no-height"): print("This address is %.*f m below the %s, so the view is from there." % (deep < 1000, deep, "surface of the sea" if at[1] < 0 else "ground"), flush=True)
@@ -1257,6 +1260,7 @@ def survey(folder):
 def flights(folder):
     """Flying keeps the active scene and lens. No height probes move the camera first."""
     (folder / "flights").touch()
+    (folder / "landing").touch()
     with Whole(folder) as whole:
         one = Visitor(folder / "s", "one")
         inside = lambda: [json.loads(line) for line in whole.read("ray.in").splitlines()]
@@ -1273,6 +1277,21 @@ def flights(folder):
         until(lambda: len(inside()) > before + 1, "no route to orbit")
         orbit = inside()[-1]
         assert orbit[0] == "fly-to" and len(orbit) == 2 and orbit[1].endswith(",5000000.00,0.00,-90.00"), orbit
+        # Direct placement asks Ray for the surface in one command. The
+        # viewpoint still provides the lens, and orbit keeps its height.
+        whole.type("go p12 31.5 N 14 E")
+        jumps = lambda: [args for args in inside() if args[0] == "goto"]
+        ground, = until(jumps, "missing surface jump")
+        assert ground == ["goto", flight[1], "surface"], ground
+        assert inside()[inside().index(ground)-1] == ["viewpoint", "there"]
+        whole.type("go p12 31.5 S 14 W orbit")
+        until(lambda: len(jumps()) == 2, "missing orbital jump")
+        assert jumps()[-1] == ["goto", orbit[1]]
+        assert ["is-this-the-ground"] not in inside()
+        address = "1-map-dry-v1-" + "1234abcd"*8 + "@-89.0000001,179.1234567,-10000.00,330.00,-15.00"
+        one.send("ray goto " + address)
+        until(lambda: len(jumps()) == 3, "missing long signed address")
+        assert jumps()[-1] == ["goto", address]
         whole.type("set exposure fixed 2")
         (folder / "refuses").touch()
         whole.type("go p4.m1 surface")

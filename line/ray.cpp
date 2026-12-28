@@ -285,20 +285,25 @@ QString Ray::go(const Goal& to) {
     return {};
 }
 
-void Ray::arrive(const Goal& to) {
-    landing.reset();
-    if (!to.name.isEmpty()) write({"viewpoint", to.name});
-    if (!to.spot) return;
-    landing = Landing{*to.spot};
-    if (to.spot->height) return landing->surface = to.spot->height, land();
-    feel(-1000); // the deepest that an address can be
-}
-
 static const QString ground = "is-this-the-ground";
 constexpr double eye = 2, overSea = 30, sure = .2; // meters
 static QString addressOf(const Ray::Goal::Spot& at, double height) {
     return at.planet + QString("@%1,%2,%3,%4,%5").arg(at.latitude, 0, 'f', 7).arg(at.longitude, 0, 'f', 7).arg(height, 0, 'f', 2).arg(at.heading, 0, 'f', 2).arg(at.pitch, 0, 'f', 2);
 }
+
+void Ray::arrive(const Goal& to) {
+    landing.reset();
+    if (!to.name.isEmpty()) write({"viewpoint", to.name});
+    if (!to.spot) return;
+    const auto& at = *to.spot;
+    if (at.height) return write({"goto", addressOf(at, *at.height)});
+    if (help("goto").startsWith("goto ADDRESS [LANDING]"))
+        return write({"goto", addressOf(at, 0), "surface"});
+    // Earlier renderers report terrain clearance only from below.
+    landing = Landing{at};
+    feel(-1000);
+}
+
 QString Ray::fly(const Goal::Spot& at) {
     if (!knows("fly-to")) return "This renderer supports a direct jump only. Omit fly.";
     if (!running() || !ready || since.isValid() || !next.file.isEmpty() || locating || landing)
@@ -335,7 +340,6 @@ bool Ray::felt(const QString& text) {
 void Ray::land() {
     const auto at = landing->at;
     const auto surface = landing->surface;
-    if (at.height) return landing.reset(), write({"goto", addressOf(at, *at.height)});
     if (!surface) {
         landing.reset(), write({"goto", addressOf(at, 9000)});
         return said("Ray does not say how high the ground is there, so the camera stands above all mountains.");
