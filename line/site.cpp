@@ -56,23 +56,27 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
 
     const auto coverage = point["bodies.sea-covered"].toObject();
     const auto sea = coverage["value"];
-    QStringList text{host + " / " + system + " / " + target->id + "   " + at->text() + "   " + QString::number(seconds) + " s"};
-    if (sea == 0) text << "No sea at this point.";
-    else if (sea == 1) {
-        text << "Point · sea present. Reference phase · " + reading(point["bodies.sea-phase"].toObject());
-        text << "Reference density · " + reading(point["bodies.sea-density"].toObject())
-              + "   Index at 589 nm · " + reading(point["bodies.sea-index"].toObject());
-        const auto tension = point["bodies.sea-tension"].toObject();
-        text << (tension.contains("none") ? reading(tension) : "Surface tension · " + reading(tension));
-    } else text << "Local sea coverage · " + reading(coverage);
     // Display the signed local up component. Keep the provider's complete
     // east/up/south vector and all its metadata in the structured result.
     auto gravity = point["bodies.gravity"].toObject();
     if (const auto vector = gravity["value"].toArray(); vector.size() == 3)
         gravity["value"] = vector[1];
-    text << "Gravity along local up at reference radius · " + reading(gravity);
-    text << "Whole body · sea fraction " + reading(properties["sea"].toObject())
-          + "   Pressure · " + reading(properties["pressure"].toObject());
-    said = text.join('\n');
+    // Fit the default three-line session pane. Keep site and body distinct.
+    answer.summary = host + " / " + system + " / " + target->id + "   " + at->text() + "   "
+                   + QString::number(seconds) + " s   Gravity along local up · " + reading(gravity);
+    QString local;
+    if (sea == 0) local = "No sea at this point.";
+    else if (sea == 1) {
+        local = "Sea here · reference phase " + reading(point["bodies.sea-phase"].toObject())
+              + "   Density " + reading(point["bodies.sea-density"].toObject())
+              + "   Index at 589 nm " + reading(point["bodies.sea-index"].toObject())
+              + "   Tension " + reading(point["bodies.sea-tension"].toObject());
+    } else local = "Local sea coverage · " + reading(coverage);
+    QString whole = "Whole body · sea fraction " + reading(properties["sea"].toObject());
+    if (sea != 1 && properties["sea-phase"].toObject()["value"].isString())
+        whole += "   Reference phase " + reading(properties["sea-phase"].toObject());
+    whole += "   Pressure " + reading(properties["pressure"].toObject());
+    answer.details["text"] = local + '\n' + whole;
+    said = answer.summary + '\n' + answer.details["text"].toString();
     return {};
 }
