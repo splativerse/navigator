@@ -42,6 +42,7 @@ bool SessionPose::receive(const QJsonObject& sample) {
     if (scene == source.file && !source.datum.matches(sample)) return false;
     QJsonObject pose;
     for (const auto* key : {"sample","frame","scene","epochSeconds","position","forward","up","focalLengthMm","navigation",
+                            "cartesian","body","bodyCenter","bodyRadius","metresPerUnit",
                             "terrain","address","latitudeDeg","longitudeDeg","heightM","headingDeg","pitchDeg","rollDeg"})
         if (sample.contains(key)) pose[key] = sample[key];
 

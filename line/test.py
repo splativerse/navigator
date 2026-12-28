@@ -42,7 +42,9 @@ if "--help" in sys.argv:
     print("  --walk  Walk or fly from the start" if os.path.exists("{folder}/walks") else "  --view  Open just the scene viewer")
     sys.exit()
 if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
-    if os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights\\nsurface-gravity")
+    if os.path.exists("{folder}/canonical"):
+        print("planet ground frame-canonical\\nsun toward color intensity ambient radius\\ndistant at r color light focus\\ncamera\\nviewpoint\\nphysics\\nrender")
+    elif os.path.exists("{folder}/sky"): print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings\\nfar-lights\\nsurface-gravity")
     if os.path.exists("{folder}/epoch"): print("epoch")
     sys.exit(0 if os.path.exists("{folder}/sky") else 1)
 if "--control-stdin" in sys.argv:
@@ -72,7 +74,8 @@ for line in sys.stdin:
                   terrain=dict(cellM=2, **epoch), **epoch)
             if os.path.exists("{folder}/view.json"):
                 view.update(json.load(open("{folder}/view.json")))
-                view["terrain"].update(epoch)
+                if view.get("cartesian"): view.pop("terrain")
+                else: view["terrain"].update(epoch)
             print(json.dumps(view), flush=True)
     if line.startswith('["barrier",') and os.path.exists("{folder}/tool-pose"):
         token = json.loads(line)[1]

@@ -25,10 +25,12 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args, system=None):
+def viewer(folder, *args, system=None, canonical=False):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
+    if canonical:
+        (folder / "canonical").touch()
     return Whole(folder, "--settings", folder.parent / "profile", *args, system=system)
 
 
@@ -124,6 +126,41 @@ with TemporaryDirectory() as tmp:
         loaded(client)
         assert changed(client.heard(), "session")[-1]["clock"] == clock(111)
         assert changed(client.heard(), "passage")[-1]["clockSeconds"] == 111
+
+
+with TemporaryDirectory() as tmp:
+    # The session's belt and the camera's focus member are distinct.
+    root = Path(tmp)
+    focus = dict(cartesian=True, body="b2.d1", bodyCenter=[5,2,3], bodyRadius=1.5, metresPerUnit=.125)
+    with viewer(root / "start", "--restore", system="3", canonical=True) as host:
+        (host.folder / "view.json").write_text(json.dumps(focus))
+        client = Visitor(host.folder / "s", "one")
+        client.send("clock set 0")
+        client.send("go b2 orbit")
+        loaded(client)
+        client.send("clock set 123")
+        loaded(client, 2)
+        commands = [json.loads(v) for v in host.read("ray.in").splitlines()]
+        scene, = [c[1] for c in commands if c[0] == "scene"]
+        token, = [c[1] for c in commands if c[0] == "restore-view"]
+        transfer = json.loads(base64.urlsafe_b64decode(token + "==="))
+        assert "address" not in transfer and "heightM" not in transfer
+        assert transfer["cartesian"] and transfer["position"] == [1,2,3]
+        ray = Visitor(host.folder / "s", "ray-viewer")
+        ray.send("@observer " + json.dumps(dict(focus, sample="live", scene=scene, frame="world",
+                 epochSeconds=123, position=[1,2,3], forward=[1,0,0], up=[0,0,1], focalLengthMm=48)))
+        poses = until(lambda: [s for s in changed(client.heard(), "session") if "pose" in s], "missing belt pose")
+        assert poses[-1]["body"] == "b2" and focus.items() <= poses[-1]["pose"].items()
+        finish(host, client)
+    path, = (root / "profile").glob("sessions/*/session.json")
+    saved = json.loads(path.read_bytes())
+    assert saved["anchor"]["body"] == "b2" and saved["clock"] == clock(123)
+    assert focus.items() <= saved["camera"].items() and "address" not in saved["camera"]
+    with viewer(root / "restart", "--restore", system="3", canonical=True) as host:
+        loaded(Visitor(host.folder / "s", "two"))
+        commands = [json.loads(v) for v in host.read("ray.in").splitlines()]
+        token, = [c[1] for c in commands if c[0] == "restore-view"]
+        assert focus.items() <= json.loads(base64.urlsafe_b64decode(token + "===")).items()
 
 
 with TemporaryDirectory() as tmp:

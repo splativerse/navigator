@@ -112,6 +112,12 @@ its reference meridian. Reset restores the authored lighting chosen for
 each view. The clock stays paused as you fly. Ray animation tracks and
 recording time advance separately.
 
+For a groundless Cartesian view such as a debris belt, the session's
+`body` identifies the navigation anchor. Inside `pose`, `body` identifies
+the focused member. Its `bodyCenter`, `bodyRadius` and camera `position`
+share scene units. Multiply distances by `metresPerUnit` for metres.
+The observer can restore this pose across epochs without a surface address.
+
 ### Play time while browsing
 
 Open Spatial in a session without a running Ray window. For example,
