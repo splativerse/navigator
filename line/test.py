@@ -33,6 +33,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     print(commands, end="")
     if os.path.exists("{folder}/survey"): print("  site-sample")
     if os.path.exists("{folder}/epoch"): print("  view-sample\\n  restore-view TOKEN")
+    if os.path.exists("{folder}/preview"): print("  epoch-sun REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS")
     if os.path.exists("{folder}/tool-pose"): print("  barrier TOKEN")
     if os.path.exists("{folder}/crossing"): print("  pose X Y Z FX FY FZ UX UY UZ FOCAL [SECONDS]\\n  stop-flight")
     if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]\\n  hud [MODE]")
@@ -56,16 +57,24 @@ if sys.argv[-1] == "no-such-scene":
     print("There is no scene file and no scene no-such-scene below here.", file=sys.stderr, flush=True)
     sys.exit(2)
 scene = sys.argv[-1]
+serial, preview = 41, None
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
-    if line.startswith('["scene",') and not os.path.exists("{folder}/refuses"): scene = json.loads(line)[1]
+    if line.startswith('["scene",') and not os.path.exists("{folder}/refuses"):
+        scene, serial, preview = json.loads(line)[1], serial + 1, None
     epoch = dict()
     if os.path.exists("{folder}/epoch"):
         import re
         match = re.search(r"\\(epoch ([^ )]+)\\)",open(scene).read())
         if match: epoch["epochSeconds"] = float(match[1])
         if line.startswith('["restore-view",') and not os.path.exists("{folder}/silent"): print("Ray restored view", flush=True)
-        if line.startswith('["view-sample"'):
+        advancing = line.startswith('["epoch-sun",')
+        if advancing:
+            command = json.loads(line)
+            assert len(command) == 14 and command[2] == serial
+            assert command[3] == (preview[4] if preview else epoch["epochSeconds"])
+            preview = command
+        if advancing or line.startswith('["view-sample"'):
             if os.path.exists("{folder}/stale"): epoch["epochSeconds"] = 17
             view = dict(sample="rendered", scene=scene, frame="world", timeSeconds=4.5, paused=False,
                   lastRecordedFrame=5, position=[1,2,3], target=[5,2,3], forward=[1,0,0], up=[0,0,1],
@@ -76,7 +85,22 @@ for line in sys.stdin:
                 view.update(json.load(open("{folder}/view.json")))
                 if view.get("cartesian"): view.pop("terrain")
                 else: view["terrain"].update(epoch)
-            print(json.dumps(view), flush=True)
+            if os.path.exists("{folder}/preview"): view["sceneSerial"] = serial
+            if preview:
+                view.update(epochScope="primary-light-preview", sceneEpochSeconds=epoch["epochSeconds"],
+                            epochSeconds=preview[4], lastRecordedFrame=5 + preview[1])
+                view["terrain"].update(epochSeconds=preview[4], primaryEnabled=True, primaryTowardWorld=preview[5:8],
+                    primaryColor=preview[8:11], primaryIntensity=preview[11], primaryAmbient=preview[12],
+                    primaryRadiusDeg=preview[13], referenceRadiusM=6371000)
+            if advancing:
+                # A delayed rejection for another ticket cannot consume the pending reply.
+                print("Ray epoch", json.dumps(dict(requestId=preview[1]+1000, ok=False, reason="stale ticket")), flush=True)
+                if os.path.exists("{folder}/bad-ack"):
+                    # The light actually advanced. Only the acknowledgment is wrong.
+                    view["terrain"]["primaryIntensity"] += 1
+                print("Ray epoch", json.dumps(dict(requestId=preview[1], ok=True, view=view)), flush=True)
+            else:
+                print(json.dumps(view), flush=True)
     if line.startswith('["barrier",') and os.path.exists("{folder}/tool-pose"):
         token = json.loads(line)[1]
         assert token.startswith("pose-")

@@ -25,12 +25,14 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args, system=None, canonical=False):
+def viewer(folder, *args, system=None, canonical=False, preview=False):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
     if canonical:
         (folder / "canonical").touch()
+    if preview:
+        (folder / "preview").touch()
     return Whole(folder, "--settings", folder.parent / "profile", *args, system=system)
 
 
@@ -42,6 +44,99 @@ def loaded(client, count=1):
 def finish(host, client, status=0):
     client.send("quit yes")
     assert host.run.wait(8) == status
+
+
+def play_surface(host, client):
+    loaded(client)
+    scene = host.read("ray.args").splitlines()[-1]
+    live = dict(sample="live", frame="world", scene=scene, sceneSerial=41, epochSeconds=0,
+                position=[1,2,3], forward=[1,0,0], up=[0,0,1], focalLengthMm=48,
+                terrain=dict(epochSeconds=0, referenceRadiusM=6371000))
+    renderer = Visitor(host.folder / "s", "ray-viewer")
+    renderer.send("@observer " + json.dumps(live))
+    # A late pose from another load of the same scene must not replace the serial.
+    renderer.send("@observer " + json.dumps(dict(live, sceneSerial=40)))
+    until(lambda: any(s.get("pose", {}).get("sceneSerial") == 41 for s in changed(client.heard(), "session")),
+          "no renderer serial")
+    client.send("clock play")
+    return scene
+
+
+def resolve_surface(host, client):
+    client.send("clock pause")
+    loaded(client, 2)
+    commands = list(map(json.loads, host.read("ray.in").splitlines()))
+    scene, = [c[1] for c in commands if c[0] == "scene"]
+    token = [c[1] for c in commands if c[0] == "restore-view"][-1]
+    camera = json.loads(base64.urlsafe_b64decode(token + "==="))
+    assert camera["position"] == [1,2,3] and camera["rolled"] and camera["timeSeconds"] == 4.5
+    assert not {"scene", "sceneSerial", "epochSeconds", "epochScope", "sceneEpochSeconds"}.intersection(camera)
+    return scene
+
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    with viewer(root / "baseline", "--restore", preview=True) as host:
+        client = Visitor(host.folder / "s", "one")
+        client.send("clock set 0")
+        client.send("go p12 orbit")
+        loaded(client)
+        finish(host, client)
+    path, = (root / "profile").glob("sessions/*/session.json")
+    baseline = path.read_bytes()
+    assert json.loads(baseline)["clock"] == clock(0)
+
+    with viewer(root / "interrupted", "--restore", preview=True) as host:
+        client = Visitor(host.folder / "s", "two")
+        play_surface(host, client)
+        until(lambda: changed(client.heard(), "motion"), "no acknowledged light")
+        finish(host, client)
+    assert path.read_bytes() == baseline
+
+    # Ray applied a light but returned mismatched photometry on the first tick.
+    # Restore even though the last confirmed epoch names the original scene.
+    with viewer(root / "unconfirmed", "--restore", preview=True) as host:
+        client = Visitor(host.folder / "s", "three")
+        (host.folder / "bad-ack").touch()
+        original = play_surface(host, client)
+        until(lambda: any(e.get("from") == "clock" and "refused" in e for e in client.heard()),
+              "mismatched light did not stop playback")
+        assert not changed(client.heard(), "motion")
+        stopped = changed(client.heard(), "session")[-1]["clock"]
+        assert stopped["paused"] and stopped["seconds"] == 0 and stopped["scope"] == "primary-light-preview"
+        assert resolve_surface(host, client) == original
+        assert changed(client.heard(), "session")[-1]["clock"] == clock(0)
+        finish(host, client, status=1)
+
+    with viewer(root / "confirmed", "--restore", preview=True) as host:
+        client = Visitor(host.folder / "s", "four")
+        original = play_surface(host, client)
+        until(lambda: len(changed(client.heard(), "motion")) >= 2, "no successive acknowledged lights")
+        assert not all_of(client.heard(), "refused"), "stale ticket consumed a pending reply"
+        client.send("tool")
+        client.send("site p12 3 -4")
+        client.send("survey")
+        client.send("go p4 orbit")
+        until(lambda: len([s for s in all_of(client.heard(), "refused") if "clock pause" in s]) == 2,
+              "live measurement or travel escaped preview")
+        assert "No tools registered." in all_of(client.heard(), "said")
+        observed, = [e["details"]["site"] for e in all_of(client.heard(), "entry") if "site" in e.get("details", {})]
+        assert observed["clock"]["seconds"] == observed["sample"]["seconds"]
+        assert '["scene",' not in host.read("ray.in") and '["site-sample"' not in host.read("ray.in")
+        assert resolve_surface(host, client) != original
+        snapshots = changed(client.heard(), "motion")
+        for motion in snapshots:
+            stamp, view = motion["clock"], motion["applied"]
+            assert view["epochScope"] == stamp["scope"] == "primary-light-preview" and not stamp["paused"]
+            assert view["sceneSerial"] == 41 and view["sceneEpochSeconds"] == 0
+            light, = motion["illumination"]["p12"]
+            assert view["epochSeconds"] == light["epochSeconds"] == stamp["seconds"] > 0
+            assert view["terrain"]["primaryTowardWorld"] == light["previewSun"]["towardWorld"]
+        paused = clock(snapshots[-1]["clock"]["seconds"])
+        assert changed(client.heard(), "session")[-1]["clock"] == paused
+        finish(host, client, status=1)
+    saved = json.loads(path.read_bytes())
+    assert saved["clock"] == paused and "epochScope" not in saved["camera"]
 
 
 with TemporaryDirectory() as tmp:
