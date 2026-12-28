@@ -65,8 +65,26 @@ void Opening::paintEvent(QPaintEvent*) {
 LoadingStrip::LoadingStrip(Link& link, const Look& look) : link(link), look(look) {
     resized();
     steps.setInterval(150), steps.callOnTimeout(this, [this] { update(); });
+    // Most inspections finish before a progress label would be readable.
+    showOperation.setSingleShot(true);
+    showOperation.callOnTimeout(this, [this] { update(); });
     leave.setSingleShot(true), leave.callOnTimeout(this, [this] { wrong.clear(), update(); });
     link.listeners.push_back([this](const QJsonObject& o) {
+        if (o.contains("now") || o["changed"] == "preparing") {
+            const auto task = this->link.now["preparing"].toObject();
+            operation.clear();
+            showOperation.stop();
+            if (!task.isEmpty()) {
+                const auto id = task["target"].toString();
+                const auto command = task["command"].toString();
+                operation = command == "go" ? "Preparing view" :
+                            command == "at" || command == "up" ? "Inspecting body" :
+                            command == "find" || command == "why" ? "Querying system" : "Updating system";
+                if (!id.isEmpty()) operation += "  " + id;
+                showOperation.start(200);
+            }
+            update();
+        }
         if (o.contains("now") || o["changed"] == "startup") {
             const auto stage = this->link.now["startup"].toObject();
             preparing = stage["phase"] == "scene" ? "Preparing " + stage["target"].toString() : QString();
@@ -95,6 +113,7 @@ void LoadingStrip::take(const QJsonObject& loading) {
 }
 
 QString LoadingStrip::text() const {
+    if (!operation.isEmpty() && !showOperation.isActive()) return operation;
     if (!busy) return wrong.isEmpty() ? preparing : wrong;
     const auto seconds = (before + since.elapsed()) / 1000;
     return "Ray is loading " + of + (seconds ? ", " + QString::number(seconds) + " s" : "");
@@ -113,7 +132,7 @@ void LoadingStrip::paintEvent(QPaintEvent*) {
         x += count * (size + gap) + u(6);
     }
     p.setPen(QColor(busy ? look.ink : look.thin));
-    const auto label = text();
+    const auto label = fontMetrics().elidedText(text(),Qt::ElideRight,std::max(1,width()-x-u(6)));
     p.drawText(QRect(x, 0, width() - x, height()), Qt::AlignLeft | Qt::AlignVCenter, label);
     if (busy && !link.now["bodies"].toArray().isEmpty()) {
         const auto tip = QStringLiteral("Explore the system while Ray loads");

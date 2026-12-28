@@ -24,10 +24,42 @@ as the bodies arrive, even while the first Ray scene is being prepared.
 Headless sessions and scripts piped in without Navigator still receive a
 complete first system.
 
-Add `--start-orbit` to `--navigator --shown p12` to issue `go p12 orbit` once.
+Later requests share one worker for system generation, scene preparation,
+map queries, snapshots, exports and the route for `cross start`. Commands
+that depend on those results wait in order. While a provider is working,
+try `help`, inspect the log or connect another client. Disconnecting the
+requesting client leaves the session running. Press Esc in the terminal
+to cancel a request, use `run stop` to stop a program or `quit yes` to
+exit. Piped commands keep their order, including a final `quit`.
+
+The session applies results and writes requested exports on completion.
+A program that opens a scene also waits for Ray's acknowledgement before
+its next step. Restoring a checkpoint with `cross resume` still validates
+the saved route synchronously.
+
+Add `--start-orbit` to `--navigator --shown p12` to restore a compatible
+observer or issue `go p12 orbit` once.
 With just `--shown p12`, you choose when to open Ray. An explicit `--scene`,
 `--resume` or `--run` supplies its own starting instructions and excludes
 `--start-orbit`. A startup program runs after the system is ready.
+
+### Return to the last view
+
+An interactive session can save a rendered view when Ray closes normally
+or on `quit yes`. Use `--restore` to read it in a terminal-only session.
+Use `--fresh` to ignore a previous save and allow a replacement on exit,
+or `--no-session` to leave the file alone. Startup programs and headless
+queries skip this feature. Held crossings use their own `--resume` file.
+
+Each profile and home system has a private `sessions/<id>/session.json`
+under the settings directory. The session regenerates the original body
+view or resolves an installed scene, compares the scene revision and asks
+Ray to restore the camera and scene clock. Watch `changed: checkpoint` for
+`restoring`, `restored` and `saved`. Confirmation requires a completed GPU
+frame. It cannot tell when the desktop displayed it. Selecting another
+object has no effect on this camera. A failed load, unfinished flight or
+incompatible file leaves the last good save in place. Unsaved system edits
+and external scene paths cannot be reconstructed.
 
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
@@ -378,6 +410,15 @@ body ID, if supplied. The optional `scene` phase follows the system data.
 
 An empty or absent `startup` means the session has finished preparing the
 initial data. Track `loading`, `running` and `shown` separately for Ray.
+
+After startup, `now.preparing` identifies an active provider request.
+For `go`, `at`, `near` and `seed` it can include a simple target ID.
+An empty object ends the request. Ray may still be loading the scene.
+
+```json
+{"changed":"preparing","to":{"command":"go","from":"navigator","target":"p12"}}
+{"changed":"preparing","to":{}}
+```
 
 Around all that a command says stands its entry, once when it begins and once when it is done. `now` has the last 400 of them as `entries`:
 

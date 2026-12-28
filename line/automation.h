@@ -11,6 +11,9 @@ class Automation {
 public:
     explicit Automation(QDir root);
     std::function<bool(const QString&)> dispatch;
+    std::function<bool()> occupied;
+    std::function<void()> interrupt;
+    void resume();
     std::function<void(const QString&)> fence;
     std::function<void(QString,bool,bool)> done;
     QString run(const QStringList& words, QString& said);
@@ -30,7 +33,7 @@ private:
     QQueue<Step> steps, cleanup;
     QString name, token, problem;
     int current = 0;
-    bool background = false, exitAfter = false, stopping = false;
+    bool paused = false, background = false, exitAfter = false, stopping = false;
     void advance();
     void stop(const QString& reason);
 };

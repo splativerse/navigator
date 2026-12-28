@@ -1,0 +1,96 @@
+#include "provider_job.h"
+
+bool ProviderJob::needed(const Line& line, const QStringList& words) {
+    const auto& command = words.first();
+    if (command == "cross") return words.value(1) == "start" && line.crossing && line.signsOf && !line.state.nearby.isEmpty();
+    if (command == "undo") return !line.before.empty() && !line.before.back().mapping;
+    if (command == "go") return line.ray && line.scene;
+    static const QStringList names{"at", "up", "near", "seed", "load", "sort", "state", "why", "find", "keep", "snapshot"};
+    return names.contains(command);
+}
+
+ProviderJob::ProviderJob(const Line& line, QStringList input) : words(std::move(input)) {
+    // Build a fresh dispatcher so word callbacks refer to this detached
+    // instance. Copy value inputs only. Keep the session's single provider
+    // cache exclusively assigned to this job until the handoff.
+    staged.generate = line.generate;
+    staged.beyond = line.beyond;
+    staged.places = line.places;
+    staged.surface = line.surface;
+    if (words.first() == "go" || !line.shown.isEmpty()) staged.scene = line.workerScene();
+    if (words.first() == "snapshot" && line.snapshot) {
+        staged.snapshot = [draw=line.snapshot()] { return draw; };
+        staged.plates = line.plates;
+    }
+    staged.crossing = line.crossing;
+    staged.systems = line.systems;
+    staged.state = line.state;
+    staged.from = line.from;
+    staged.about = line.about;
+    staged.bodies = line.bodies;
+    staged.first = line.first;
+    staged.properties = line.properties;
+    staged.signsOf = line.signsOf;
+    staged.catalogue = line.catalogue;
+    staged.neighborhood = line.neighborhood;
+    staged.worlds = line.worlds;
+    staged.illumination = line.illumination;
+    staged.placeNotes = line.placeNotes;
+    staged.been = line.been;
+    staged.filter = line.filter;
+    staged.passing = line.passing;
+    staged.shown = line.shown;
+    staged.place = line.place;
+    if (words.first() == "undo") staged.before.push_back(line.before.back());
+}
+
+void ProviderJob::prepare() {
+    // Only the commands listed in needed() can run here. In particular,
+    // travel, mapping edits and all device operations stay with the owner.
+    if (words.first() == "go") refusal = staged.prepareVisit(words, visit);
+    else if (words.first() == "cross") plan = staged.crossing(*staged.signsOf, staged.state.nearby);
+    else if (words.first() == "keep" || words.first() == "snapshot") refusal = staged.prepareExport(words, output);
+    else refusal = staged.find(words.first())->run(words, result);
+}
+
+bool ProviderJob::finish(Line& line, const QString& from, const QString& pane, const QString& typed, bool cancelled, bool moreEdits) {
+    return line.finish(words, from, pane, typed, cancelled ? "Command cancelled." : refusal,
+                       [&](QString& said) { return apply(line, said, moreEdits); });
+}
+
+QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
+    const auto& verb = words.first();
+    if (verb == "go") return line.travel(visit, said);
+    if (verb == "cross") return line.openCrossing(words, said, plan);
+    if (verb == "keep" || verb == "snapshot") return line.exportResult(output, said);
+    said = std::move(result);
+    line.answer = std::move(staged.answer);
+    line.news << staged.news;
+    if (verb == "why" || verb == "find") return {};
+    if (verb == "at" || verb == "up") {
+        line.focusOn(staged.state.at);
+        return {};
+    }
+
+    // Reconcile against the live viewer. It may have moved or closed while
+    // the provider was working. Do not overwrite observer or selection with
+    // the copy used for generation.
+    const auto was = line.json();
+    if (verb == "undo") line.before.pop_back();
+    else if (!(line.state == staged.state)) line.before.push_back({line.state});
+    if (line.state.at != staged.state.at || line.state.seed != staged.state.seed) line.from = 0;
+    const bool switched = line.signsOf == staged.signsOf && line.state.nearby != staged.state.nearby;
+    const bool reattached = line.switchSystem(staged.state);
+    line.adoptData(staged);
+    if (!line.body(line.controls.selection)) line.controls.clear();
+    line.findPlates();
+    // A burst of edits publishes each graph result, with only one reload.
+    // Retain the latest good scene if the following edit fails or is cancelled.
+    line.deferredScene.reset();
+    if (!reattached && !line.shown.isEmpty()) {
+        line.deferredScene = std::move(staged.world);
+        if (!moreEdits) line.flushFollow();
+    }
+    line.publishChanges(was, switched);
+    return {};
+}

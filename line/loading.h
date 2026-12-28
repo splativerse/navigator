@@ -31,9 +31,9 @@ class LoadingStrip : public QWidget {
     QElapsedTimer since;
     qint64 before = 0; // milliseconds that Ray had loaded when this window opened
     bool busy = false;
-    QString preparing;
+    QString preparing, operation;
     QString of, wrong; // the scene, and what happened to it
-    QTimer steps, leave;
+    QTimer steps, leave, showOperation;
     void take(const QJsonObject& loading);
     QString text() const;
     void paintEvent(QPaintEvent*) override;

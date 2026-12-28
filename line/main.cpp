@@ -8,6 +8,7 @@
 #include "line.h"
 #include "session_programs.h"
 #include "passage.h"
+#include "observer.h"
 #include "survey.h"
 #include "ray.h"
 #include "screen.h"
@@ -104,6 +105,9 @@ int main(int argc, char** argv) {
                         {"navigator", "Open the navigator's window at once."},
                         {"start-orbit", "Open the --shown body in orbit after Navigator connects."},
                         {"scene", "Open Ray with this scene at once.", "name"},
+                        {"restore", "Restore a compatible observer before choosing the opening orbit."},
+                        {"fresh", "Skip saved observer state for this launch."},
+                        {"no-session", "Disable reading and writing ordinary observer checkpoints."},
                         {"resume", "Restore the last interrupted crossing for this home system."},
                         {"shown", "The body that Ray will show first. What changes there is told from the beginning.", "id"},
                         {"plates", "A folder with pictures of the bodies, as ID.png, or with one such folder for each system, named by its number.", "folder"},
@@ -130,6 +134,8 @@ int main(int argc, char** argv) {
     if (orbit && options.value("shown").contains(QRegularExpression("[\\s/]")))
         return fprintf(stderr, "--start-orbit needs a single body ID.\n"), 1;
     const bool headless = options.isSet("headless");
+    if (options.isSet("restore") && (headless || options.isSet("fresh") || options.isSet("no-session")))
+        return fprintf(stderr,"--restore excludes --fresh, --no-session and --headless.\n"),1;
     if (headless && (options.value("socket").isEmpty() || options.isSet("navigator") || options.isSet("scene"))) {
         fprintf(stderr, "--headless requires --socket FILE and excludes --navigator and --scene.\n");
         return 1;
@@ -297,7 +303,7 @@ int main(int argc, char** argv) {
         }
         return all;
     };
-    line.places = [&](const QJsonArray& bodies) { return places(line,bodies); };
+    line.places = places;
     int made = 0;
     QHash<QByteArray, QString> written; // the scene with this text and these files beside it
     const auto prepareScene = [looks, &written, &made, plate=options.value("plate"), regions=options.value("regions"),
@@ -352,11 +358,16 @@ int main(int argc, char** argv) {
     line.scene = [&](const QJsonArray& bodies, const QString& of, const QString& place) {
         return prepareScene(bodies, of, place, Ray::knows("overlay"));
     };
+    line.workerScene = [prepareScene] {
+        return [prepareScene,overlay=Ray::knows("overlay")](const QJsonArray& bodies, const QString& of, const QString& place) {
+            return prepareScene(bodies, of, place, overlay);
+        };
+    };
     // What the words under a map say in short.
-    line.surface = [&](const QJsonArray& bodies, const QString& of, QString& said) -> QString {
+    line.surface = [regions=options.value("regions")](const QJsonArray& bodies, const QString& of, QString& said) -> QString {
         QByteArray lines;
         for (const auto& b : bodies) lines += json(b.toObject());
-        const auto answer = ran(options.value("regions"), {of}, lines);
+        const auto answer = ran(regions, {of}, lines);
         const auto o = QJsonDocument::fromJson(answer.out).object();
         if (o.isEmpty()) return "The map cannot be read: " + QString::fromUtf8(answer.error).trimmed();
         QStringList rows;
@@ -365,16 +376,22 @@ int main(int argc, char** argv) {
         return {};
     };
     int snapshots = 0;
-    line.snapshot = [&](const QJsonObject& now, const QString& of, QString& png) -> QString {
-        const auto name = own.filePath(QString("%1-%2").arg(++snapshots).arg(QString(of).replace('/', '_')));
-        if (const auto why = figure::write(name + ".jsonl", now, of); !why.isEmpty()) return why;
-        QProcess run;
-        run.start("python3", figure::arguments(options.value("draw"), name + ".jsonl", now, of, "dark", screen.pictures ? screen.width() : 1280, name));
-        if (!run.waitForFinished(20000)) return run.kill(), run.waitForFinished(), "The figure cannot be drawn: " + run.errorString();
-        QFile::remove(name + ".jsonl"), QFile::remove(name + ".jsonl.back");
-        if (run.exitCode()) return QString::fromUtf8(run.readAllStandardError()).trimmed().section('\n', -1);
-        png = name + "-dark.png";
-        return {};
+    line.snapshot = [&] {
+        return [folder=own.path(),serial=++snapshots,draw=options.value("draw"),
+                width=screen.pictures ? screen.width() : 1280](const QJsonObject& now, const QString& of, QString& png) -> QString {
+            const auto name = QDir(folder).filePath(QString("%1-%2").arg(serial).arg(QString(of).replace('/', '_')));
+            if (const auto why = figure::write(name + ".jsonl", now, of); !why.isEmpty()) return why;
+            QProcess run;
+            run.start("python3", figure::arguments(draw, name + ".jsonl", now, of, "dark", width, name));
+            if (!finished(run, 20000)) return "The figure cannot be drawn: " + run.errorString();
+            QFile::remove(name + ".jsonl"), QFile::remove(name + ".jsonl.back");
+            if (run.exitStatus() != QProcess::NormalExit || run.exitCode()) {
+                const auto why = QString::fromUtf8(run.readAllStandardError()).trimmed().section('\n', -1);
+                return why.isEmpty() ? QString("The figure cannot be drawn.") : why;
+            }
+            png = name + "-dark.png";
+            return {};
+        };
     };
 
     // A body drawn large takes some seconds, and nobody waits for it.
@@ -473,18 +490,23 @@ int main(int argc, char** argv) {
     line.ray = &ray;
     SessionPrograms programs(line,ray,options.value("programs"));
     Survey survey(line,ray,programs);
-    Passage passage(line,ray,own.path(),settings.folder(),[&](quint64 seed,const QString& host) {
-        const auto result = ran(options.value("looks"), {"--crossing",QString::number(seed),host});
+    Passage passage(line,ray,own.path(),settings.folder(),[provider=options.value("looks")](quint64 seed,const QString& host) {
+        const auto result = ran(provider, {"--crossing",QString::number(seed),host});
         return result.code ? QJsonObject{} : QJsonDocument::fromJson(result.out).object();
     });
     auto& automation = programs.runner;
     ray.program = options.value("ray"), ray.scenes = scenes;
     ray.profile = settings.folder();
+    const bool remember = !headless && !options.isSet("no-session") && !options.isSet("run") &&
+        (screen.typing || options.isSet("navigator") || options.isSet("restore"));
+    const bool restore = remember && !options.isSet("scene") && !options.isSet("resume") &&
+        !options.isSet("fresh") && (orbit || options.isSet("restore")) && Ray::knows("restore-view");
+    Observer observer(line,ray,settings.folder(),options.value("profile"),remember);
     ray.picked = [&](const QString& id) { line.pickBody(id,true); };
     ray.exposure = [&] { return settings.value("exposure"); };
     const auto alone = [&] { // when the last window goes, and nobody can type
         const auto open = [](const auto& p) { return p && p->state() != QProcess::NotRunning; };
-        return over && line.startup.isEmpty() && !automation.active() && !graph.active() && !ray.running() && std::none_of(windows.begin(), windows.end(), open);
+        return over && line.startup.isEmpty() && line.preparing.isEmpty() && !automation.active() && !graph.active() && !ray.running() && std::none_of(windows.begin(), windows.end(), open);
     };
     const auto done = [&] {
         if (alone()) QTimer::singleShot(0, &app, &QCoreApplication::quit);
@@ -499,10 +521,10 @@ int main(int argc, char** argv) {
     ray.printed = [&](const QString& text) { hear({{"ray", text}}); };
     ray.said = [&](const QString& text) { line.aside(text), hear({{"said", text}, {"from", "ray"}}), done(); };
     ray.refused = [&](const QString& why) { programs.rendererFailed(why); line.aside(why), hear({{"refused", why}, {"from", "ray"}}); };
-    ray.loads = [&](const QJsonObject& how) { hear({{"changed", "loading"}, {"to", how}}), line.showing(); };
-    ray.runs = [&](bool now) { if (!now) programs.rendererFailed("Ray closed."); hear({{"changed", "running"}, {"to", now}}), line.showing(); };
+    ray.loads = [&](const QJsonObject& how) { observer.loading(how); hear({{"changed", "loading"}, {"to", how}}), line.showing(); };
+    ray.runs = [&](bool now) { if (!now) { observer.ended(); programs.rendererFailed("Ray closed."); } hear({{"changed", "running"}, {"to", now}}), line.showing(); };
     line.watched = [&] { return sockets.hasNavigator(); };
-    line.quit = [&] { QTimer::singleShot(0, &app, &QCoreApplication::quit); }; // once everybody has heard of it
+    line.quit = [&] { programs.shutdown(); observer.quit(); };
 
     // Ray publishes PNGs by atomic rename. Keep the input loop free while the
     // renderer reads back a frame. Only the session chooses a capture path.
@@ -649,14 +671,19 @@ int main(int argc, char** argv) {
         programs.drain(line);
         done();
     };
-    if (screen.typing || options.isSet("navigator")) {
+    if (screen.typing || options.isSet("navigator") || remember) {
         phase("system");
         if (options.isSet("navigator")) line.take("navigator", "start");
         initial = std::make_unique<Line>();
         initial->generate = line.generate;
         initial->beyond = line.beyond;
-        initial->places = [&](const QJsonArray& bodies) { return places(*initial,bodies); };
-        systemJob.reset(QThread::create([&] { failure = initial->begin(system); }));
+        initial->places = places;
+        systemJob.reset(QThread::create([&,overlay=restore && Ray::knows("overlay")] {
+            failure = initial->begin(system);
+            if (failure.isEmpty()) observer.prepare(*initial,restore,[&](const QJsonArray& bodies,const QString& id,const QString& view) {
+                return prepareScene(bodies,id,view,overlay);
+            });
+        }));
         QObject::connect(systemJob.get(), &QThread::finished, &app, [&] {
             if (!failure.isEmpty()) {
                 fprintf(stderr, "%s\n", qPrintable(failure));
@@ -665,7 +692,7 @@ int main(int argc, char** argv) {
             }
             line.adopt(*initial);
             initial.reset();
-            if (!orbit) return ready();
+            if (observer.open() || !orbit) return ready();
             phase("scene");
             programs.drain(line);
             sceneJob.reset(QThread::create([&, bodies=line.data(), overlay=Ray::knows("overlay")] {
@@ -676,7 +703,7 @@ int main(int argc, char** argv) {
                 // dispatch, supplying its already prepared scene exactly once.
                 line.startup = {};
                 auto normal = std::exchange(line.scene, [&](const QJsonArray&, const QString&, const QString&) { return opening; });
-                line.take("go " + target + " orbit", "start");
+                line.takePrepared("go " + target + " orbit");
                 line.scene = std::move(normal);
                 ready();
             });
@@ -692,6 +719,7 @@ int main(int argc, char** argv) {
         for (const auto& text : screen.prompt.type(screen.early.toStdString())) one(QString::fromStdString(text));
     screen.draw();
     const auto status = app.exec();
+    programs.shutdown();
     for (auto* job : {systemJob.get(),sceneJob.get()})
         if (job) { job->requestInterruption(); job->wait(); }
     for (auto& w : windows) end(*w);

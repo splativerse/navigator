@@ -22,6 +22,9 @@ void end(QProcess& process);
 // ray.cpp: how one asks for its words, and how a command is written for it.
 class Ray {
     friend class Passage;
+    friend class Observer;
+    std::function<bool(const QJsonObject&,bool)> checkpoint;
+    std::function<void()> restored;
     std::function<void(const QJsonObject&)> coasted;
   public:
     // Where to go in a scene: to one of its places, or to a spot of its planet. Then `name` is a place near it with the right lens.
@@ -120,5 +123,5 @@ class Ray {
     void tell(const QJsonArray& command);
     QElapsedTimer asked; // since the last command that can have an answer
     void hear(const QString& text);
-    void start();
+    void start(const QByteArray& restoredCamera = {});
 };

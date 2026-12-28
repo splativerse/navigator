@@ -1,5 +1,7 @@
 #pragma once
 #include "automation.h"
+#include <QThread>
+#include <memory>
 class Line;
 class Ray;
 
@@ -8,9 +10,11 @@ class Ray;
 class SessionPrograms {
 public:
     SessionPrograms(Line& line, Ray& ray, const QString& directory);
+    void shutdown();
+    ~SessionPrograms() { shutdown(); }
     Automation runner;
     std::function<void()> finished;
-    enum class Work { None, Graph, Frame, Survey };
+    enum class Work { None, Graph, Frame, Survey, Provider };
     void drain(Line& line);
     void started(Work kind);
     void completed(Work kind, const QString& failure = {});
@@ -19,6 +23,8 @@ private:
     struct Held { QString text, from, pane; bool script; };
     QQueue<Held> held;
     QString pending;
-    bool dispatching = false;
+    std::unique_ptr<QThread> worker;
+    bool dispatching = false, cancelled = false, stopping = false;
+    void cancelProvider();
     Work waiting = Work::None;
 };

@@ -110,40 +110,10 @@ Line::Line() {
              return w.size() < 3 && !there.isEmpty() ? Ask{"go where on " + w[1] + "?", "place", there} : Ask{};
          },
          [this](const QStringList& w, QString& said) -> QString {
-             if (!body(w[1])) return "There is no body " + w[1] + ".";
              if (!ray || !scene) return "Ray is not here.";
-             auto to = pick(w.value(2), offered("places", w[1]));
-             const bool spot = Coordinates::begins(w.value(2));
-             const bool fly = w.size() > 3 && w.last() == "fly";
-             if (fly && !spot) return "Fly to coordinates on the current planet. Use a named place for a direct jump.";
-             if (spot) {
-                 QString why;
-                 const auto at = Coordinates::read(w.mid(2, w.size() - 2 - int(fly)).join(' '), &why);
-                 if (!at) return why;
-                 to = at->text();
-             }
-             const auto next = scene(data(), w[1], to);
-             if (!next.refused.isEmpty()) return next.refused;
-             if (to.isEmpty()) return "There is no place " + w.value(2) + " on " + w[1] + ". There are " + next.places.join(", ") + ".";
-             if (fly) {
-                 if (shown != w[1] || !ray->shows(world.file) || !world.refused.isEmpty() ||
-                     world.ground.isEmpty() || world.ground != next.ground || !next.spot || !next.spot->spot)
-                     return "Open this planet in Ray first. Omit fly for a direct jump.";
-                 if (const auto why = ray->fly(*next.spot->spot); !why.isEmpty()) return why;
-                 said = "Flying on " + shown + ". Esc in Ray or ray stop-flight keeps the current view.";
-             }
-             if (spot) {
-                 auto& last = been[state.seed + " " + w[1]];
-                 last.removeAll(to), last.prepend(to), last = last.mid(0, 8);
-             }
-             if (fly) return {}; // The displayed scene and its lighting stay in place.
-             departure.reset();
-             shown = w[1], world = next, place = to;
-             explain();
-             if (ray->shows(world.file)) return ray->go(goal());
-             if (ray->running() && !(watched && watched())) news << "Ray loads " + shown + ".";
-             ray->show(world.file, goal(), false);
-             return {};
+             Visit visit;
+             if (auto error = prepareVisit(w, visit); !error.isEmpty()) return error;
+             return travel(visit, said);
          },
          // What a spot goes on with: the rest of one where somebody was, or above it.
          [this](const QStringList& w, const QString&) {
@@ -163,24 +133,7 @@ Line::Line() {
              return frame ? frame() : QString("No renderer here.");
          }},
         {"snapshot", "snapshot [BODY] [> FILE]", "Put the figure of a body into the history, as things are now. It stays as it was. > FILE keeps the picture.", none,
-         [this](const QStringList& w, QString&) -> QString {
-             auto rest = w.mid(1);
-             QString file;
-             if (const auto to = rest.indexOf(">"); to >= 0) {
-                 file = rest.mid(to + 1).join(' '), rest = rest.mid(0, to);
-                 if (file.isEmpty()) return "snapshot > needs the name of a file.";
-                 if (!file.endsWith(".png", Qt::CaseInsensitive)) return "A snapshot is a .png file.";
-                 if (QFile::exists(file)) return file + " exists already.";
-             }
-             const auto of = rest.value(0, state.at);
-             if (!body(of)) return "There is no body " + of + ".";
-             if (!snapshot) return "Nothing here can draw.";
-             QString png;
-             if (const auto why = snapshot(everything()["now"].toObject(), of, png); !why.isEmpty()) return why;
-             if (!file.isEmpty() && !QFile::copy(png, file)) return file + " cannot be written.";
-             if (tell) tell({{"picture", png}, {"of", of}, {"text", table(state, of)}});
-             return {};
-         },
+         [this](const QStringList& w, QString& said) { return exportNow(w,said); },
          [this](const QStringList& w, const QString&) { return w.size() < 2 ? idsFromHere() : QStringList(); }},
         {"picture", "picture [BODY]", "Draw a body large, as it looks from space. It comes into the history after a few seconds.", none,
          [this](const QStringList& w, QString& said) -> QString {
@@ -324,14 +277,7 @@ Line::Line() {
          [](const QStringList& w, const QString& start) { return w.size() < 2 && !start.isEmpty() ? files(start) : QStringList(); }},
         {"keep", "keep FILE", "Write this system into a new file, so that it stays as it is when the generator changes.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"keep in which file?", "", {}} : Ask{}; },
-         [this](const QStringList& w, QString& said) -> QString {
-             const auto ran = make(state, {"--keep"});
-             if (ran.code) return QString::fromUtf8(ran.error).trimmed();
-             QFile file(w.mid(1).join(' '));
-             if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(ran.out) != ran.out.size() || !file.flush()) return file.fileName() + ": " + file.errorString();
-             said = "Kept in " + file.fileName();
-             return {};
-         }},
+         [this](const QStringList& w, QString& said) { return exportNow(w,said); }},
         {"sort", "sort well | orbit", "Order the table by the depth of the gravity well, or from the star outward.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"sort by what?", "", {"well", "orbit"}} : Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
@@ -546,6 +492,30 @@ QString Line::change(const State& wanted, QString& said, bool describe) {
     const auto was = json();
     if (!(next == state)) before.push_back({state});
     if (next.at != state.at || next.seed != state.seed) from = 0;
+    const bool reattached = switchSystem(next);
+    state = next, bodies = std::move(made), about = speaks;
+    if (!body(controls.selection)) controls.clear();
+    if (state.stated.isEmpty() && !first.contains(state.seed))
+        for (const auto& b : bodies) first[state.seed][b.id] = b.data;
+    // A star that a file states is a real one, and nobody makes up its neighbors.
+    const auto star = first[state.seed].value(bodies[0].id, bodies[0].data);
+    const auto seed = state.home ? state.catalogue : star["seed"].isDouble() && (state.file.isEmpty() || star["mass"].toObject()["origin"] != "stated") ? std::optional(star["seed"].toVariant().toULongLong()) : std::nullopt;
+    const bool newCatalogue = std::exchange(signsOf, seed) != seed;
+    if (newCatalogue) catalogue = seed && beyond ? beyond(*seed) : Neighborhood{};
+    const bool switchHost = !newCatalogue && neighborhood.sample.value("current").toString("home") !=
+        (state.home ? state.nearby : QString("home"));
+    if (newCatalogue || switchHost) centerNeighborhood();
+    worlds = places ? places(*this, data()) : QJsonObject();
+    findPlates();
+    letThrough();
+    if (describe) said = table(state, state.at);
+    if (!reattached) follow(); // Back restores the live scene without regenerating its opening pose.
+    publishChanges(was, switchHost);
+    if (const auto remarks = QString::fromUtf8(ran.error).trimmed(); !remarks.isEmpty()) said += "\n" + remarks;
+    return {};
+}
+
+bool Line::switchSystem(const State& next) {
     // The same name is another body in another system. Ray goes on showing the old one.
     bool reattached = false;
     if ((next.seed != state.seed || next.file != state.file || next.nearby != state.nearby) && !bodies.empty()) {
@@ -567,30 +537,17 @@ QString Line::change(const State& wanted, QString& said, bool describe) {
         }
         showing(crossing);
     }
-    state = next, bodies = std::move(made), about = speaks;
-    if (!body(controls.selection)) controls.clear();
-    if (state.stated.isEmpty() && !first.contains(state.seed))
-        for (const auto& b : bodies) first[state.seed][b.id] = b.data;
-    // A star that a file states is a real one, and nobody makes up its neighbors.
-    const auto star = first[state.seed].value(bodies[0].id, bodies[0].data);
-    const auto seed = state.home ? state.catalogue : star["seed"].isDouble() && (state.file.isEmpty() || star["mass"].toObject()["origin"] != "stated") ? std::optional(star["seed"].toVariant().toULongLong()) : std::nullopt;
-    const bool newCatalogue = std::exchange(signsOf, seed) != seed;
-    if (newCatalogue) catalogue = seed && beyond ? beyond(*seed) : Neighborhood{};
-    const bool switchHost = !newCatalogue && neighborhood.sample.value("current").toString("home") !=
-        (state.home ? state.nearby : QString("home"));
-    if (newCatalogue || switchHost) centerNeighborhood();
-    worlds = places ? places(data()) : QJsonObject();
-    findPlates();
-    letThrough();
-    if (describe) said = table(state, state.at);
-    if (!reattached) follow(); // Back restores the live scene without regenerating its opening pose.
-    publishChanges(was, switchHost);
-    if (const auto remarks = QString::fromUtf8(ran.error).trimmed(); !remarks.isEmpty()) said += "\n" + remarks;
-    return {};
+    return reattached;
 }
 
 void Line::adopt(Line& initial) {
     const auto was = json();
+    adoptData(initial);
+    publishChanges(was);
+    renew();
+}
+
+void Line::adoptData(Line& initial) {
     state = std::move(initial.state);
     bodies = std::move(initial.bodies);
     first = std::move(initial.first);
@@ -603,13 +560,11 @@ void Line::adopt(Line& initial) {
     illumination = std::move(initial.illumination);
     placeNotes = std::move(initial.placeNotes);
     letThrough();
-    publishChanges(was);
-    renew();
 }
 
 // Observing another body does not regenerate the system or replace Ray's
 // scene. This also works while the initial scene provider is still busy.
-QString Line::focus(const QString& id, QString& said) {
+void Line::focusOn(const QString& id) {
     if (state.at != id) {
         before.push_back({state});
         state.at = id;
@@ -619,6 +574,10 @@ QString Line::focus(const QString& id, QString& said) {
             tell({{"changed", "from"}, {"to", from}});
         }
     }
+}
+
+QString Line::focus(const QString& id, QString& said) {
+    focusOn(id);
     if (!startup.isEmpty()) return around(id, said);
     said = table(state, state.at);
     return {};
@@ -715,10 +674,112 @@ void Line::showing(bool browsing) {
     if (!is.isEmpty() && settings && settings->value("sync") == "on") ray->highlight(controls.selection);
 }
 
+QString Line::prepareExport(const QStringList& w, Export& output) const {
+    if (w[0] == "keep") {
+        auto ran = make(state, {"--keep"});
+        if (ran.code) {
+            const auto why = QString::fromUtf8(ran.error).trimmed();
+            return why.isEmpty() ? QString("Cannot export this system.") : why;
+        }
+        output.file = w.mid(1).join(' ');
+        output.bytes = std::move(ran.out);
+        return {};
+    }
+    auto rest = w.mid(1);
+    QString file;
+    if (const auto to = rest.indexOf(">"); to >= 0) {
+        file = rest.mid(to + 1).join(' '), rest = rest.mid(0, to);
+        if (file.isEmpty()) return "snapshot > needs the name of a file.";
+        if (!file.endsWith(".png", Qt::CaseInsensitive)) return "A snapshot is a .png file.";
+        if (QFile::exists(file)) return file + " exists already.";
+    }
+    const auto of = rest.value(0, state.at);
+    if (!body(of)) return "There is no body " + of + ".";
+    if (!snapshot) return "Nothing here can draw.";
+    QString png;
+    if (const auto why = snapshot()(everything()["now"].toObject(), of, png); !why.isEmpty()) return why;
+    output.file = file;
+    output.png = png;
+    output.body = of;
+    output.label = table(state, of);
+    return {};
+}
+
+// Only the owner publishes the result and creates a requested file. A
+// cancelled worker can leave a temporary figure but no user-visible export.
+QString Line::exportResult(const Export& output, QString& said) {
+    if (output.png.isEmpty()) {
+        QFile file(output.file);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
+            file.write(output.bytes) != output.bytes.size() || !file.flush())
+            return file.fileName() + ": " + file.errorString();
+        said = "Kept in " + file.fileName();
+    } else {
+        if (!output.file.isEmpty() && !QFile::copy(output.png, output.file)) return output.file + " cannot be written.";
+        if (tell) tell({{"picture", output.png}, {"of", output.body}, {"text", output.label}});
+    }
+    return {};
+}
+
+QString Line::exportNow(const QStringList& words, QString& said) {
+    Export output;
+    if (const auto why = prepareExport(words, output); !why.isEmpty()) return why;
+    return exportResult(output, said);
+}
+
+QString Line::prepareVisit(const QStringList& w, Visit& visit) const {
+    if (!body(w[1])) return "There is no body " + w[1] + ".";
+    auto to = pick(w.value(2), offered("places", w[1]));
+    const bool spot = Coordinates::begins(w.value(2));
+    const bool fly = w.size() > 3 && w.last() == "fly";
+    if (fly && !spot) return "Fly to coordinates on the current planet. Use a named place for a direct jump.";
+    if (spot) {
+        QString why;
+        const auto at = Coordinates::read(w.mid(2, w.size() - 2 - int(fly)).join(' '), &why);
+        if (!at) return why;
+        to = at->text();
+    }
+    auto next = scene(data(), w[1], to);
+    if (!next.refused.isEmpty()) return next.refused;
+    if (to.isEmpty()) return "There is no place " + w.value(2) + " on " + w[1] + ". There are " + next.places.join(", ") + ".";
+    visit = {w[1], to, spot, fly, std::move(next)};
+    return {};
+}
+
+QString Line::travel(const Visit& visit, QString& said) {
+    const auto& [id, to, spot, fly, next] = visit;
+    if (fly) {
+        if (shown != id || !ray->shows(world.file) || !world.refused.isEmpty() ||
+            world.ground.isEmpty() || world.ground != next.ground || !next.spot || !next.spot->spot)
+            return "Open this planet in Ray first. Omit fly for a direct jump.";
+        if (const auto why = ray->fly(*next.spot->spot); !why.isEmpty()) return why;
+        said = "Flying on " + shown + ". Esc in Ray or ray stop-flight keeps the current view.";
+    }
+    if (spot) {
+        auto& last = been[state.seed + " " + id];
+        last.removeAll(to), last.prepend(to), last = last.mid(0, 8);
+    }
+    if (fly) return {}; // The displayed scene and its lighting stay in place.
+    departure.reset();
+    shown = id, world = next, place = to;
+    explain();
+    if (ray->shows(world.file)) return ray->go(goal());
+    if (ray->running() && !(watched && watched())) news << "Ray loads " + shown + ".";
+    ray->show(world.file, goal(), false);
+    return {};
+}
+
 void Line::follow() {
     if (!scene || shown.isEmpty()) return;
-    const auto was = world;
-    world = body(shown) ? scene(data(), shown, place) : Scene{{}, {}, {}, {}, "There is no " + shown + " any more."};
+    follow(body(shown) ? scene(data(), shown, place) : Scene{{}, {}, {}, {}, "There is no " + shown + " any more."});
+}
+
+void Line::flushFollow() {
+    if (auto next = std::exchange(deferredScene, {})) follow(std::move(*next));
+}
+
+void Line::follow(Scene next) {
+    const auto was = std::exchange(world, std::move(next));
     if (!ray || !ray->follows(was.file)) return;
     if (!world.refused.isEmpty()) {
         const auto why = std::exchange(world.refused, {});
@@ -887,6 +948,8 @@ QJsonObject Line::everything() const {
     auto o = json();
     if (!graph.isEmpty()) o["graph"] = graph;
     if (!startup.isEmpty()) o["startup"] = startup;
+    if (!preparing.isEmpty()) o["preparing"] = preparing;
+    if (!checkpoint.isEmpty()) o["checkpoint"] = checkpoint;
     if (!systems.isEmpty()) {
         o["systems"] = QJsonArray::fromStringList(kept().keys());
         o["canFindKinds"] = !kinds().empty();
@@ -1038,7 +1101,10 @@ void Line::ask(const Ask& next) {
 }
 
 void Line::cancel(const QString& from) {
-    if (waiting.isEmpty()) return;
+    if (waiting.isEmpty()) {
+        if (interrupt) interrupt();
+        return;
+    }
     if (tell) tell({{"said", waiting[0] + " ended, and nothing changed."}, {"from", from}});
     waiting.clear();
     ask({});
@@ -1048,6 +1114,12 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
     if (suspend && suspend(line,from,pane,script)) return true;
     auto text = line.simplified(); // as somebody typed it, if it is a whole command
     auto all = split(text);
+    // Layout updates can arrive at any time, even while another client is
+    // answering a question. Validate and apply them outside the dialogue.
+    if (all.size() > 2 && all[0] == "set") {
+        if (const auto* setting = Settings::find(all[1]); setting && setting->quiet)
+            return finish(all,from,pane,text,{});
+    }
     if (from!="program" && !waiting.isEmpty()) {
         if (all.isEmpty()) return cancel(from), true;
         // A whole command ends the one that waits. Anything else is the answer.
@@ -1075,7 +1147,7 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
     // A bare yes could come from another window answering a different question.
     // Only a complete command can confirm closing the shared session.
     if (all[0] == "quit" && !(script && all.size() == 1) && all.mid(1) != QStringList{"yes"}) {
-        cancel(from);
+        if (!waiting.isEmpty()) cancel(from);
         last.clear();
         if (tell) tell({{"said", "Type quit yes to close the session and its windows."}, {"confirm", true}, {"from", from}});
         return true;
@@ -1089,7 +1161,17 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
             return true;
         }
     if (from!="program") { waiting.clear(); ask({}); }
+    if (trouble.isEmpty() && startup.isEmpty() && submit && submit(all,from,pane,text)) return true;
     return finish(all, from, pane, text, trouble);
+}
+
+// Only the startup owner can supply an already-prepared opening scene.
+// Client names are user-controlled, so they cannot grant this shortcut.
+bool Line::takePrepared(const QString& text) {
+    auto normal = std::exchange(submit, {});
+    const auto accepted = take(text,"start");
+    submit = std::move(normal);
+    return accepted;
 }
 
 QString Line::outline() const {
@@ -1097,7 +1179,8 @@ QString Line::outline() const {
     return (state.file.isEmpty() ? "system " + state.seed : state.seed.section('/', -1)) + ", " + (star.isEmpty() || star == "none" ? QString() : "star " + star + ", ") + QString("%1 bodies").arg(bodies.size());
 }
 
-bool Line::finish(const QStringList& all, const QString& from, const QString& pane, const QString& typed, const QString& trouble) {
+bool Line::finish(const QStringList& all, const QString& from, const QString& pane, const QString& typed, const QString& trouble,
+                  const std::function<QString(QString&)>& prepared) {
     const auto* word = find(all[0]);
     // As one would type it, so that the history is a script.
     auto written = all;
@@ -1126,6 +1209,7 @@ bool Line::finish(const QStringList& all, const QString& from, const QString& pa
     runs = true, asides.clear();
     QString said, why;
     if (!trouble.isEmpty()) why = trouble;
+    else if (prepared) why = prepared(said);
     else if (word) why = word->run(all, said);
     else if (!Ray::knows(all[0])) why = "There is no word " + all[0] + ". help lists them." + Ray::silent();
     else why = ray ? ray->run(command) : "Ray is not here.";

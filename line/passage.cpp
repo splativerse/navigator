@@ -53,6 +53,10 @@ Passage::Passage(Line& owner, Ray& viewer, QString directory, QString settings, 
         [this](const QStringList& w,QString& said){ return command(w,said); },
         [](const QStringList& w,const QString&){ return w.size()==1 ?
             QStringList{"start","stop","resume","continue","status"} : QStringList{}; }});
+    line.crossing = build;
+    line.openCrossing = [this](const QStringList& words, QString& said, const QJsonObject& prepared) {
+        return command(words, said, &prepared);
+    };
     ray.coasted = [this](const QJsonObject& camera) { coast(camera); };
 }
 
@@ -83,7 +87,7 @@ void Passage::coast(const QJsonObject& camera) {
     publish("held","Stopped in space. Saved the crossing. Use cross continue or restart with --resume.");
 }
 
-QString Passage::command(const QStringList& w, QString& said) {
+QString Passage::command(const QStringList& w, QString& said, const QJsonObject* prepared) {
     const auto action = w.value(1);
     const auto stage = line.passage["state"].toString();
     const bool here = !file.isEmpty() && ray.shows(file);
@@ -130,7 +134,7 @@ QString Passage::command(const QStringList& w, QString& said) {
         return "Browse a neighboring star first, for example near s16-1.";
     if (!resume && (!line.departure || line.departure->origin.home || !ray.shows(line.departure->scene.file)))
         return "Begin in a home-system view in Ray, then browse a neighboring star.";
-    auto plan = build(seed,host);
+    auto plan = prepared ? *prepared : build(seed,host);
     if (plan["revision"]!=1 || plan["host"]!=host || plan["catalogue"]!=QString::number(seed) ||
         plan["systemSeed"]!=QString::number(line.catalogue.sample["hosts"].toObject()[host].toObject()["seed"].toInteger()) ||
         pose(plan["start"].toObject()).isEmpty() || pose(plan["end"].toObject()).isEmpty())

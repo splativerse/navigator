@@ -21,14 +21,21 @@
 // sends a line is equal, and everybody hears what changed. It opens no window
 // and starts no program, that is up to whoever owns it.
 class Line {
+    friend class ProviderJob;
     friend class Passage;
+    friend class Observer;
+    QJsonObject checkpoint;
     QJsonObject passage;
+    std::function<QJsonObject(quint64,const QString&)> crossing;
+    std::function<QString(const QStringList&,QString&,const QJsonObject&)> openCrossing;
     friend class Survey;
   public:
     SessionLog diagnostics;
     struct Ran { int code = 0; QByteArray out, error; };
     std::function<Ran(const QStringList&, const QByteArray&)> generate; // system of splativerse/bodies, with these arguments and this input
-    QJsonObject graph, startup;
+    QJsonObject graph, startup, preparing;
+    std::function<bool(const QStringList&,const QString&,const QString&,const QString&)> submit;
+    std::function<void()> interrupt;
     std::function<QString(const QStringList&)> query;
     Ray* ray = nullptr;                                 // without it, its words are refused
     std::function<QString(const QStringList&,QString&)> program;
@@ -62,12 +69,14 @@ class Line {
         std::optional<Ray::Goal> spot = {}; // if the place is not one of these
     };
     std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place)> scene; // the hour can depend on the place
-    std::function<QJsonObject(const QJsonArray& bodies)> places; // the same for all bodies without files: the places by body, where one can go
+    std::function<decltype(scene)()> workerScene; // freeze renderer capabilities on the session thread
+    std::function<QJsonObject(Line&,const QJsonArray& bodies)> places; // the same for all bodies without files: the places by body, where one can go
     // A folder with pictures of the bodies that have one now, as ID.png, or
     // nothing. same: those that are as they were before anybody stated anything.
     std::function<QString(const QString& seed, const QJsonArray& bodies, const QStringList& same)> pictures;
     // Draws the figure of a body from all that is known now. A reason, or nothing and the file.
-    std::function<QString(const QJsonObject& now, const QString& of, QString& png)> snapshot;
+    using Snapshot = std::function<QString(const QJsonObject& now, const QString& of, QString& png)>;
+    std::function<Snapshot()> snapshot;
     // What the map of a surface is based on, in sentences. A reason why there is none, or nothing.
     std::function<QString(const QJsonArray& bodies, const QString& of, QString& said)> surface;
     // Draws a body large, and tells when it is there. A reason, or nothing.
@@ -81,6 +90,8 @@ class Line {
     QString begin(const QString& system); // a seed or a file. Returns a reason, or nothing
     // A line from somebody. True unless it was refused. pane: which one sent it, if nobody typed it.
     bool take(const QString& text, const QString& from, const QString& pane = {}, bool script = false);
+    bool takePrepared(const QString& text);
+    void flushFollow();
     void cancel(const QString& from); // the command that waits for an answer
     void aside(const QString& text) { if (runs) asides << text; } // what Ray says while a command runs belongs to its entry
     QString here() const { return bodies.empty() || state.at == bodies[0].id ? QString() : state.at; } // where one is, but for the star
@@ -173,6 +184,17 @@ class Line {
     QStringList explained; // what was said about it
     QStringList news;      // for people, once a command is done
     void explain();        // what is new about it
+    struct Export { QString file, png, body, label; QByteArray bytes; };
+    QString prepareExport(const QStringList& words, Export& output) const;
+    QString exportResult(const Export& output, QString& said);
+    QString exportNow(const QStringList& words, QString& said);
+    struct Visit { QString body, to; bool spot, fly; Scene scene; };
+    QString prepareVisit(const QStringList& words, Visit& visit) const;
+    QString travel(const Visit& visit, QString& said);
+    void adoptData(Line& source);
+    bool switchSystem(const State& next);
+    std::optional<Scene> deferredScene;
+    void follow(Scene next);
     void follow();         // Ray shows the world as it is now
     void findPlates();
     QMap<QString, QStringList> properties; // by kind
@@ -211,6 +233,7 @@ class Line {
     static bool major(const Body& body); // has a line of its own in a tree
     // Rows as the answer. A click on one sends the command of the same place in clicks.
     void rowsAre(const QString& summary, const QStringList& columns, const std::vector<QStringList>& rows, const QStringList& clicks, int first, QString& said);
+    void focusOn(const QString& id);
     QString focus(const QString& id, QString& said);
     void publishChanges(const QJsonObject& was, bool switchHost = false);
     QString change(const State& next, QString& said, bool describe = true); // works it out, and keeps it if that went well
@@ -225,7 +248,8 @@ class Line {
     QJsonObject json() const;
     void ask(const Ask& next);
     // typed: what somebody wrote, unless it answered a question. trouble: why it cannot be done.
-    bool finish(const QStringList& all, const QString& from, const QString& pane, const QString& typed, const QString& trouble);
+    bool finish(const QStringList& all, const QString& from, const QString& pane, const QString& typed, const QString& trouble,
+                const std::function<QString(QString&)>& prepared = {});
     Entries entries;
     Answer answer; // of the command that runs
     bool runs = false;

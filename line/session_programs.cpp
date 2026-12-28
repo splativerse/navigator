@@ -1,11 +1,19 @@
 #include "session_programs.h"
+#include "provider_job.h"
+#include <QRegularExpression>
 #include "line.h"
 #include "ray.h"
 
 SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory) : runner(QDir(directory)) {
     line.suspend = [this,&line](const QString& text,const QString& from,const QString& pane,bool script) {
         const auto command = text.simplified().section(' ',0,0);
-        if (!line.startup.isEmpty()) {
+        if (stopping) return true;
+        if (worker) {
+            // Interactive help and exit must remain usable. A piped script
+            // keeps strict order, including a final quit after its commands.
+            if (!script && (command == "help" || command == "man" || command == "quit" ||
+                            command == "exit" || command == "log" || command == "run")) return false;
+        } else if (!line.startup.isEmpty()) {
             // Navigation and terminal input can arrive before there is a system.
             // Only run commands which cannot race either provider job.
             static const QStringList immediate{"help","quit","set","log","navigator","graph"};
@@ -14,6 +22,47 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory)
         } else if (dispatching || !runner.blocking() || command == "run") return false;
         if (held.size()<256) held.enqueue({text,from,pane,script});
         else line.tell({{"refused","Foreground input queue full."},{"from",from}});
+        return true;
+    };
+    line.interrupt = [this] { cancelProvider(); };
+    runner.occupied = [this] { return bool(worker); };
+    runner.interrupt = [this] { if (waiting == Work::Provider) cancelProvider(); };
+    line.submit = [this,&line](const QStringList& words, const QString& from, const QString& pane, const QString& typed) {
+        if (!ProviderJob::needed(line,words)) return false;
+        auto job = std::make_shared<ProviderJob>(line,words);
+        cancelled = false;
+        const bool programmed = dispatching;
+        started(Work::Provider);
+        worker.reset(QThread::create([job] { job->prepare(); }));
+        QObject::connect(worker.get(), &QThread::finished, worker.get(), [this,&line,job,from,pane,typed,programmed] {
+            worker->wait();
+            worker.release()->deleteLater();
+            const auto edit = [](const QString& verb) { return verb == "state" || verb == "undo"; };
+            const bool moreEdits = !programmed && edit(line.preparing.value("command").toString()) &&
+                !held.isEmpty() && !held.head().script && edit(held.head().text.simplified().section(' ',0,0));
+            const auto ok = job->finish(line,from,pane,typed,cancelled,moreEdits);
+            if (!ok) line.flushFollow();
+            line.preparing = {};
+            line.tell({{"changed","preparing"},{"to",line.preparing}});
+            if (programmed) {
+                waiting = Work::None;
+                auto token = std::exchange(pending,{});
+                if (runner.awaiting()) {
+                    if (!ok) runner.failed("Provider command failed.");
+                    else runner.fence(token); // a scene may still need Ray's acknowledgement
+                }
+            }
+            runner.resume();
+            drain(line);
+            finished();
+        }, Qt::QueuedConnection);
+        line.preparing = {{"command",words.first()},{"from",from}};
+        static const QStringList targeted{"go","at","near","seed"};
+        static const QRegularExpression identifier("^[a-zA-Z0-9_.-]{1,64}$");
+        if (targeted.contains(words.first()) && identifier.match(words.value(1)).hasMatch())
+            line.preparing["target"] = words[1];
+        line.tell({{"changed","preparing"},{"to",line.preparing}});
+        worker->start();
         return true;
     };
     line.program = [this](const QStringList& words,QString& said){ return runner.run(words,said); };
@@ -42,12 +91,27 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory)
     };
 }
 
+void SessionPrograms::cancelProvider() {
+    if (!worker) return;
+    cancelled = true;
+    worker->requestInterruption();
+}
+
+void SessionPrograms::shutdown() {
+    stopping = true;
+    if (!worker) return;
+    cancelProvider();
+    worker->wait();
+    worker.reset();
+}
+
 void SessionPrograms::drain(Line& line) {
     // A phase change can release browsing commands and leave others queued.
     // Retry each pending command at most once on this pass.
-    for (auto left = held.size(); left > 0 && !held.isEmpty() && !runner.blocking(); --left) {
+    for (auto left = held.size(); left > 0 && !held.isEmpty() && !runner.blocking() && !worker && !stopping; --left) {
         const auto input = held.dequeue();
         line.take(input.text,input.from,input.pane,input.script);
+        if (!worker) line.flushFollow();
     }
 }
 

@@ -20,7 +20,7 @@ private:
     QString file;
     QJsonObject route;
     int serial = 0;
-    QString command(const QStringList& words, QString& said);
+    QString command(const QStringList& words, QString& said, const QJsonObject* prepared = nullptr);
     void coast(const QJsonObject& camera);
     void publish(const QString& state, const QString& message);
 };

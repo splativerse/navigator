@@ -18,6 +18,11 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   empty snapshot and incremental updates. Keep provider work off the GUI
   thread and check `./splat journey startup --generation-delay 3` from
   the application checkout when changing session startup.
+- Stage later provider requests in ProviderJob. Apply results on the session
+  thread and preserve foreground ordering and cancellation. Check prompt
+  focus with `./splat journey prompt`. Use `./splat journey recovery` to
+  compare a rendered camera across processes. Keep observer checkpoints
+  separate from selection and from the held route in Passage.
 - Preview drafts in Light. Publish only saved, validated profiles to the
   viewer. Expose the difference between requested and rendered mappings.
 - Build with cmake --build build --target ray_line after configuring as in

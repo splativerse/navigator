@@ -109,6 +109,13 @@ void Ray::highlight(const QString& id) {
 }
 
 void Ray::hear(const QString& text) {
+    if (checkpoint && text.startsWith("Ray final view "))
+        return void(checkpoint(QJsonDocument::fromJson(text.sliced(15).toUtf8()).object(),true));
+    if (checkpoint && text.startsWith('{') && text.contains("\"rendered\"")) {
+        const auto view = QJsonDocument::fromJson(text.toUtf8()).object();
+        if (view["sample"] == "rendered" && checkpoint(view,false)) return;
+    }
+    if (restored && text == "Ray restored view") restored();
     if (text.startsWith("Ray coast ") && coasted)
         return coasted(QJsonDocument::fromJson(text.mid(10).toUtf8()).object());
     if (sampled && text.startsWith('{') && text.contains("\"terrain\"")) {
@@ -213,7 +220,7 @@ void Ray::open(const QString& address) {
     address.isEmpty() ? arrive(to) : write({"goto", address});
 }
 
-void Ray::start() {
+void Ray::start(const QByteArray& restoredCamera) {
     asked.invalidate(), locating = false, landing.reset(), trouble.clear(), last.clear(), unanswered.clear(), probing = 0;
     stays = false;
     process = child([this](const QString& text) { hear(text); }, [this](const QString& how) {
@@ -231,10 +238,16 @@ void Ray::start() {
     env.insert("QT_FORCE_STDERR_LOGGING", "1");
     env.insert("QT_MESSAGE_PATTERN", "%{message}");
     env.insert("RAY_LOG_SHADERS","1");
+    if (checkpoint) env.insert("SPLATIVERSE_FINAL_SAMPLE","1");
     if (!endpoint.isEmpty()) env.insert("SPLATIVERSE_CONTROL",endpoint);
     if (!profile.isEmpty()) env.insert("SPLATIVERSE_SETTINGS",profile);
     process->setProcessEnvironment(env);
     process->start(program, QStringList{"--control-stdin"} << (*walking ? QStringList{"--walk"} : QStringList()) << scene);
+    // Ray queues the readiness probe behind the restored camera frame.
+    if (!restoredCamera.isEmpty()) {
+        const auto token = restoredCamera.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        tell({"restore-view",QString::fromLatin1(token)});
+    }
     probe();
     said("Ray starts.");
     runs(true);

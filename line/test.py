@@ -723,6 +723,71 @@ os.execv({str(BODIES / 'build/bin' / name)!r}, sys.argv)
         assert whole.run.wait(timeout=5) == 0
 
 
+
+def providers(folder):
+    """Slow external programs leave the command session and clients live."""
+    def gate(name):
+        path = folder / name
+        path.write_text(f"""#!/usr/bin/env python3
+import os, sys, time
+from pathlib import Path
+gate = Path(__file__).with_suffix(".hold")
+if gate.exists():
+    gate.with_suffix(".waiting").touch()
+    while gate.exists(): time.sleep(.01)
+os.execv({str(BODIES / "build/bin" / name)!r}, sys.argv)
+""")
+        path.chmod(0o700)
+        return path
+
+    with Whole(folder, "--generator", gate("system"), "--looks", gate("looks"), "--programs", folder) as whole:
+        first = Visitor(folder / "s", "first")
+        initial = until(first.heard, "no initial system")[0]["now"]
+        (folder / "system.hold").touch()
+        first.send("state p12.mass 2 jupiter")
+        until((folder / "system.waiting").exists, "no blocked edit")
+        first.link.close()
+        visitor = Visitor(folder / "s", "visitor")
+        now = until(visitor.heard, "no snapshot during edit", 3)[0]["now"]
+        assert now["preparing"] == dict(command="state", **{"from": "first"})
+        assert now["bodies"] == initial["bodies"] and not now["stated"]
+        visitor.send("at p8")
+        visitor.send("at p4")
+        visitor.send("help")
+        until(lambda: any(e.get("entry",{}).get("command") == "help" and e["entry"].get("done")
+                          for e in visitor.heard()), "help delayed by edit", 3)
+        assert not changed(visitor.heard(),"at")
+        (folder / "system.hold").unlink()
+        until(lambda: changed(visitor.heard(), "at") == ["p8","p4"], "lost or reordered input")
+        assert changed(visitor.heard(), "stated")[-1] == {"p12.mass": "2 jupiter"}
+
+        (folder / "looks.hold").touch()
+        visitor.send("go p12 coast")
+        until((folder / "looks.waiting").exists, "no blocked scene")
+        late = Visitor(folder / "s", "late")
+        assert until(late.heard, "no snapshot during scene", 3)[0]["now"]["preparing"]["command"] == "go"
+        late.send("\x1b")
+        until(lambda: any("cancelled" in e.get("refused","") for e in visitor.heard()), "no cancellation", 3)
+        assert not whole.pids("ray"), "cancelled scene applied"
+
+        (folder / "system.hold").touch()
+        (folder / "system.waiting").unlink()
+        (folder / "delayed.splat").write_text("mode async\ndefer at p8\nseed 278\nat p12\n")
+        late.send("run delayed")
+        until((folder / "system.waiting").exists, "no blocked script")
+        late.send("run stop")
+        until(lambda: any("cancelled" in e.get("refused","") and e.get("from") == "program"
+                          for e in late.heard()), "script provider not interrupted", 3)
+        (folder / "system.hold").unlink()
+        until(lambda: any(e.get("programDone") for e in late.heard()), "program cleanup lost")
+        assert changed(late.heard(), "at") == ["p8"] and not changed(late.heard(), "seed")
+        (folder / "looks.waiting").unlink()
+        late.send("go p4 orbit")
+        until((folder / "looks.waiting").exists, "no scene during quit")
+        late.send("quit yes")
+        assert whole.run.wait(timeout=3) == 1  # piped session recorded the cancelled provider
+
+
 def with_windows(folder):
     with Whole(folder, "--navigator", "--scene", "continents") as whole:
         until(lambda: whole.pids("ray") and whole.pids("window"), "the two did not start")
@@ -1464,7 +1529,7 @@ def main():
     from_here_down()
     in_a_terminal(True)
     in_a_terminal(False)
-    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, startup, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, startup, providers, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

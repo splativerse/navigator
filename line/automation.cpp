@@ -86,8 +86,16 @@ QString Automation::run(const QStringList& words, QString& said) {
     return {};
 }
 
+void Automation::resume() {
+    if (paused) { paused = false; timer.start(0); }
+}
+
 void Automation::advance() {
     if (!active()) return;
+    // An async program can wake while an operator's provider is busy.
+    // Keep the step in the program until it can actually be dispatched.
+    if (occupied && occupied()) { paused = true; return; }
+    paused = false;
     if (steps.isEmpty()) {
         if (!cleanup.isEmpty()) {
             stopping = true;
@@ -137,6 +145,7 @@ void Automation::acknowledged(const QString& receipt) {
 void Automation::cancel() { if (active() && !stopping) stop("Stopped."); }
 void Automation::failed(const QString& reason) { if (active()) stop(reason); }
 void Automation::stop(const QString& reason) {
+    if (interrupt) interrupt();
     if (problem.isEmpty()) problem = reason;
     idle.invalidate();
     if (!stopping) steps.clear();
