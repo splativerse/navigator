@@ -5,22 +5,23 @@ A visitor should be able to find a planet, compare its position with nearby bodi
 ## Map of the window
 
 ```text
-┌ System   Spatial   Light ────────────────────────────┬ Values ──────────────┐
-│ ‹ Back  Forward ›   ↑ Up   Explore    Local / star    │ Focus   p12          │
-│ 10^n m       1 m     …   p12   …  System   …        │ mass    …    earth   │
-│                          ■                          │ radius  …    earth   │
-│                                                     │                      │
-│    Rotatable globe        Projected surface         │                      │
-│           ◉           ←     selected point           │                      │
-│                                                     │                      │
-│     Regional key and source of the surface          │                      │
-├─────────────────────────────────────────────────────┴──────────────────────┤
+┌ System   Spatial   Light ──────────────────────────────────────────────────┐
+│ ‹ Back   Forward ›   ↑ Up   Explore   System 190 / star / p12              │
+│ 10^n m     1 m    …    p12    …    System    …    Galaxy    …    Reality   │
+│                                                                            │
+│      Rotatable globe           Projected surface                           │
+│             ◉                       +  selected point                      │
+│                                                                            │
+│      Regional key and source of the surface                                │
+│      Selection card       Spatial view    Inspect                          │
+│                           Travel here     Orbit here                       │
+├────────────────────────────────────────────────────────────────────────────┤
 │ Session output                                                             │
 │ p12 >                                                                      │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-This example shows an open body in the generated system with the optional atlas profile. The conceptual map identifies the responsibilities of the regions. A floating dock can change their arrangement.
+The diagram shows p12 after a surface pick. The card stays near the object. Inspecting a property leaves the canvas at its current width.
 
 | Element | Question it answers | Why it earns space |
 | --- | --- | --- |
@@ -29,17 +30,17 @@ This example shows an open body in the generated system with the optional atlas 
 | Explore | What else can I examine? | Offer the session’s system files and the example atlas together. Loading a system replaces the local data. Browsing the atlas preserves it. |
 | Breadcrumb | What contains the focus? | Identifiers let a visitor choose an ancestor even when parent and child are the same size. The last name is a label. |
 | Scale | How big is this, and what else is within reach? | Place measured children and visited descendants along a common metre axis. A square marks focus and a hollow circle marks selection. Hover reveals the width. An unavailable scope cannot invent an object. |
-| Diagram or spatial canvas | Which object interests me? | Click to select. Open or double-click to enter. Rotation changes the camera and leaves the selection intact. A prompt asking for a body accepts one click as its answer. |
+| Diagram or spatial canvas | Which object interests me? | Click to select. Double-click to enter. Rotation changes the camera and leaves the selection intact. A prompt asking for a body accepts one click as its answer. |
 | Globe and surface map | Where is this point relative to the whole body? | The globe preserves local shape. The projection exposes the far side. A point on the map turns the globe. The context menu scopes travel to the point and separates saved places on the body. |
 | Spatial grid | Where is this point relative to the focus? | Mark a point with a click. Ctrl+drag moves the view across X/Z. Shift+wheel moves the reference plane through visible objects. Reset Y returns to the focus plane. |
-| Values | Which properties explain what I see? | The heading names the selection or focus. The values stay visible across camera motion. In the generated system a row can explain its derivation. |
+| Inspect | Which properties explain what I see? | Show the chosen body’s properties on request. Click a row to trace its derivation. |
 | Session | What actually happened? | Commands and failures remain inspectable after leaving a view. The terminal can drive the same session while this window is closed. |
 
 ## Let the visitor follow a question
 
-**Could there be liquid water here?** Choose Planet types from Explore. Select the ocean thumbnail, then water under Explain. Read why the climate calculation permits liquid water. Open the planet, compare sea coverage with the projected surface and select a patch. The globe turns to put the patch in context. When travel is supported, the point offers travel directly. Neither the property names nor a command sequence have to be known before starting.
+**Could there be liquid water here?** Choose Planet types from Explore. Select the ocean thumbnail, choose **Inspect**, then click **water** under **Explain**. Read why the climate calculation permits liquid water. Open the planet, compare sea coverage with the projected surface and select a patch. The globe turns to put the patch in context. When travel is supported, the point offers travel directly. Neither the property names nor a command sequence have to be known before starting.
 
-The session runs the same `why` query for both clients. Values shows the answer beside the selection and the log retains the expandable result. An advanced user can run or repeat the command directly. Changing selection clears the previous answer.
+The session runs the same `why` query for both clients. The inspector shows the answer and the log retains the expandable result. An advanced user can run or repeat the command directly. Changing selection clears the previous answer.
 
 ## Decide what to remove
 
@@ -62,7 +63,7 @@ flowchart LR
     Session --> Focus[Navigator focus and selection]
     Focus --> Diagram[System]
     Focus --> Space[Spatial camera]
-    Focus --> Inspector[Values]
+    Focus -->|Inspect| Inspector[Property values]
     Focus -->|Explicit travel| Session
     Session -->|Resolved destination| Ray[Ray observer]
     Ray -->|Frame and camera state| HUD[Optional HUD]
@@ -120,7 +121,14 @@ horizon. Hover over a place to learn which stars are above it. The hour
 comes from the displayed scene when available. Otherwise it comes from
 the provider's preview. This is a snapshot with no advancing clock.
 
-Click a point on the map to turn the globe and keep the coordinates.
+Click the flat map to turn the globe toward a point. A crosshair marks
+the selected coordinates even after the pointer moves away. Click a
+different point to move it, or click blank space to clear it. The hand
+cursor on the globe indicates that you can rotate it. A click on the
+globe selects a point without rotating the view.
+
+![A crosshair at the equator on p12 and a card showing the selected longitude](figures/map-crosshair.png)
+
 Travel from the point's context menu when ready. On mapped ground,
 **Ray HUD → Standpoint → Show** projects the same region outlines and
 night hatching in Ray. Hide it there to compare with the terrain.
@@ -264,7 +272,9 @@ Shift+wheel advances by a fifth of a cell at most, capped at nine display
 pixels at the camera target. A stop within 55% of a step attracts the plane.
 The nearest visible centre wins. The input keeps accumulating independently,
 so fine scrolling can leave a stop. Alignment gives a ring and a name.
-It never sends a selection, opens a card or moves Ray.
+One bright pixel marks the foot of each height line, including a line of
+zero length. It tracks the plane continuously between grid lines.
+Moving this plane never selects an object, opens a card or moves Ray.
 
 ![A point marked on the left of the orbital grid as it aligns with p1](figures/orbit-plane.png)
 
@@ -278,33 +288,60 @@ surface gesture.
 
 ![A measured galaxy frame aligned with an arm 2.114 thousand light years above the origin](figures/atlas-plane.png)
 
-## Selection card proposal
+## Selection card
 
-A click should answer three questions. What did I select, where does it
-belong, and what can I do next? For a body in a generated system a pinned
-card could look like this.
+A click pins a short description beside the chosen object. Its heading
+gives the identifier and parent. The first row works in Navigator. The
+second row controls the observer in Ray. Esc dismisses the card.
 
-```text
-p8    Ice and rock                         ↳ star
-Radius  2,557 km        Orbit  18.6 au
-Water   Frozen
+![Spatial card with a shared p12 portrait and a separate Travel in Ray menu](figures/live-selected.png)
 
-Open             Inspect              Travel ▾
-```
+| Goal | In System | In Spatial |
+| --- | --- | --- |
+| Explore the current view | Open a child diagram | Zoom to the object and its surroundings |
+| Compare views | Spatial view centres the object | System view opens its diagram |
+| Explain the data | Inspect | Inspect |
+| Move the observer | Travel in Ray | Travel in Ray |
 
-The heading and parent establish identity. The provider supplies two or
-three distinguishing facts and their units. A moon may show its parent
-and distance, a cluster its extent and population. Omit unavailable facts.
+**Inspect** opens a temporary list of properties for the chosen body.
+Click a row to see how the value was computed. Close the list with
+**Close**, Esc or a click outside. It leaves the saved layout alone.
 
-| Action | Effect |
-| --- | --- |
-| Open | Enter the selected scope in Navigator. Back returns to the previous view. |
-| Inspect | Show Values for this selection. Keep it closed on a fresh layout. Reuse it for subsequent inspections. |
-| Travel | Offer the places exposed by this entity. Say which view uses substitute terrain before committing a move. |
+**Travel in Ray** lists the places the provider offers and labels
+substitute terrain. Opening the menu leaves the observer where it is.
+On a map pick the second row offers the applicable actions at the chosen
+coordinates. Right-click uses the same body actions.
 
-Hide actions with no valid target. Only choosing a destination changes
-the observer. Keep the same actions and order in the context menu.
-A preview belongs inside Inspect when it explains the representation.
-A cached Ray view should name its source and camera. The current
-`picture` command draws a separate illustrative portrait in Bodies.
-The proposal leaves it available to the console.
+![Switch from the System diagram back to the selected object's Spatial view](figures/live-sys-card.png)
+
+The session already prepares missing portraits in the background with
+`plate --fill`. Both cards borrow the same completed file as the System
+diagram. They can appear before the portrait is ready. No card invokes
+`picture`, which remains a console command for a separate large illustration.
+
+### Fit the selection
+
+In Spatial, double-click or use **Zoom to** to frame a body, rings and
+immediate orbit paths. A leaf fills the available frame. Opening a
+different focus makes one visit in history. Use **Back** to recover
+the earlier camera. A measured atlas frame expands to include the known
+extents of its immediate children.
+
+![A moon framed by double-click](figures/moon-extents.png)
+
+## Browse a sampled galaxy
+
+Run `./splat 190 --profile atlas` and enter `graph browse spiral`. Select
+an arm in System, then turn the same sample in Spatial. Double-click an
+arm to enter its region. Use Back to return. Try `graph browse veil` for a
+diffuse distribution.
+
+![A barred spiral from the System diagram](figures/spiral-system.png)
+
+![Spatial view of the same sample with one arm selected](figures/spiral-spatial-selected.png)
+
+![A sample from a diffuse galaxy](figures/veil-system.png)
+
+[Bodies supplies the sample](https://github.com/splativerse/bodies/blob/main/atlas/README.md#sampling-a-galaxy).
+A tagged point leads to its existing component. The remaining points
+show density only. Neither view creates stars or moves Ray.

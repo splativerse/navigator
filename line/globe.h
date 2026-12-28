@@ -15,6 +15,7 @@
 // what it is given, so any pane can use it.
 namespace globe {
 
+void crosshair(QPainter& g, QPointF at, QColor page, QColor ink, double line, double reach);
 QPointF flat(QPointF place, double middle = 0);                 // on the map: across from -1 to 1, up from -height to height
 std::optional<QPointF> unflat(QPointF at, double middle = 0);   // the place there, or nothing beside the map
 constexpr double height = .486717;                              // half of the map's height, for half its width

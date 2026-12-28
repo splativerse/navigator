@@ -262,10 +262,12 @@ int main(int argc, char** argv) {
     line.places = [&, looks](const QJsonArray& bodies) {
         QJsonObject all;
         line.illumination = {};
+        line.placeNotes = {};
         for (const auto& row : looks(bodies, {"--quick"}).out.split('\n')) {
             const auto o = QJsonDocument::fromJson(row).object();
             const auto id = o["id"].toString();
             if (!o["places"].toArray().isEmpty()) all[id] = o["places"];
+            if (o.contains("placeNotes")) line.placeNotes[id] = o["placeNotes"];
             if (o.contains("illumination")) line.illumination[id] = o["illumination"];
         }
         return all;

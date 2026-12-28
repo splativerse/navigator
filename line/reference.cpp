@@ -1,11 +1,12 @@
 #include "reference.h"
+#include "plane_points.h"
 #include "scope.h"
 #include <QContextMenuEvent>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
+
 #include <QWheelEvent>
 #include <numbers>
 
@@ -20,33 +21,6 @@ QString across(double width) {
 }
 QPointF polar(double angle, double r) { return {r * std::cos(angle), r * std::sin(angle)}; }
 
-// Schematic only. Each stroke represents one arm reported by the graph.
-void spiral(QPainter& g, QPointF centre, double radius, int arms, QColor ink, QColor accent) {
-    g.save();
-    g.translate(centre);
-    g.rotate(-19);
-    g.scale(1., .74);
-    for (int i = 0; i < arms; ++i) {
-        for (int j = -7; j <= 7; ++j) {
-            QPainterPath path;
-            ink.setAlpha(142 - 16 * std::abs(j));
-            g.setPen(QPen(ink, j ? 1. : 2.));
-            for (int k = 0; k <= 96; ++k) {
-                const double t = k / 96.;
-                const auto p = polar(i*tau/arms + 3.9*t + .008*j, radius*(.24 + t*.74 + j*.011));
-                if (k) path.lineTo(p);
-                else path.moveTo(p);
-            }
-            g.drawPath(path);
-        }
-    }
-    for (int j = 0; j < 10; ++j) {
-        accent.setAlpha(180 - 17*j);
-        g.setPen(accent);
-        g.drawEllipse(QPointF(), (.21 + .008*j)*radius, (.03 + .009*j)*radius);
-    }
-    g.restore();
-}
 } // namespace
 
 ReferencePane::ReferencePane(const Look& style, bool space) : look(style), spatial(space) {
@@ -57,6 +31,28 @@ ReferencePane::ReferencePane(const Look& style, bool space) : look(style), spati
 
 void ReferencePane::display(const QJsonObject& result) {
     snapshot = result;
+    const auto focus = result["focus"].toObject();
+    frameSpan = focus["span"].toDouble();
+    // Include complete child bounds even if the authored span is too small.
+    for (const auto& value : result["children"].toArray()) {
+        const auto child = value.toObject();
+        const auto p = child["offset"].toArray();
+        if (p.size() == 3 && frameSpan > 0)
+            frameSpan = std::max(frameSpan, 2*std::hypot(p[0].toDouble(),p[1].toDouble(),p[2].toDouble()) +
+                                 std::max(0.,child["span"].toDouble()));
+    }
+    tracers.clear();
+    medianRadius = 0;
+    const auto field = result["density"].toObject();
+    if (field["unit"] == "m" && field["frame"] == focus["id"] && frameSpan > 0) {
+        const auto names = field["components"].toArray();
+        for (const auto& row : field["points"].toArray()) {
+            const auto p = row.toArray();
+            if (p.size()!=4 || !p[0].isDouble() || !p[1].isDouble() || !p[2].isDouble()) continue;
+            tracers.push_back({{p[0].toDouble(),p[1].toDouble(),p[2].toDouble()},names.at(p[3].toInt()).toString()});
+        }
+        medianRadius = field["sampleMedianRadius"].toDouble();
+    }
     const auto path = result["path"].toArray();
     parentId = path.size() > 1 ? idOf(path.at(path.size() - 2)) : QString();
     selected.clear();
@@ -85,7 +81,7 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     const double w = width()/u, h = height()/u;
     const auto focus = snapshot["focus"].toObject();
     const auto children = snapshot["children"].toArray(), siblings = snapshot["siblings"].toArray();
-    const double span = focus["span"].toDouble();
+    const double span = frameSpan;
     const auto text = [&](QRectF box, const QString& label, QColor color, bool big = false, bool centre = false) {
         g.save();
         g.scale(1/u, 1/u);
@@ -136,20 +132,8 @@ void ReferencePane::paintEvent(QPaintEvent*) {
     };
     g.save();
     g.setClipRect(QRectF(0,76,split,base-76));
-    int arms = 0;
-    for (const auto& child : children) if (child.toObject()["component"] == "arm") ++arms;
-    const bool barred = !spatial && focus["morphology"] == "barred spiral";
-    if (barred) spiral(g, c, r*.95, arms, blue, accent);
-    else if (!spatial && focus["morphology"] == "diffuse") {
-        // A texture in the schematic, never a source of selectable stars.
-        for (int i = 1; i <= 1500; ++i) {
-            auto spot = polar(i*2.399963, r*i/1500.);
-            spot.setY(spot.y()*.72);
-            g.setPen(i % 5 == 0 ? blue : faint);
-            g.drawPoint(c + spot);
-        }
-    }
-    else if (spatial && span > 0) {
+    QPolygonF feet;
+    if (spatial && span > 0) {
         radius = span / 2;
         field = QRectF(0, 76*u, split*u, (base-100)*u);
         const auto raised = screen({0,view.plane.y,0});
@@ -166,13 +150,32 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         if (field.contains(c*u)) heights.emplace_back(idOf(focus), 0);
         if (view.plane.aligned == idOf(focus)) g.setPen(accent), g.drawEllipse(c, 9., 9.);
         if (view.plane.y) g.drawLine(c,raised);
-    } else if (!spatial) {
+        feet << raised;
+    } else if (!spatial && tracers.empty()) {
         g.setPen(faint);
         for (int i = 1; i <= 3; ++i) g.drawEllipse(c, r*i*.32, r*i*.32);
         text({c.x()-r*.57,c.y()-14,r*1.14,28}, idOf(focus), ink, false, true);
-    } else text({12,c.y()-14,split-24,28}, "No measured frame", thin, false, true);
+    } else if (spatial) text({12,c.y()-14,split-24,28}, "No measured frame", thin, false, true);
+    if (!tracers.empty()) {
+        // The two views project one provider sample. A tracer is a hint
+        // about a distribution, never an invented star or travel target.
+        std::array<QPolygonF,3> batches;
+        for (const auto& t : tracers) {
+            const auto& a = t.offset;
+            const auto p = spatial ? screen({a[0],a[2],-a[1]}) : c + factor*QPointF(a[0],-a[1]);
+            const int group = t.component.isEmpty() ? 0 : t.component == selected ? 2 : 1;
+            batches[group].push_back(p);
+            if (group && (!spatial || field.contains(p*u))) target({p.x()-3,p.y()-3,6,6}, t.component);
+        }
+        const std::array<QColor,3> colours{thin,blue,accent};
+        for (int i=0;i<3;++i) {
+            auto color = colours[i];
+            color.setAlpha(i==0 ? 115 : i==1 ? 175 : 255);
+            g.setPen(QPen(color,i==2 ? 2.4 : 1.6,Qt::SolidLine,Qt::RoundCap));
+            g.drawPoints(batches[i]);
+        }
+    }
     const int shown = std::min(10, int(children.size()));
-    int arm = 0;
     for (int i = 0; i < children.size(); ++i) {
         const auto item = children[i].toObject();
         const auto offset = item["offset"].toArray();
@@ -187,16 +190,15 @@ void ReferencePane::paintEvent(QPaintEvent*) {
             const auto foot = screen({point[0],view.plane.y,point[2]});
             g.setPen(thin);
             g.drawLine(p, foot);
-            radius = std::clamp(item["span"].toDouble()*factor*.5, 3.5, r);
+            feet << foot;
+            if (tracers.empty()) radius = std::clamp(item["span"].toDouble()*factor*.5, 3.5, r);
         } else {
             if (i >= shown) continue;
-            p = c + polar(-tau*.25+tau*i/shown,r*.78);
-            if (barred && item["component"] == "core") p = c;
-            else if (barred && item["component"] == "arm") {
-                auto v = polar(tau*arm++/arms + 2.75, .71*r);
-                v.setY(v.y()*.74);
-                p = c + QTransform().rotate(-19).map(v);
-            } else if (!barred) {
+            if (!tracers.empty()) {
+                if (offset.size() != 3) continue;
+                p = c + factor*QPointF(offset[0].toDouble(),-offset[1].toDouble());
+            } else {
+                p = c + polar(-tau*.25+tau*i/shown,r*.78);
                 g.setPen(faint);
                 g.drawLine(c+(p-c)*.38,p);
             }
@@ -213,6 +215,7 @@ void ReferencePane::paintEvent(QPaintEvent*) {
             target(label, id);
         }
     }
+    orbits::planePoints(g, feet, ink);
     if (spatial && view.plane.mark) {
         const auto mark = *view.plane.mark;
         const auto p = screen(mark);
@@ -236,6 +239,8 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         text({80,base-23,split-85,22}, label, accent);
     } else if (spatial && span > 0)
         text({12,base-23,split-22,22}, "Grid diameter   " + scope::distance(span), thin);
+    else if (!tracers.empty())
+        text({12,base-23,split-22,22}, QString("Model sample   /   %1 tracers").arg(tracers.size()),thin);
     else if (!spatial)
         text({12,base-23,split-22,22}, "Schematic   /   " + role(focus), thin);
     double y = 86;
@@ -245,6 +250,7 @@ void ReferencePane::paintEvent(QPaintEvent*) {
         for (const auto key : {"morphology", "component", "asset", "phase"})
             if (focus.contains(key)) facts << focus[key].toString();
         if (focus.contains("ageGyr")) facts << QString::number(focus["ageGyr"].toDouble(), 'g', 4) + " Gyr";
+        if (medianRadius > 0) facts << "Half the sample within " + scope::distance(medianRadius);
         if (focus.contains("orbits")) facts << "Orbits " + focus["orbits"].toString();
         for (const auto& fact : facts) {
             if (y+56 >= base) break;

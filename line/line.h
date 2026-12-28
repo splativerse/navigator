@@ -43,7 +43,7 @@ class Line {
     std::function<void()> keep;                         // the settings have changed
     std::function<bool()> watched;                      // whether a window says that Ray loads
     SessionControls controls;
-    QJsonObject illumination, observer;
+    QJsonObject illumination, observer, placeNotes;
     void observe(const QJsonObject& pose);
     void pickBody(const QString& id, bool fromRay, const QString& spot = {});
     bool hasStandpoint() const;

@@ -9,6 +9,7 @@
 #include <QKeyEvent>
 #include <QLocalServer>
 #include <QMouseEvent>
+#include <QMenu>
 #include <QScrollArea>
 #include <cstdio>
 
@@ -51,6 +52,11 @@ int main(int argc, char** argv) {
         else if (o.contains("shows")) shows = o["shows"].toString(), places = o["places"].toInt();
     };
     pane.resize(1700, 850), pane.show();
+    QString inspected, viewed;
+    link.showView = [&](const QString& id, Link::View to) {
+        viewed = id + (to == Link::View::Spatial ? " spatial" : " system");
+    };
+    link.inspect = [&](const QString& id) { inspected = id; };
     link.now = {{"at", "star"}, {"seed", "190"}, {"sort", "well"}, {"from", 0}, {"bodies", bodies}, {"worlds", QJsonObject{{"p12", QJsonArray{"coast", "orbit", "home"}}}}, {"paints", true}};
     for (const auto& l : link.listeners) l({{"now", link.now}});
     check(until([&] { return shows == "star" && places > 30; }), "no figure");
@@ -85,19 +91,27 @@ int main(int argc, char** argv) {
         check(false, id + " cannot be hit");
         return QPointF(-1, -1);
     };
-    const auto destination = card::waysOf(link, "p12", "31.1234567 N 14 W");
-    check(destination.size() >= 3 && destination[1].name == "Travel here" && destination[1].line == "go p12 31.1234567 N 14 W"
-          && destination[2].line == destination[1].line + " orbit", "a point keeps its coordinates in both travel actions");
+    const auto destination = card::destinations(link, "p12", "31.1234567 N 14 W");
+    check(destination.size() == 2 && destination[0].name == "Travel here" && destination[0].line == "go p12 31.1234567 N 14 W"
+          && destination[1].line == destination[0].line + " orbit", "a point keeps its coordinates in both travel actions");
     const auto p12 = find("p12");
-    check(names() == "Open surface orbit picture", "p12 offers: " + names());
+    check(names() == "Open Spatial view Inspect Travel in Ray", "p12 offers: " + names());
     if (argc > 3) pane.grab().save(argv[3]);
     escape();
     check(card.isEmpty(), "Esc does not close the card");
-    click(p12), click(way("orbit"));
+    click(p12), click(way("Spatial view"));
+    check(viewed == "p12 spatial" && heard.isEmpty(), "switch to the selected object in Spatial");
+    click(way("Inspect"));
+    check(inspected == "p12" && heard.isEmpty(), "inspect without travelling");
+    click(way("Travel in Ray"));
+    auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    check(menu && menu->actions().size() == 3 && heard.isEmpty(), "only a destination moves the observer");
+    if (menu && menu->actions().size() == 3) menu->actions()[1]->trigger(), menu->close();
+    escape();
     check(until([&] { return !heard.isEmpty(); }) && heard.size() == 1 && heard[0].endsWith("go p12 orbit") && card.isEmpty(), "a click on the orbit sends: " + heard.join(", "));
 
     const auto p4 = find("p4");
-    check(names() == "Open picture", "a giant that Ray cannot show offers: " + names());
+    check(names() == "Open Spatial view Inspect", "a giant that Ray cannot show offers: " + names());
     // Another place closes it.
     click(QPointF(page->width() - 4, 4));
     check(card.isEmpty(), "a click beside the card does not close it");
@@ -109,7 +123,7 @@ int main(int argc, char** argv) {
     for (const auto& l : link.listeners) l({{"changed", "at"}, {"to", "star"}});
     check(until([&] { return shows == "star" && places > 30; }), "the figure does not come back");
     const auto there = find("p4"); // in this picture, which is another one than before
-    check(names() == "Open", "without a program that draws bodies it offers: " + names());
+    check(names() == "Open Spatial view Inspect", "without a program that draws bodies it offers: " + names());
     // While the line asks for a body, a click is the answer.
     escape(), heard.clear();
     link.now["asks"] = "body", click(there);

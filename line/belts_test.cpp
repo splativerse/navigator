@@ -105,8 +105,8 @@ int main(int argc, char** argv) {
     s.mouse(QEvent::MouseMove, dot), s.wait(200);
     check(s.told["under"] == "b2", "the pointer on a dot finds " + s.told["under"].toString());
     s.sent.clear(), s.click(dot);
-    check(s.told["held"] == "b2" && s.spot("word", "Open").x() > 0, "a click on a dot does not keep the card");
-    s.click(s.spot("word", "Open"));
+    check(s.told["held"] == "b2" && s.spot("word", "Zoom to").x() > 0, "a click on a dot does not keep the card");
+    s.click(s.spot("word", "Zoom to"));
     check(s.sent == QStringList{"at b2"}, "the card leads to " + s.sent.join(", "));
     const double before = s.told["scale"].toDouble();
     s.click(s.dot("b2"), Qt::ControlModifier), s.wait(1300);

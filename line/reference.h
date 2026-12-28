@@ -16,6 +16,10 @@ class ReferencePane : public QWidget {
         double radius = 0;
     };
     std::vector<Target> targets;
+    struct Tracer { orbits::Vec offset; QString component; };
+    std::vector<Tracer> tracers;
+    double frameSpan = 0;
+    double medianRadius = 0;
   public:
     struct Camera {
         double yaw = .32, tilt = .98, zoom = 1.;

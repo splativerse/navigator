@@ -16,6 +16,20 @@ const double root = std::sqrt(3.), half = 2 * root * pi / (3 * a1); // half the 
 double around(double east) { return std::remainder(east, 360.); }
 } // namespace
 
+// Four separate strokes keep the exact feature under the centre visible.
+void crosshair(QPainter& g, QPointF at, QColor page, QColor ink, double line, double reach) {
+    g.save();
+    g.translate(at);
+    g.setRenderHint(QPainter::Antialiasing, false);
+    for (const auto& pen : {QPen(page, 3*line), QPen(ink, line)}) {
+        g.setPen(pen);
+        for (const auto axis : {QPointF(1,0), QPointF(0,1)})
+            for (const double sign : {-1., 1.})
+                g.drawLine(axis*(sign*3*line), axis*(sign*reach));
+    }
+    g.restore();
+}
+
 QPointF flat(QPointF place, double middle) {
     const double t = std::asin(root / 2 * std::sin(place.y() * degree));
     return {2 * root * around(place.x() - middle) * degree * std::cos(t) / (3 * slope(t)) / half, rise(t) / half};
@@ -232,7 +246,7 @@ void Globe::draw(QPainter& g, const Colors& c, QPointF middle, double radius, do
     if (pointed)
         if (const auto p = view.seen(*pointed); p[2] >= 0) {
             const auto at = middle + QPointF(p[0], -p[1]) * radius;
-            g.setPen(QPen(c.accent, line)), g.drawEllipse(at, 5 * line + 2, 5 * line + 2);
+            crosshair(g, at, c.page, c.accent, line, 7*line);
         }
     g.restore();
 }
@@ -323,7 +337,7 @@ void Globe::map(QPainter& g, const Colors& c, const QRectF& in, double line, boo
         run << to(flat(*p)), last = *p;
     }
     g.drawPolyline(run);
-    if (pointed) g.drawEllipse(to(flat(*pointed)), 5 * line + 2, 5 * line + 2);
+    if (pointed) crosshair(g, to(flat(*pointed)), c.page, c.ink, line, 7*line);
     g.restore();
 }
 } // namespace globe

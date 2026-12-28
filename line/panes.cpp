@@ -47,6 +47,16 @@ bool Link::open(const QString& path) {
 namespace {
 QString written(const QJsonObject& entry) { return entry[entry.contains("typed") ? "typed" : "command"].toString(); }
 }
+QImage Link::portrait(const QString& id) {
+    const auto folder = now["plates"].toString();
+    if (folder.isEmpty() || id.isEmpty() || id.contains('/')) return {};
+    if (portraitId != id) {
+        portraitId = id;
+        portraitImage = QImage(QDir(folder).filePath(id + ".png"));
+    }
+    return portraitImage;
+}
+
 void Link::hear() {
     while (socket.canReadLine()) {
         const auto o = QJsonDocument::fromJson(socket.readLine()).object();
@@ -56,6 +66,8 @@ void Link::hear() {
                 if (e.toObject()["by"].toString().isEmpty()) history << written(e.toObject());
         }
         if (const auto key = o["changed"].toString(); !key.isEmpty()) now[key] = o["to"];
+        if (o.contains("now") || o["changed"] == "bodies" || o["changed"] == "seed" ||
+            (o["changed"] == "plates" && portraitImage.isNull())) portraitId.clear();
         if (o["changed"] == "selection") now["spot"] = o["spot"].toString();
         if (o.contains("prompt")) now["prompt"] = o["prompt"], now["asks"] = o["asks"], now["options"] = o["options"];
         // What the arrow up brings back is what somebody typed.
@@ -64,17 +76,17 @@ void Link::hear() {
     }
 }
 
-void Link::menu(QMenu& menu, const QString& id) {
+void Link::menu(QMenu& menu, const QString& id, View from) {
     const auto word = [this](QMenu* in, const QString& label, const QString& text) { in->addAction(label, [this, text] { send(text, text.isEmpty() ? "" : "system"); }); };
-    const auto no = [&](const QString& text) { menu.addAction(text)->setEnabled(false); };
     menu.addSection(id);
-    const auto places = now["worlds"].toObject()[id].toArray();
-    if (id != now["at"]) word(&menu, "Open " + id, "at " + id);
-    if (places.isEmpty()) no("No saved places on " + id);
-    else {
-        auto* there = menu.addMenu("Saved places on " + id);
-        for (const auto& p : places) word(there, p.toString() == "home" ? "Start" : p.toString(), "go " + id + " " + p.toString());
+    for (const auto& way : card::waysOf(*this, id, from)) {
+        if (from == View::Spatial && showView && way.line.startsWith("at "))
+            menu.addAction(way.name, [this,id] { showView(id, View::Spatial); });
+        else if (!way.line.isEmpty()) word(&menu, way.name, way.line);
+        else if (way.submenu) card::fillTravel(*menu.addMenu(way.name), *this, id);
+        else menu.addAction(way.name, [&menu, action = way.local] { action(&menu, {}); });
     }
+    menu.addSeparator();
     word(&menu, "Snapshot", "snapshot " + id);
     menu.addAction("State a value", [this, id] { send("state " + id, "system"); if (typing) typing(); });
     word(&menu, "Why a value", "why " + id);
@@ -197,11 +209,13 @@ struct FigurePane::Page : QWidget {
         if (std::exchange(pulling, false)) return setCursor(Qt::OpenHandCursor), pulled((from->x() - e->globalPosition().x()) * picture.devicePixelRatio() / column(), true);
         if (e->button() != Qt::LeftButton || ball.release(e->position())) return;
         if (const auto* to = way(e->position())) {
+            if (auto local = to->local) return local(this, mapToGlobal(to->box.bottomLeft().toPoint()));
             const auto line = to->line; // the card goes with it
             if (!line.startsWith("at ")) kept({});
             return goes(line);
         }
         if (card.box.contains(e->position())) return;
+        ball.clearSelection();
         const auto at = place(e->position());
         const auto id = at["body"].toString(), what = at["what"].toString();
         if (id.isEmpty()) return kept({});
@@ -245,7 +259,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
         for (const auto& b : this->link.now["bodies"].toArray()) {
             if (b.toObject()["id"] != id) continue;
             const auto room = page->ball.beside(id, QRectF(page->visibleRegion().boundingRect()).adjusted(8, 8, -8, -8));
-            const auto drawn = card::draw(g, this->look, QColor(page->resting ? this->look.thin : this->look.accent), b.toObject(), at.center(), std::min(at.width(), at.height()) / 2, room, card::waysOf(this->link, id, page->ball.spot(id)), page->ball.rows(id));
+            const auto drawn = card::draw(g, this->look, QColor(page->resting ? this->look.thin : this->look.accent), b.toObject(), at.center(), std::min(at.width(), at.height()) / 2, room, card::waysOf(this->link, id, Link::View::System, page->ball.spot(id)), page->ball.rows(id), this->link.portrait(id));
             if (this->link.tell) {
                 QJsonArray ways;
                 for (const auto& w : drawn.ways) {
@@ -328,6 +342,7 @@ void FigurePane::active(bool is) { page->resting = !is, page->update(); }
 
 void FigurePane::keyPressEvent(QKeyEvent* e) {
     if (e->key() != Qt::Key_Escape || page->open.isEmpty()) return e->ignore();
+    page->ball.clearSelection();
     page->kept({});
 }
 
@@ -352,13 +367,13 @@ void FigurePane::ask(const QPoint& at, const QString& id, const QString& spot) {
     QMenu menu(this);
     if (!spot.isEmpty()) {
         menu.addSection(id + "   " + spot);
-        for (const auto& way : card::waysOf(link, id, spot))
+        for (const auto& way : card::destinations(link, id, spot))
             if (way.line.startsWith("go " + id + " " + spot))
                 menu.addAction(way.name, this, [this, command = way.line] { link.send(command, "system"); });
         menu.addAction("Copy coordinates", [spot] { QApplication::clipboard()->setText(spot); });
         menu.addSeparator();
     }
-    if (!id.isEmpty()) link.menu(menu, id), menu.addSeparator();
+    if (!id.isEmpty()) link.menu(menu, id, Link::View::System), menu.addSeparator();
     if (more) more(menu);
     menu.exec(at);
 }
@@ -379,7 +394,6 @@ void FigurePane::draw() {
     auto now = link.now;
     if (moving) now["from"] = from; // the line hears of it when the move is over
     auto words = figure::arguments(program, data, now, now["at"].toString(), look.mode, width, folder.filePath("figure"), folder.filePath("map")).mid(1);
-    if (valued) words << "--valued";
     // The map beside a body: open where nothing circles it, unless somebody has decided otherwise.
     const auto all = now["bodies"].toArray();
     const bool others = std::any_of(all.begin(), all.end(), [&](const auto& b) { const auto o = b.toObject(); return o["parent"] == now["at"] && o["kind"] != "ring"; });

@@ -39,7 +39,7 @@ flight. The session host knows nothing about the movie format.
 
 **Spatial** uses the same selection and positions in a rotatable 3D view. Choose **true scale** and roll the wheel outward to leave the orbits. **Ctrl+wheel** changes the width by a factor of ten per notch. The **even scale** layout spaces the orbits for comparison and ends at the system boundary.
 
-**Select** a body with one click. Values identifies the selection while the breadcrumb keeps showing the enclosing frame. **Open** or a double-click enters that body. Choose the preceding breadcrumb to open the parent. Click a property in Values to see why it has that value. The CLI provides the same calculation through `why p12.water`. **Back** and **Forward** retrace the frames you actually visited, including their selections and Spatial cameras. [Navigation design and examples](navigation.md) explain these distinctions.
+**Select** a body with one click. The card identifies the selection while the breadcrumb keeps showing the enclosing frame. **Open** or a double-click enters that body. Choose the preceding breadcrumb to open the parent. Choose **Inspect** and click a property to see how it was computed. The CLI provides the same calculation through `why p12.water`. **Back** and **Forward** retrace the frames you actually visited, including their selections and Spatial cameras. [Navigation design and examples](navigation.md) explain these distinctions.
 
 The shared strip above System and Spatial combines scope names with powers of ten. Click either an available object name or its exponent to open it. Hover a tick for the width it represents. Returning to a parent keeps its visited child on the strip. **Nearby stars** puts the current system at the centre. System projects the neighbourhood onto the X–Z plane. Spatial uses all three coordinates. Bodies supplies the stellar positions in parsecs. Navigator keeps up to 256 nearest neighbours and fills the rest of its 2,048 slots with the brightest remaining stars. The catalogue count covers the full generator result. The display sample favours nearby and bright stars and cannot estimate population density.
 
@@ -208,9 +208,10 @@ The map is a drawer with a handle. It is open for a body that nothing circles, a
 
 A figure that does not fit can be pulled along with the mouse, or moved with the wheel turned sideways or with Shift.
 
-It opens with the figure above and the line below, and the border between them can be dragged. A right click offers what one can do with a body, and under "Panes":
+On the flat map a crosshair marks the selected point. Click another point to replace it or click blank space to clear it. Choose **Inspect** on a body card to see its properties. Click a row to ask why. Esc or a click outside closes the inspector.
 
-- **Values** shows the values of the body one looks at, the best known and the stated ones first, and the others after "more". A click on one asks why. While it is open, the figure of a body that nothing circles leaves out its table of values.
+Drag the divider between the figure and the command line to resize them. Right-click and open **Panes** to change the layout.
+
 - **Move them about** gives each pane a bar to drag it by: to another side, onto another pane as a tab, or out of the window.
 - **All on the desktop** takes every pane out at once and leaves the line in the window. The same again brings them back, and "As at first" does so from anywhere.
 
@@ -232,7 +233,8 @@ The Spatial pane ([orbits.h](orbits.h)) shows the system in space, with the axes
 | Shift and drag | it moves in the plane of the picture |
 | Ctrl and drag | it moves along the plane of reference, x and z |
 | point at a body | a card says what one asks for first, with the signs of the figure: `*` for drawn, `=` for what follows |
-| click on it | the card stays and offers the places to go to: **Open** sends `at p12`, and the moons come up on the way. `picture` draws the body large. The others are those that `go` knows. Esc or a click beside it closes the card |
+| click on it | Keep the [selection card](navigation.md#selection-card). Zoom to fits its extent. System view opens its diagram. Inspect opens a temporary property list. Travel in Ray lists destinations. Esc or a click beside it closes the card. |
+| double-click a body | Fit the body, rings and immediate satellite paths in the view. Back restores the previous scope. |
 | Ctrl and click on a body | it zooms to the body with what circles it. If that shows already, or nothing circles it, the body itself fills the view |
 | Shift and click, anywhere | it zooms out one step: from a body to what circles it, then to what circles its parent, and so on until all shows. It begins at the body below the pointer, or else at the one in the middle |
 | right click | what one can do with the body |

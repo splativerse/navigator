@@ -105,7 +105,7 @@ bool Ball::move(QPointF p) {
             };
             globe.view.turn(disc(last), disc(p));
         }
-        on->setCursor(Qt::ClosedHandCursor), on->update();
+        on->setCursor(map.contains(*held) ? Qt::CrossCursor : Qt::ClosedHandCursor), on->update();
         return true;
     }
     const auto ring = at.isNull() ? std::nullopt : globe.onRing(p, at.center(), at.width() / 2);
@@ -114,7 +114,7 @@ bool Ball::move(QPointF p) {
     if (handle.contains(p)) return leave(), on->setCursor(Qt::PointingHandCursor), true;
     if (text.isEmpty() && below.isEmpty()) return false;
     globe.pointed = now, below = text, pointer = p, on->update();
-    if (now) on->setCursor(Qt::OpenHandCursor);
+    if (now) on->setCursor(map.contains(p) ? Qt::CrossCursor : Qt::OpenHandCursor);
     return now.has_value();
 }
 bool Ball::release(QPointF p) {
@@ -123,12 +123,15 @@ bool Ball::release(QPointF p) {
     if (handle.contains(*from)) return handle.contains(p) ? send(QString("set atlas%1 %2").arg(others ? "-with-others" : "", open ? "closed" : "open")) : void(), true;
     if (!turned) {
         clicked = place(p);
-        if (!map.isNull() && map.contains(p) && clicked) { // a click on the map turns the ball there
-            globe.view = {*clicked, about["tilt"].toDouble()}, on->update();
-            return chosen ? chosen(of) : void(), true;
+        if (clicked) {
+            // Both surfaces select a point. Only the flat map recentres the globe.
+            if (map.contains(p)) globe.view = {*clicked, about["tilt"].toDouble()};
+            on->update();
+            if (chosen) chosen(of);
+            return true;
         }
     }
-    on->setCursor(Qt::OpenHandCursor);
+    on->setCursor(map.contains(p) ? Qt::CrossCursor : Qt::OpenHandCursor);
     if (tell) tell(QString("{\"turned\":[%1,%2]}").arg(globe.view.at.x(), 0, 'f', 1).arg(globe.view.at.y(), 0, 'f', 1));
     return turned;
 }
@@ -183,7 +186,15 @@ void Ball::paint(QPainter& g, bool resting) {
     const globe::Colors c{look.page, look.ink, look.thin, look.faint, resting ? look.thin : look.accent, QColor(about["color"].toObject()[dark ? "dark" : "light"].toString())};
     const double u = letters::unit(look.small, look.scale), line = std::max(1., std::floor(letters::size));
     globe.draw(g, c, at.center(), at.width() / 2, line, !dark);
-    if (!map.isNull()) globe.map(g, c, map, line, !dark);
+    if (!map.isNull()) {
+        globe.map(g, c, map, line, !dark);
+        // Keep a single candidate in geographic coordinates across resizes.
+        if (clicked) {
+            const auto xy = globe::flat(*clicked);
+            globe::crosshair(g, map.center()+QPointF(xy.x(),-xy.y())*map.width()/2,
+                             c.page, QColor(look.accent), line, 10*u);
+        }
+    }
     if (observer) {
         g.save();
         g.setRenderHint(QPainter::Antialiasing);

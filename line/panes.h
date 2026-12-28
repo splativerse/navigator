@@ -40,9 +40,17 @@ class Link {
     std::function<void(const QString&)> tell; // for tests
     std::function<void()> typing; // a pane has sent a word that asks for something to type
 
+    // The session already fills these asynchronously for System. Decode
+    // at most one pinned portrait, shared by both panes.
+    QImage portrait(const QString& id);
+    QString portraitId;
+    QImage portraitImage;
     bool open(const QString& path);
     // pane: the name of the one that sends it, since nobody typed it.
     std::function<void()> finishPan;
+    enum class View { System, Spatial };
+    std::function<void(const QString&,View)> showView;
+    std::function<void(const QString&)> inspect;
     void send(QString text, const QString& pane = {}) {
         // QLineEdit displays embedded line breaks as spaces. Send one record.
         text.replace('\r',' ').replace('\n',' ');
@@ -51,7 +59,7 @@ class Link {
     }
     void hear();
     // What one can do with a body, each as a word of the line.
-    void menu(QMenu& menu, const QString& id);
+    void menu(QMenu& menu, const QString& id, View from);
 };
 
 // Asks the style again after a property has changed. Qt would give the widget its first font back.
@@ -78,7 +86,6 @@ class FigurePane : public QWidget {
     ~FigurePane() override;
     std::function<void(QMenu&)> more;              // for a menu beside a body
     std::function<void(const QSize&)> drawn;       // the size of a new figure
-    bool valued = false;                           // the values stand beside it, so a single body does without them
     std::function<void(const QString&)> trouble;
     void draw();
     void active(bool is); // of all panes the one that gets the keys

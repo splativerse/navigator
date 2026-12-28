@@ -1,5 +1,6 @@
 #include "card.h"
 #include <QLocale>
+#include <QMenu>
 #include <algorithm>
 #include <cmath>
 
@@ -26,26 +27,58 @@ static QString said(const QJsonObject& of, const char* name, const std::function
     return (from == "drawn" ? "*" : from == "follows" ? "=" : "") + (v.isDouble() ? write(v.toDouble()) : v.toString()) + (o.contains("note") ? "?" : "");
 }
 
-std::vector<Way> waysOf(const Link& link, const QString& id, const QString& spot) {
-    std::vector<Way> ways{{"Open", "at " + id, {}}};
+std::vector<Way> destinations(const Link& link, const QString& id, const QString& spot) {
+    std::vector<Way> ways;
     const auto places = link.now["worlds"].toObject()[id].toArray();
+    const auto notes = link.now["placeNotes"].toObject()[id].toObject();
     const bool here = !spot.isEmpty() && (places.contains("coast") || places.contains("surface"));
     for (const auto& p : places) {
         const auto name = p.toString();
-        if (name == "home") continue;
+        if (name.isEmpty()) continue;
         const bool ground = name == "coast" || name == "surface";
+        if (!spot.isEmpty() && (!here || (!ground && name != "orbit"))) continue;
         const bool flight = ground && here && link.now["canFly"].toBool() && link.now["shown"] == id &&
                             link.now["running"].toBool() && !link.now["loading"].toObject().contains("for");
         if (flight) ways.push_back({"Fly here", "go " + id + " " + spot + " fly", {}});
-        const auto label = ground ? (here ? (flight ? "Jump here" : "Travel here") : "surface") : here && name == "orbit" ? "Orbit here" : name;
+        QString label = ground ? (here ? (flight ? "Jump here" : "Travel here") : "Surface") : here ? "Orbit here" : name == "home" ? "Start" : name;
+        label[0] = label[0].toUpper();
+        if (!here && !notes[name].toString().isEmpty()) label += "  ·  " + notes[name].toString();
         const auto to = here && ground ? spot : here && name == "orbit" ? spot + " orbit" : name;
         ways.push_back({label, "go " + id + " " + to, {}});
     }
-    if (link.now["paints"].toBool()) ways.push_back({"picture", "picture " + id, {}});
     return ways;
 }
 
-Drawn draw(QPainter& g, const Look& look, const QColor& accent, const QJsonObject& body, QPointF at, double size, const QRectF& room, std::vector<Way> ways, const std::vector<std::pair<QString, QString>>& more) {
+void fillTravel(QMenu& menu, Link& link, const QString& id) {
+    for (const auto& way : destinations(link, id))
+        menu.addAction(way.name, [&link, line = way.line] { link.send(line, "system"); });
+}
+
+std::vector<Way> waysOf(Link& link, const QString& id, Link::View from, const QString& spot) {
+    std::vector<Way> ways;
+    if (from == Link::View::Spatial) ways.push_back({"Zoom to", "at " + id, {}});
+    else if (link.now["at"] != id) ways.push_back({"Open", "at " + id, {}});
+    if (link.showView) {
+        const bool spatial = from == Link::View::System;
+        const auto to = spatial ? Link::View::Spatial : Link::View::System;
+        ways.push_back({spatial ? "Spatial view" : "System view", {}, {},
+                        [&link,id,to](QWidget*, QPoint) { link.showView(id, to); }});
+    }
+    if (link.inspect) ways.push_back({"Inspect", {}, {}, [&link,id](QWidget*, QPoint) { link.inspect(id); }});
+    if (!spot.isEmpty()) {
+        for (auto& way : destinations(link, id, spot)) ways.push_back(std::move(way));
+    } else if (!destinations(link,id).empty()) {
+        ways.push_back({"Travel in Ray", {}, {}, [&link,id](QWidget* parent, QPoint at) {
+            auto* menu = new QMenu(parent);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            fillTravel(*menu, link, id);
+            menu->popup(at);
+        }, true});
+    }
+    return ways;
+}
+
+Drawn draw(QPainter& g, const Look& look, const QColor& accent, const QJsonObject& body, QPointF at, double size, const QRectF& room, std::vector<Way> ways, const std::vector<std::pair<QString, QString>>& more, const QImage& portrait) {
     g.setFont(letters::font(look.small, look.scale));
     const QFontMetrics letter(g.font());
     const auto u = [&](double figure) { return figure * letters::unit(look.small, look.scale); }; // all lengths follow the letters
@@ -57,25 +90,41 @@ Drawn draw(QPainter& g, const Look& look, const QColor& accent, const QJsonObjec
         row("from", said(body, "inner", au)), row("to", said(body, "outer", au)), row("mass (Earth = 1)", said(body, "mass"));
         row("above 1 km", said(body, "bodies", [](double n) { return n < 1e6 ? digits(n) : digits(n / 1e6) + " million"; }));
     } else row("distance", said(body, "orbit", distance));
-    row("period", said(body, "period", [](double days) { return days < 2 ? digits(days * 24) + " h" : days < 1000 ? digits(days) + " d" : digits(days / 365.25) + " y"; }));
+    if (ways.empty()) row("period", said(body, "period", [](double days) { return days < 2 ? digits(days * 24) + " h" : days < 1000 ? digits(days) + " d" : digits(days / 365.25) + " y"; }));
     row("radius", said(body, "radius", [](double earths) { return digits(std::round(earths * 6371)) + " km"; }));
     if (body["parent"].toString().isEmpty()) row("temperature", said(body, "temperature", [](double k) { return digits(k) + " K"; }));
-    row("flux (Earth = 1)", said(body, "light")), row("atmosphere", said(body, "air")), row("water", said(body, "water"));
+    if (ways.empty()) row("flux (Earth = 1)", said(body, "light")), row("atmosphere", said(body, "air"));
+    row("water", said(body, "water"));
     rows.insert(rows.end(), more.begin(), more.end());
 
-    const auto name = body["id"].toString();
+    const auto parent = body["parent"].toString();
+    const auto name = body["id"].toString() + (parent.isEmpty() ? QString() : "   /   " + parent);
     int left = 0, right = 0;
     double all = 0;
     for (const auto& [of, value] : rows) left = std::max(left, letter.horizontalAdvance(of)), right = std::max(right, letter.horizontalAdvance(value));
-    for (const auto& way : ways) all += letter.horizontalAdvance(way.name) + u(16);
-    const double line = u(letters::line), wide = std::max({left + u(14) + right, all - u(16), double(letter.horizontalAdvance(name))}) + u(20), high = line * (double(rows.size()) + 1 + (ways.empty() ? 0 : 1.4)) + u(14);
+    // Browser actions stay together. Only the second row can move Ray.
+    const auto travel = [](const Way& way) { return way.submenu || way.line.startsWith("go "); };
+    const auto width = [&](const Way& way) { return letter.horizontalAdvance(way.name) + (way.submenu ? u(12) : 0); };
+    double ray = 0;
+    for (const auto& way : ways) (travel(way) ? ray : all) += width(way) + u(16);
+    const double line = u(letters::line);
+    const double side = portrait.isNull() ? 0 : std::min(4., double(rows.size()) + 1) * line;
+    const double inset = side ? side + u(10) : 0;
+    const double wide = std::max({inset + left + u(14) + right, std::max(ray, all) - u(16), inset + letter.horizontalAdvance(name)}) + u(20);
+    const double high = line * (double(rows.size()) + 1 + 1.4 * ((all > 0) + (ray > 0))) + u(14);
     QRectF box(std::round(at.x() + size + u(12)), std::round(at.y() - u(20)), wide, high);
     if (box.right() > room.right()) box.moveRight(std::round(at.x() - size - u(12)));
     if (box.left() < room.left() || room.top() > at.y() + size) box.moveLeft(room.left());
     box.moveTop(std::clamp(box.top(), room.top(), std::max(room.top(), room.bottom() - high)));
     g.setPen(QColor(look.faint)), g.setBrush(QColor(look.page)), g.drawRect(box), g.setBrush(Qt::NoBrush);
     double y = box.top() + u(6) + letter.ascent();
-    const double x = box.left() + u(10);
+    const double start = box.left() + u(10), x = start + inset;
+    if (side) {
+        g.save();
+        g.setRenderHint(QPainter::SmoothPixmapTransform);
+        g.drawImage(QRectF(start, box.top() + u(6), side, side), portrait);
+        g.restore();
+    }
     g.setPen(QColor(look.ink)), g.drawText(QPointF(x, y), name);
     for (const auto& [of, value] : rows) {
         y += line;
@@ -83,9 +132,20 @@ Drawn draw(QPainter& g, const Look& look, const QColor& accent, const QJsonObjec
         g.setPen(QColor(look.ink)), g.drawText(QPointF(x + left + u(14), y), value);
     }
     y += line * 1.4;
-    double from = x;
+    double from = start;
     for (auto& way : ways) {
-        const double end = from + letter.horizontalAdvance(way.name);
+        if (travel(way) && all > 0) {
+            from = start;
+            y += line * 1.4;
+            all = 0;
+        }
+        const double end = from + width(way);
+        if (way.submenu) {
+            g.setPen(Qt::NoPen);
+            g.setBrush(accent);
+            g.drawPolygon(QPolygonF{{end-u(8),y-u(5)}, {end,y-u(5)}, {end-u(4),y-u(1)}});
+            g.setBrush(Qt::NoBrush);
+        }
         g.setPen(QColor(look.ink)), g.drawText(QPointF(from, y), way.name);
         g.setPen(accent), g.drawLine(QPointF(from, y + u(4)), QPointF(end - 1, y + u(4)));
         way.box = QRectF(from - u(7), y - letter.ascent() - u(5), end - from + u(14), letter.height() + u(10));

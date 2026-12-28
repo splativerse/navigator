@@ -11,6 +11,9 @@
 #include "scope_strip.h"
 #include "reference.h"
 #include <QLabel>
+#include <QJsonDocument>
+#include <QWidgetAction>
+#include <QCursor>
 #include <QStackedWidget>
 #include <QWheelEvent>
 #include "panes.h"
@@ -39,7 +42,7 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QCommandLineParser options;
     options.addOptions({{"socket", "The command line.", "file"}, {"draw", "The program that draws the figure.", "file"}, {"regions", "The one that says where the climates of a body meet: regions of splativerse/bodies.", "file"}, {"light", "The one that draws the light. Without it, spectrum.py beside the other.", "file"}, {"tell", "For tests: print what each pane shows."},
-                        {"letters", "Pixels per pixel of a letter, for all text and for headings.", "small,large", "1,2"}, {"values", "Open the pane with the values too."}});
+                        {"letters", "Pixels per pixel of a letter, for all text and for headings.", "small,large", "1,2"}, {"values", "Inspect the current focus on startup."}});
     options.process(app);
     Link link;
     if (options.isSet("tell")) link.tell = [](const QString& text) { printf("%s\n", qPrintable(text)), fflush(stdout); };
@@ -148,10 +151,14 @@ int main(int argc, char** argv) {
     details->addWidget(values);
     details->addWidget(facts);
     details->setFocusProxy(values);
-    auto* side = pane("Values", details, Qt::TopDockWidgetArea);
+    // Property inspection lasts for one interaction. It never changes
+    // the dock arrangement, including when restoring a pre-card layout.
+    auto* inspection = new QMenu(&window);
+    auto* properties = new QWidgetAction(inspection);
+    properties->setDefaultWidget(details);
+    inspection->addAction(properties);
+    inspection->addAction("Close", inspection, &QMenu::close);
     below->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
-    window.splitDockWidget(top, side, Qt::Horizontal);
-    side->hide();
     // System, Spatial and Light lie behind each other, with their names above them.
     // The line gets the keys until somebody clicks into another pane.
     Active active(window, look);
@@ -159,7 +166,6 @@ int main(int argc, char** argv) {
     active.add(top, [drawing](bool is) { drawing->active(is); });
     active.add(spatial, [space](bool is) { space->active(is); });
     active.add(lighting, [light](bool is) { light->active(is); });
-    active.add(side, [values](bool is) { values->active(is); });
     if (link.tell) active.told = [&](const QString& name) { link.tell("{\"active\":\"" + name + "\"}"); };
     link.typing = [&] { active.to(below); };
     // Tab completes words, so it cannot be Tab.
@@ -173,7 +179,6 @@ int main(int argc, char** argv) {
     top->raise();
     QObject::connect(lighting, &QDockWidget::visibilityChanged, light, [light](bool is) { light->front(is); });
     QObject::connect(spatial, &QDockWidget::visibilityChanged, space, [space](bool is) { space->front(is); });
-    QObject::connect(side, &QDockWidget::visibilityChanged, drawing, [drawing](bool is) { if (std::exchange(drawing->valued, is) != is) drawing->draw(); });
     const auto names = [&] {
         for (auto* bar : window.findChildren<QTabBar*>()) bar->setFont(letters::font(look.small, look.scale)), bar->setExpanding(false), bar->setFocusPolicy(Qt::NoFocus);
     };
@@ -215,11 +220,21 @@ int main(int argc, char** argv) {
                                  values, overview, comparison, diagram, map, facts});
     overview->reality->previewChanged = [comparison](const QString& value) { comparison->reality->preview(value); };
     comparison->reality->previewChanged = [overview](const QString& value) { overview->reality->preview(value); };
-    // As narrow as its values allow, until somebody drags the border.
-    QObject::connect(side->toggleViewAction(), &QAction::triggered, &window, [&](bool on) {
-        if (on && !side->isFloating()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
-    });
-    if (options.isSet("values") && side->isHidden()) side->toggleViewAction()->trigger();
+    link.showView = [&](const QString& id, Link::View view) {
+        const bool toSpace = view == Link::View::Spatial;
+        auto* dock = toSpace ? spatial : top;
+        dock->show();
+        dock->raise();
+        active.to(dock);
+        if (toSpace) space->openFramed(id);
+        else if (link.now["at"] != id) link.send("at " + id, "system");
+    };
+    link.inspect = [&](const QString& id) {
+        values->highlight(id);
+        details->setMinimumSize(QSize(px(322),px(386)).boundedTo(window.screen()->availableSize() * .75));
+        inspection->popup(QCursor::pos());
+        if (link.tell) link.tell(QJsonDocument(QJsonObject{{"inspect", id}}).toJson(QJsonDocument::Compact));
+    };
     below->show(); // the line is the program, so it is always there
     QTimer keep;
     keep.setSingleShot(true), keep.setInterval(300);
@@ -229,7 +244,7 @@ int main(int argc, char** argv) {
             if (!dock->isHidden()) open << dock->objectName();
         for (const auto& [name, value] : {std::pair{"panes", open.join(' ')}, {"arrangement", QString::fromLatin1(window.saveState().toBase64())}, {"window", QString::fromLatin1(window.saveGeometry().toBase64())}})
             if (remembered[name].toString() != value) remembered[name] = value, link.send(QString("set ") + name + " " + value);
-        if (link.tell) link.tell(QString("{\"panes\":\"%1\",\"figure\":%2,\"values\":%3}").arg(open.join(' ')).arg(top->width()).arg(side->width()));
+        if (link.tell) link.tell(QString("{\"panes\":\"%1\",\"figure\":%2}").arg(open.join(' ')).arg(top->width()));
     });
     struct Changes : QObject {
         QTimer& keep;
@@ -286,10 +301,7 @@ int main(int argc, char** argv) {
             const int bar = window.style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 2, lacks = size.width() + bar - dock->width();
             const int wide = lacks > 4 ? lacks + 8 : 0; // it takes what room there is, so only a real lack counts
             if (wide && !std::exchange(widened, true)) {
-                const bool beside = !side->isHidden() && !side->isFloating();
-                const int spare = beside ? std::max(0, side->width() - values->minimumSizeHint().width()) : 0;
-                if (!fixed && wide > spare) window.resize(std::min(window.width() + wide - spare, std::max(window.width(), screen.width())), window.height());
-                if (beside) window.resizeDocks({dock, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal);
+                if (!fixed) window.resize(std::min(window.width() + wide, std::max(window.width(), screen.width())), window.height());
                 QTimer::singleShot(100, &window, once); // with the sizes that came of it
                 return;
             }
@@ -311,8 +323,6 @@ int main(int argc, char** argv) {
     drawing->drawn = [&, fit](const QSize& size) { wants[top] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
     light->drawn = [&, fit](const QSize& size) { wants[lighting] = size, tries = 0, QTimer::singleShot(0, &window, fit); };
     for (auto* dock : {top, lighting}) QObject::connect(dock, &QDockWidget::visibilityChanged, &window, [&window, fit](bool is) { if (is) QTimer::singleShot(0, &window, fit); });
-    // The values take the width they need, and the figure has the rest.
-    if (!known && !side->isHidden()) QTimer::singleShot(50, &window, [&] { window.resizeDocks({top, side}, {window.width() - values->minimumSizeHint().width(), values->minimumSizeHint().width()}, Qt::Horizontal); });
     comparison->more = overview->more = drawing->more = light->more = space->more = line->more = [&](QMenu& menu) {
         const auto toggle = [&](QString setting, QString label) {
             auto* a = menu.addAction(label);
@@ -415,5 +425,6 @@ int main(int argc, char** argv) {
     QObject::connect(window.windowHandle(), &QWindow::screenChanged, &window, again), again();
     active.to(below);
     link.hear();
+    if (options.isSet("values")) QTimer::singleShot(0, &window, [&] { link.inspect(link.now["at"].toString()); });
     return app.exec();
 }

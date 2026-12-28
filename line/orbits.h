@@ -63,7 +63,7 @@ class OrbitsPane : public QWidget {
         std::vector<QPointF> drawn; // where they were in the last picture
     };
   public:
-    enum Step { Alone, Main, All, Cloud }; // how much of a body shows: itself with its rings, the main group of what circles it, all of that, or up to the end of a belt
+    enum Step { Alone, Main, All, Cloud, Bounds }; // how much of a body shows: itself with its rings, the main group of what circles it, all of that, or up to the end of a belt
     struct State { orbits::View view; orbits::Vec away{}; double mix = 0; };
     struct Camera {
         State state;
@@ -76,6 +76,7 @@ class OrbitsPane : public QWidget {
     std::optional<Camera> camera() const;
     void restore(const Camera& camera);
     Nearby nearby;
+    void openFramed(const QString& id);
     void highlight(const QString& id) { held = id; under.clear(); update(); }
     std::function<void(const QString&)> selected;
 
@@ -89,7 +90,7 @@ class OrbitsPane : public QWidget {
     std::vector<SignHit> signHits;
     const SignHit* signAt(QPointF p) const;
     void chooseSign(SignHit sign, bool open);
-    struct Spot { QString id, word, line; QPointF middle; double size = 0; QRectF box; }; // line: what a click sends
+    struct Spot { QString id, word, line; QPointF middle; double size = 0; QRectF box; std::function<void(QWidget*, QPoint)> local = {}; }; // line: what a click sends
     Link& link;
     const Look& look;
     QTimer soon, moving;
@@ -104,7 +105,7 @@ class OrbitsPane : public QWidget {
     QHash<QString, std::vector<std::pair<double, double>>> steps; // au and the even size, for what circles a body
     // The view stands at a body, and `away` from it once somebody has moved it.
     // That is the one where the line is, until somebody zooms to another. mix: 0 for even orbits, 1 for the true scale.
-    QString at, stand;
+    QString at, stand, frameOnOpen;
     State now, from, to;
     bool fitted = true; // as `fit` says, until somebody zooms or moves it
     Step shows = Main;

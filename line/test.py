@@ -784,11 +784,10 @@ def two_navigators(folder):
             until(lambda: two.panes() == ["Figure Orbits Light Line"], "a new window does not look as it should")
             one = Navigator(folder, "--values")
             one.follows("p4.m1")
-            until(lambda: one.panes() == ["Figure Orbits Light Line Values"], "the values do not open")
-            until(lambda: one.width("figure") > one.width("values") > 100, "the values take the room of the figure")
+            until(lambda: '"inspect":"p4.m1"' in Path(one.log.name).read_text(), "the inspector does not open")
             one.close()
             one = Navigator(folder)
-            until(lambda: one.panes() == ["Figure Orbits Light Line Values"], "the arrangement is not remembered")
+            until(lambda: one.panes() == ["Figure Orbits Light Line"], "inspection must not add a persistent dock")
             one.follows("p4.m1")
             assert one.shows()[0]["shows"] == "p4.m1", "a new window does not begin where the line stands"
             whole.type("snapshot p4")

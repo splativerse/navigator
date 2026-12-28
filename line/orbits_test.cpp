@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QMenu>
 #include <QWheelEvent>
 #include <cmath>
 #include <cstdio>
@@ -169,6 +170,26 @@ int main(int argc, char** argv) {
         pointer(QEvent::MouseButtonRelease,{30,548});
         check(atlas.camera().plane.mark==mark, "atlas Y reset preserves X/Z after panning");
     }
+    // Optional real provider snapshots for the illustrated walkthrough.
+    for (int i=3; i<argc; ++i) {
+        QFile f(QString::fromLocal8Bit(argv[i]));
+        if (!f.open(QIODevice::ReadOnly)) return 2;
+        const auto frame = QJsonDocument::fromJson(f.readAll()).object();
+        for (bool space : {false,true}) {
+            ReferencePane pane(dark,space);
+            pane.resize(940,620);
+            pane.display(frame);
+            pane.show();
+            app.processEvents();
+            const auto id = frame["focus"].toObject()["id"].toString();
+            const auto file = QString::fromLocal8Bit(argv[2]) + "/" + id + (space ? "-spatial" : "-system");
+            pane.grab().save(file + ".png");
+            if (id == "spiral") {
+                pane.highlight("arm-a");
+                pane.grab().save(file + "-selected.png");
+            }
+        }
+    }
     Look look = dark;
     Link link;
     QJsonObject told;
@@ -184,6 +205,11 @@ int main(int argc, char** argv) {
         pane.repaint();
     };
     const auto say = [&](const char* key, const QJsonValue& to) { link.now[key] = to; for (const auto& l : link.listeners) l({{"changed", key}, {"to", to}}); };
+    QString inspected, viewed;
+    link.showView = [&](const QString& id, Link::View to) {
+        viewed = id + (to == Link::View::Spatial ? " spatial" : " system");
+    };
+    link.inspect = [&](const QString& id) { inspected = id; };
     link.now = {{"at", "star"}, {"bodies", bodies}, {"worlds", QJsonObject{{"p12", QJsonArray{"coast", "orbit", "home"}}}}};
     for (const auto& l : link.listeners) l({{"now", link.now}});
     wait(50);
@@ -292,8 +318,8 @@ int main(int argc, char** argv) {
     mouse(QEvent::MouseMove, start + QPointF(6, 5)), wait(200), keep("hover");
     check(told["under"] == "p4" && told["held"] == "", "the pointer does not find p4");
     sent.clear(), click(start), wait(20), keep("card");
-    check(place("word", "Open").x() > 0 && place("word", "orbit").x() < 0 && place("word", "surface").x() < 0, "a giant that Ray cannot show has only one place");
-    click(place("word", "Open")), say("at", "p4");
+    check(place("word", "Zoom to").x() > 0 && place("word", "orbit").x() < 0 && place("word", "surface").x() < 0, "a giant that Ray cannot show has only one place");
+    click(place("word", "Zoom to")), say("at", "p4");
     // It comes straight to the middle, and does not run out of the picture first.
     const auto whole = start - QPointF(620, 328.5);
     auto half = whole;
@@ -306,6 +332,19 @@ int main(int argc, char** argv) {
     check(place("body", "p4.m1").x() > 0 && place("body", "p4.m2").x() > 0, "the moons do not come up");
     check(told["under"] == "" && told["held"] == "", "a card stays where nobody points any more");
     keep("p4");
+    const auto p4 = pane.camera();
+    const auto moon = place("body","p4.m1");
+    sent.clear();
+    click(moon), pane.repaint();
+    const auto leaf = told["held"].toString();
+    mouse(QEvent::MouseButtonDblClick,moon);
+    mouse(QEvent::MouseButtonRelease,moon);
+    check(!leaf.isEmpty() && sent == QStringList{"at " + leaf}, "double click opens the spatial item once");
+    say("at",leaf), wait(1200);
+    check(pane.camera()->shows == OrbitsPane::Bounds && sizeOf(leaf) > 150 &&
+          sizeOf(leaf) < 280 && (place("body",leaf)-middle).manhattanLength()<2, "double click fits a leaf at its own extents");
+    keep("moon-extents");
+    say("at","p4"), pane.restore(*p4), wait(50);
     QElapsedTimer drawing;
     drawing.start();
     for (int k = 0; k < 20; ++k) pane.repaint();
@@ -314,10 +353,16 @@ int main(int argc, char** argv) {
     sent.clear();
     check(place("path", "star").x() < 0, "the window owns the only breadcrumb");
     say("at", "star"), wait(800);
-    for (const auto& [name, line] : {std::pair{"orbit", "go p12 orbit"}, {"surface", "go p12 coast"}}) {
-        sent.clear(), click(place("body", "p12")), wait(20), keep("card of p12"), click(place("word", name));
-        check(sent == QStringList{line}, QString("the way to the %1 says %2").arg(name, sent.join(", ")));
-    }
+    sent.clear(), click(place("body", "p12")), wait(20), keep("card of p12");
+    click(place("word", "System view"));
+    check(viewed == "p12 system" && sent.isEmpty(), "switch to the selected object in System");
+    click(place("word", "Inspect"));
+    check(inspected == "p12" && sent.isEmpty(), "inspect operates on selection");
+    click(place("word", "Travel in Ray"));
+    auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    check(menu && menu->actions().size() == 3 && sent.isEmpty(), "travel lists places without moving");
+    if (menu) menu->close();
+    escape();
     click(place("body", "p12")), wait(10), click({620, 40}), wait(10);
     check(told["held"] == "", "a click beside it does not close the card");
     // Zooming goes in with Ctrl, and out with Shift, by the parents. The line hears nothing.
