@@ -1078,7 +1078,15 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
     }
     if (!link.tell) return;
     QJsonArray places;
-    for (const auto& s : spots) places << (s.box.isNull() ? QJsonObject{{"body", s.id}, {"size", s.size}, {"x", s.middle.x()}, {"y", s.middle.y()}} : QJsonObject{{s.word.isEmpty() ? "path" : "word", s.word.isEmpty() ? s.id : s.word}, {"x", s.box.center().x()}, {"y", s.box.center().y()}});
+    for (const auto& s : spots) {
+        const auto point = s.box.isNull() ? s.middle : s.box.center();
+        const auto screen = mapToGlobal(point);
+        QJsonObject place{{"x", point.x()}, {"y", point.y()}, {"screen", QJsonArray{screen.x(),screen.y()}}};
+        if (s.box.isNull()) place["body"] = s.id, place["size"] = s.size;
+        else if (s.word.isEmpty()) place["path"] = s.id;
+        else place["word"] = s.word;
+        places << place;
+    }
     const auto text = QJsonDocument(QJsonObject{{"orbits", at}, {"stands", stand}, {"moving", moving.isActive()}, {"yaw", view.yaw}, {"pitch", view.pitch}, {"depth", view.depth}, {"scale", view.scale}, {"true", now.mix}, {"mode", look.mode}, {"held", held}, {"under", under}, {"rings", marked}, {"cell", measure}, {"extents", extents(now)}, {"posts", posts}, {"belts", clouds}, {"names", names}, {"places", places}}).toJson(QJsonDocument::Compact);
     if (std::exchange(told, QString::fromUtf8(text)) != QString::fromUtf8(text)) link.tell(told);
 }

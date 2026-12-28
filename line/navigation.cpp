@@ -1,6 +1,8 @@
 #include "navigation.h"
 #include <QApplication>
 #include <QLabel>
+#include <QJsonDocument>
+#include <QTimer>
 #include <QWheelEvent>
 
 namespace {
@@ -248,6 +250,7 @@ void Navigation::event(const QJsonObject& change) {
         }
         return enter(next);
     }
+    if (key == "shown") controls();
     if (!initial && key != "graph") return;
     const auto graph = link.now.value("graph").toObject();
     if (graph["pending"].toBool()) {
@@ -397,6 +400,23 @@ void Navigation::controls() {
                 focus->setMargin(4);
                 bar->addWidget(focus);
             } else bar->addAction(label, bar, [this, id] { open(id); })->setToolTip("Open " + id);
+        }
+        // The session clears shown when the observer belongs to another
+        // system. Never resolve an identically named body in that system.
+        const auto here = link.now.value("shown").toString();
+        if (!atlas && !here.isEmpty() && here != current.local) {
+            bar->addSeparator();
+            auto* locate = bar->addAction("Ray at " + here, bar, [this, here] {
+                if (link.now.value("shown") == here && current.atlas.isEmpty()) open(here);
+            });
+            locate->setToolTip("Show " + here + " in Navigator. Leave Ray in place.");
+            if (link.tell) QTimer::singleShot(0, locate, [this,bar,locate,here] {
+                auto* button = bar->widgetForAction(locate);
+                // Qt can park an inactive tab outside the top-level window.
+                if (!button || button->visibleRegion().isEmpty()) return;
+                const auto at = button->mapToGlobal(button->rect().center());
+                link.tell(QJsonDocument(QJsonObject{{"locate",here},{"screen",QJsonArray{at.x(),at.y()}}}).toJson(QJsonDocument::Compact));
+            });
         }
         if (atlas && !current.selection.isEmpty() && current.selection != ids.value(ids.size()-1)) {
             bar->addSeparator();

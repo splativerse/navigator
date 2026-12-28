@@ -29,6 +29,7 @@ The diagram shows p12 after a surface pick. The card stays near the object. Insp
 | Back and Forward | What did I just visit? | A jump across several levels or to another branch cannot be reversed with a parent link. Only completed visits change history. |
 | Explore | What else can I examine? | Offer the session’s system files and the example atlas together. Loading a system replaces the local data. Browsing the atlas preserves it. |
 | Breadcrumb | What contains the focus? | Identifiers let a visitor choose an ancestor even when parent and child are the same size. The last name is a label. |
+| Ray at … | Where did I leave the observer? | Return to the shown body's local diagram or spatial frame without moving Ray. Back restores the previous investigation. Hide the link in the current frame, the atlas and other systems. |
 | Scale | How big is this, and what else is within reach? | Place measured children and visited descendants along a common metre axis. A square marks focus and a hollow circle marks selection. Hover reveals the width. An unavailable scope cannot invent an object. |
 | Diagram or spatial canvas | Which object interests me? | Click to select. Double-click to enter. Rotation changes the camera and leaves the selection intact. A prompt asking for a body accepts one click as its answer. |
 | Globe and surface map | Where is this point relative to the whole body? | The globe preserves local shape. The projection exposes the far side. A point on the map turns the globe. The context menu scopes travel to the point and separates saved places on the body. |
@@ -70,6 +71,10 @@ flowchart LR
 ```
 
 A window keeps up to 64 visits. A visit includes the local focus, selection, strip position, graph snapshot and available cameras. Replacing the system or its body data clears history. Continuous zoom and selection do not add visits. The observer and the browsing focus can legitimately differ.
+
+[Compare p4 while orbiting p12](https://github.com/splativerse/splativerse/blob/main/docs/tutorials/inspect-a-planet.md#compare-two-planets-while-holding-orbit)
+walks through this separation. The application replays the same actions
+with `./splat journey contexts` and checks Ray’s camera throughout.
 
 ## Try to break the model
 
