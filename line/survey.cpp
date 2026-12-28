@@ -110,6 +110,21 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
             }
         }
     }
+    const auto dynamics = terrain["dynamics"].toObject();
+    const auto bodies = dynamics["bodies"].toArray();
+    if (!bodies.isEmpty()) {
+        html += "<h2>Local objects</h2><p>Immersion uses mean sea level at the latest physics step.</p>"
+                "<section><table><tr><th>Object<th>Mass<th>Hull volume<th>Submerged</tr>";
+        for (auto entry : bodies) {
+            const auto object = entry.toObject();
+            const auto fraction = object["submergedFraction"];
+            html += tableRow({object["kind"].toString() + " " + object["id"].toString(),
+                              QString::number(object["massKg"].toDouble()) + " kg",
+                              QString::number(object["volumeM3"].toDouble(), 'g', 5) + " m³",
+                              fraction.isDouble() ? QString::number(fraction.toDouble() * 100, 'f', 1) + "%" : "—"});
+        }
+        html += "</table></section>";
+    }
     const auto heat = terrain["center"].toObject()["thermal"].toObject();
     if (heat["temperatureK"].isDouble() && heat["fluxWm2"].isDouble()) {
         html += QString("<h2>Surface emission</h2><p>At the camera footprint · %1 K · %2 W/m². "
@@ -173,6 +188,7 @@ QString Survey::start() {
     file = line.world.file;
     QJsonObject properties;
     for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light",
+                     "gas-height","gas-column","gas-scatter","gas-absorb",
                      "surface-temperature","thermal-model","thermal-base","thermal-solar","thermal-peak","thermal-spectrum",
                      "sea","sea-of","sea-phase","sea-density","sea-index","sea-tension"})
         if (body->data[key].isObject()) properties[key] = body->data[key];
