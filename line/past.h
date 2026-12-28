@@ -24,6 +24,8 @@ class Past : public QAbstractScrollArea {
     int sight() const { return viewport()->height() - lines(2); } // and how high one shows whole, with its note
     std::function<void(const QString& text)> copy;   // takes a command
     std::function<void(const QString& text)> send;   // a row was clicked that stands for one
+    std::function<void(const QString&)> insertTool;  // prepare a command without running it
+    std::function<bool(const QUrl&)> openReport;
     std::function<void(const QString&)> tell;        // for tests: what shows, once it changes
     QString text() const;                            // all that shows
     QRect find(const QString& word, int which = 0) const; // for tests: where a text begins like this
@@ -35,6 +37,7 @@ class Past : public QAbstractScrollArea {
         QImage picture;
         bool open = false, rest = false; // rest: also the rows that matter less
         int top = 0, bottom = 0;
+        QStringList reports;
     };
     struct Piece { // what stands where
         enum Kind { Words, Line, Caret, Swatch, Picture } kind;
@@ -44,7 +47,9 @@ class Past : public QAbstractScrollArea {
         bool open = false;
         int item = 0;
     };
-    struct Spot { QRect at; int item, what; QString text; }; // what: 0 opens it, 1 the rest, 2 copies the text, 3 sends it
+    enum Action { Toggle, More, Copy, Send, Report, Insert };
+    struct Spot { QRect at; int item; Action what; QString text; };
+    QString pressedReport;
     const Look& look;
     QString amount = "summary";
     bool resting = false;
@@ -68,7 +73,7 @@ class Past : public QAbstractScrollArea {
     void resizeEvent(QResizeEvent*) override { arrange(); }
     void changeEvent(QEvent* e) override { QAbstractScrollArea::changeEvent(e), e->type() == QEvent::StyleChange ? arrange() : void(); } // other colors
     void scrollContentsBy(int, int) override;
-    void mousePressEvent(QMouseEvent* e) override { e->accept(); } // or the release goes elsewhere
+    void mousePressEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void leaveEvent(QEvent*) override { hover = -1, viewport()->update(); }

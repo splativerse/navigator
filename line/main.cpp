@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
                         {"regions", "The program that says where the climates of a body meet, for the window: regions of splativerse/bodies.", "file", nearby("regions", "bodies/build/bin")},
                         {"neighborhood", "The program that makes up the stars around one: neighborhood of splativerse/bodies. Without it there are none.", "file", nearby("neighborhood", "bodies/build/bin")},
                         {"graph-host", "Application supplying the graph subcommand.", "file"},
+                        {"tools", "Absolute path to the application's trusted Python tool runner.", "file"},
                         {"profile", "Graph profile to inspect in this session.", "name", "local"},
                         {"programs", "Folder of session command files.", "folder", "programs"},
                         {"run", "Start a named command file.", "name"},
@@ -135,6 +136,9 @@ int main(int argc, char** argv) {
     if (orbit && options.value("shown").contains(QRegularExpression("[\\s/]")))
         return fprintf(stderr, "--start-orbit needs a single body ID.\n"), 1;
     const bool headless = options.isSet("headless");
+    const auto toolRunner = options.value("tools");
+    if (options.isSet("tools") && (!QDir::isAbsolutePath(toolRunner) || !QFileInfo(toolRunner).isFile()))
+        return fprintf(stderr, "--tools needs an absolute path to the application runner.\n"),1;
     if (options.isSet("restore") && (headless || options.isSet("fresh") || options.isSet("no-session")))
         return fprintf(stderr,"--restore excludes --fresh, --no-session and --headless.\n"),1;
     if (headless && (options.value("socket").isEmpty() || options.isSet("navigator") || options.isSet("scene"))) {
@@ -461,8 +465,10 @@ int main(int argc, char** argv) {
         const auto by = e["by"].toString();
         const bool faulty = e.contains("refused");
         if (!by.isEmpty() && !faulty && (amount() == "quiet" || (e["view"].toBool() && amount() != "all"))) return;
-        auto text = !faulty && (e["open"].toBool() || amount() == "all") && e.contains("details") ? Entries::text(e) : Entries::line(e);
-        if (!faulty && e.contains("details") && !e["open"].toBool() && amount() != "all") text += QString("   show %1").arg(e["id"].toInt());
+        // Leave report paths in terminal output even when a program exits.
+        const bool expand = e["open"].toBool() || amount() == "all" || !e["details"].toObject()["reports"].toArray().isEmpty();
+        auto text = !faulty && expand && e.contains("details") ? Entries::text(e) : Entries::line(e);
+        if (!faulty && e.contains("details") && !expand) text += QString("   show %1").arg(e["id"].toInt());
         if (!by.isEmpty()) {
             const auto source = screen.color && !faulty ? "\x1b[33m" + by + "\x1b[0m" : by;
             text = source + ": " + text;
@@ -523,7 +529,7 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<QProcess>> windows;
     Ray ray;
     line.ray = &ray;
-    SessionPrograms programs(line,ray,options.value("programs"));
+    SessionPrograms programs(line,ray,session,options.value("programs"));
     Survey survey(line,ray,programs);
     Passage passage(line,ray,own.path(),settings.folder(),options.value("profile"),[provider=options.value("looks")](quint64 seed,const QString& host) {
         const auto result = ran(provider, {"--crossing",QString::number(seed),host});
@@ -742,6 +748,7 @@ int main(int argc, char** argv) {
         initial->places = places;
         systemJob.reset(QThread::create([&,overlay=restore && Ray::knows("overlay")] {
             failure = initial->begin(system);
+            if (failure.isEmpty()) initial->tools.discover(toolRunner);
             if (failure.isEmpty()) observer.prepare(*initial,restore,[&](const QJsonArray& bodies,const QString& id,const QString& view) {
                 return prepareScene(bodies,id,view,overlay);
             });
@@ -752,6 +759,7 @@ int main(int argc, char** argv) {
                 hear({{"refused", failure}, {"from", "start"}});
                 return app.exit(1);
             }
+            line.tools = std::move(initial->tools);
             line.adopt(*initial);
             initial.reset();
             if (observer.open() || !orbit) return ready();
@@ -775,6 +783,7 @@ int main(int argc, char** argv) {
     } else {
         // A service or a piped script expects a complete first snapshot.
         if (const auto why = line.begin(system); !why.isEmpty()) return fprintf(stderr, "%s\n", qPrintable(why)), 1;
+        line.tools.discover(toolRunner);
         if (!start()) return 1;
     }
     if (!screen.early.isEmpty())

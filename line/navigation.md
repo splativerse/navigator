@@ -311,13 +311,22 @@ the marker if the same scene is still running and source, statements,
 catalogue and frame agree. Returning does not replay the opening camera.
 This association lasts for the session. It is separate from saved resume.
 
-## Planned regional analysis
+## Run a diagnostic and open its reports
 
-Keep System focused on the body and show the selected footprint. For wind
-fetch, compare the upwind rays and two speeds at one site. Call the same
-registered operation as the terminal. Let Back restore the point and
-viewing angle. Request travel separately. The standalone wind-fetch report
-works today.
+Right-click the session history and choose **List diagnostics**. Each
+registered tool shows its arguments and purpose. **Insert** puts its name
+in an empty prompt. Supply the arguments and press Enter to run it.
+
+For a shoreline study, first move Ray to a coast. Insert `tool wind-fetch`
+and add `9 65 4.5` to compare winds of 9 and 4.5 m/s blowing toward 65°
+at the same site. The tool samples the ground below Ray’s camera. Selecting
+a point on the System map leaves that camera in place. Sampling a selected
+map footprint directly remains future work.
+
+Choose **Open report 1 in browser** or **Open report 2 in browser** below
+the result. The reports follow the order of the wind speeds. Expand the
+summary to see the file paths. Navigator only opens local HTML files
+under `SPLATIVERSE_OUTPUT/reports/<run>/` when you click their links.
 
 
 ## Working in three dimensions

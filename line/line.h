@@ -8,6 +8,7 @@
 #include "settings.h"
 #include "session_controls.h"
 #include "session_log.h"
+#include "session_tools.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
@@ -33,6 +34,7 @@ class Line {
     friend class Survey;
   public:
     SessionLog diagnostics;
+    SessionTools tools;
     struct Ran { int code = 0; QByteArray out, error; };
     std::function<Ran(const QStringList&, const QByteArray&)> generate; // system of splativerse/bodies, with these arguments and this input
     QJsonObject graph, startup, preparing;

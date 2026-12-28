@@ -7,7 +7,7 @@
 class ProviderJob {
   public:
     static bool needed(const Line& line, const QStringList& words);
-    ProviderJob(const Line& line, QStringList words);
+    ProviderJob(const Line& line, QStringList words, const QJsonObject& session);
     void prepare();
     bool finish(Line& line, const QString& from, const QString& pane, const QString& typed, bool cancelled, bool moreEdits);
 
@@ -17,6 +17,7 @@ class ProviderJob {
     Line::Visit visit{};
     Line::Export output;
     Passage::Prepared plan;
+    QJsonObject toolSession;
     QStringList words;
     QString refusal, result;
 };

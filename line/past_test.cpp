@@ -1,10 +1,12 @@
 // Clicks into the history as somebody would, without a display.
 #include "past.h"
 #include <QApplication>
+#include <QFile>
 #include <QImage>
 #include <QJsonDocument>
 #include <QMouseEvent>
 #include <QScrollBar>
+#include <QUrl>
 #include <cstdio>
 
 int main(int argc, char** argv) {
@@ -89,6 +91,53 @@ int main(int argc, char** argv) {
     check(click("giant planet") && sent == "at p4", "a click on a row does not send its command");
     check(seen("p1") && seen("giant planet"), "a click on a row shuts the list");
     sent.clear(), click("kind"), check(sent.isEmpty(), "a click on the heads sends something");
+
+    // A registered diagnostic prepares a command. Only a deliberate report
+    // click can reach the desktop, even when the entry is replayed.
+    past.clear(), past.resize(600, 280);
+    QString inserted;
+    past.insertTool = [&](const QString& name) { inserted = name; };
+    QList<QUrl> opened;
+    past.openReport = [&](const QUrl& url) { opened << url; return true; };
+    past.entry(object(R"({"id":801,"by":"line","command":"tool","done":true,"open":true,"summary":"Registered tools",
+        "details":{"tools":[{"name":"measure","usage":"measure SPEED","summary":"Estimate the waves."}],"text":"fallback"}})"));
+    check(past.text().contains("tool measure SPEED") && !past.text().contains("fallback")
+          && click("Insert") && inserted == "measure" && sent.isEmpty(), "insert prepares a registered tool");
+
+    QTemporaryDir output;
+    if (!output.isValid()) return 1;
+    const auto root = QDir(output.path()).canonicalPath();
+    qputenv("SPLATIVERSE_OUTPUT", root.toUtf8());
+    const auto folder = root + "/reports/sample/";
+    check(QDir().mkpath(folder + "deep"), "create private output");
+    const auto one = folder + "a #1.html", two = folder + "b.html";
+    const auto other = root + "/outside.html";
+    for (const auto& path : {one, two, other, folder + "data.json", folder + "deep/nested.html"})
+        check(QFile(path).open(QIODevice::WriteOnly), "write fixture");
+    check(QFile::link(one, folder + "link.html") && QFile::link(folder, root + "/reports/alias"), "symlink fixtures");
+    QJsonObject result{{"id",802},{"command","tool measure 4"},{"done",true},{"summary","Two samples"}};
+    result["details"] = QJsonObject{{"reports",QJsonArray{other, "https://example.org/page.html",
+             "file://" + one, folder + "link.html", root + "/reports/alias/b.html", folder + "deep/nested.html",
+             folder + "../sample/b.html", folder + "data.json", folder + "gone.html"}}};
+    past.entry(result);
+    check(!past.text().contains("Open report"), "invalid paths become links");
+    result["details"] = QJsonObject{{"reports",QJsonArray{one,two}},{"text","Data available"}};
+    result["command"] = "other";
+    past.entry(result);
+    check(!past.text().contains("Open report"), "non-tool results expose links");
+    result["command"] = "tool measure 4";
+    result["done"] = false;
+    past.entry(result);
+    check(!past.text().contains("Open report"), "unfinished results expose links");
+    result["done"] = true;
+    past.entry(result);
+    check(seen("Open report 1") && seen("Open report 2") && opened.isEmpty(), "offer both reports without opening");
+    if (argc > 2) past.grab().save(argv[2]);
+    check(click("Open report 1") && opened == QList{QUrl::fromLocalFile(one)} && sent.isEmpty()
+          && !past.text().contains("Data available"), "report click opens only the exact local file");
+    check(QFile::remove(two) && QFile::link(other, two), "replace a report before the click");
+    check(click("Open report 2") && opened.size() == 1 && past.text().contains("no longer available"),
+          "revalidate a stale link at click");
     printf("%s\n", bad ? "failed" : "The history opens, shuts and keeps its place.");
     return bad != 0;
 }

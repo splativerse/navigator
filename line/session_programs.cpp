@@ -1,10 +1,12 @@
 #include "session_programs.h"
+#include "session_pose.h"
 #include "provider_job.h"
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include "line.h"
 #include "ray.h"
 
-SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory) : runner(QDir(directory)) {
+SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, const QString& directory) : runner(QDir(directory)) {
     line.suspend = [this,&line](const QString& text,const QString& from,const QString& pane,bool script) {
         const auto command = text.simplified().section(' ',0,0);
         if (stopping) return true;
@@ -27,9 +29,9 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory)
     line.interrupt = [this] { cancelProvider(); };
     runner.occupied = [this] { return bool(worker); };
     runner.interrupt = [this] { if (waiting == Work::Provider) cancelProvider(); };
-    line.submit = [this,&line](const QStringList& words, const QString& from, const QString& pane, const QString& typed) {
+    line.submit = [this,&line,&session](const QStringList& words, const QString& from, const QString& pane, const QString& typed) {
         if (!ProviderJob::needed(line,words)) return false;
-        auto job = std::make_shared<ProviderJob>(line,words);
+        auto job = std::make_shared<ProviderJob>(line,words,session.current());
         cancelled = false;
         const bool programmed = dispatching;
         started(Work::Provider);
@@ -73,11 +75,20 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, const QString& directory)
         dispatching = false;
         return ok;
     };
-    ray.acknowledged = [this](const QString& reply){ runner.acknowledged(reply); };
+    ray.acknowledged = [this,&session](const QString& reply) {
+        if (!reply.startsWith("pose-")) return;
+        const auto json = reply.indexOf(" {");
+        const auto receipt = reply.left(json).mid(5);
+        if (!runner.expects(receipt)) return;
+        // A capable viewer samples the camera after preceding commands.
+        // A script can use that pose before the periodic update arrives.
+        if (json >= 0) session.receive(QJsonDocument::fromJson(reply.mid(json+1).toUtf8()).object());
+        runner.acknowledged(receipt);
+    };
     runner.fence = [this,&ray](const QString& token) {
         if (waiting!=Work::None) { pending = token; return; }
         if (!ray.running()) return runner.acknowledged(token);
-        if (const auto why = ray.run("barrier "+token); !why.isEmpty()) runner.failed(why);
+        if (const auto why = ray.run("barrier pose-"+token); !why.isEmpty()) runner.failed(why);
     };
     runner.done = [this,&line](QString result,bool failed,bool exitAfter) {
         pending.clear();

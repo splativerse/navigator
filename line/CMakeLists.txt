@@ -1,6 +1,6 @@
 find_package(spdlog REQUIRED)
 add_executable(ray_line main.cpp session_log.cpp automation.cpp passage.cpp session_programs.cpp neighbors.cpp surface.cpp session_controls.cpp session_sockets.cpp graph_query.cpp line.cpp lists.cpp find.cpp entries.cpp filter.cpp mapping.cpp edits.cpp settings.cpp ray.cpp ray_words.cpp screen.cpp prompt.cpp)
-target_sources(ray_line PRIVATE provider_job.cpp)
+target_sources(ray_line PRIVATE provider_job.cpp session_tools.cpp)
 target_compile_definitions(ray_line PRIVATE NAVIGATOR_ROOT="${PROJECT_SOURCE_DIR}")
 target_sources(ray_line PRIVATE survey.cpp observer.cpp session_pose.cpp)
 target_link_libraries(ray_line PRIVATE spdlog::spdlog Qt6::Gui Qt6::Network)

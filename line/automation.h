@@ -19,6 +19,7 @@ public:
     QString run(const QStringList& words, QString& said);
     bool active() const { return !name.isEmpty(); }
     bool awaiting() const { return !token.isEmpty(); }
+    bool expects(const QString& receipt) const { return awaiting() && token == receipt.section(' ',0,0); }
     bool blocking() const { return active() && !background; }
     void acknowledged(const QString& token);
     void failed(const QString& reason);

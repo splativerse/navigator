@@ -4,12 +4,13 @@
 #include <memory>
 class Line;
 class Ray;
+class SessionPose;
 
 // Translate ordinary session outcomes into completion of a program step.
 // This adapter owns the foreground input queue. Automation knows no clients.
 class SessionPrograms {
 public:
-    SessionPrograms(Line& line, Ray& ray, const QString& directory);
+    SessionPrograms(Line& line, Ray& ray, SessionPose& session, const QString& directory);
     void shutdown();
     ~SessionPrograms() { shutdown(); }
     Automation runner;

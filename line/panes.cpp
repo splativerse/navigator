@@ -7,6 +7,7 @@
 #include "known.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QDir>
 #include <QHeaderView>
 #include <QHelpEvent>
@@ -443,6 +444,15 @@ LinePane::LinePane(Link& link, const Look& look, const QString& program)
     past->installEventFilter(entry);
     past->copy = [this](const QString& text) { QGuiApplication::clipboard()->setText(text), note("Copied: " + text); };
     past->send = [this](const QString& text) { this->link.send(text); };
+    past->openReport = QDesktopServices::openUrl;
+    past->insertTool = [this](const QString& name) {
+        if (!this->link.now["prompt"].toString().isEmpty() || !entry->text().isEmpty()) {
+            note("Finish or clear the current prompt before inserting a diagnostic.");
+            return;
+        }
+        entry->setText("tool " + name + " ");
+        entry->setFocus();
+    };
     if (link.tell) past->tell = [this, last = QString()](const QString& text) mutable { if (std::exchange(last, text) != text) this->link.tell(QJsonDocument(QJsonObject{{"past", text}}).toJson(QJsonDocument::Compact)); };
     choices->setTextFormat(Qt::RichText), choices->setWordWrap(true), choices->setFocusPolicy(Qt::NoFocus);
     choices->setTextInteractionFlags(Qt::LinksAccessibleByMouse), choices->hide();
@@ -469,6 +479,9 @@ LinePane::LinePane(Link& link, const Look& look, const QString& program)
     past->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(past, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
         QMenu menu(this);
+        // As for a command clicked in history, show the answer even in quiet mode.
+        auto* tools = menu.addAction("List diagnostics", [this] { this->link.send("tool"); });
+        tools->setEnabled(this->link.now["prompt"].toString().isEmpty());
         menu.addAction("Copy all that shows", [this] { QGuiApplication::clipboard()->setText(past->text()); });
         auto* how = menu.addMenu("How much shows");
         const auto is = this->link.now["settings"].toObject()["lines"].toString("summary");

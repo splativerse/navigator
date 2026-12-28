@@ -67,6 +67,12 @@ Line::Line() {
              return tree(rest.value(0, state.at), all, said);
          },
          [this](const QStringList& w, const QString& start) { return w.size() < 2 ? (start.startsWith('-') ? QStringList{"-a"} : idsFromHere()) : w.size() == 2 && w[1] == "-a" ? idsFromHere() : QStringList(); }},
+        {"tool", "tool [NAME ARGS...]", "List registered diagnostics or run one with the current session. Use help tool NAME for usage.", none,
+         [this](const QStringList& w, QString& said) -> QString {
+             if (w.size() != 1) return "Tool execution requires a session worker.";
+             return tools.list(said, answer);
+         },
+         [this](const QStringList& w, const QString&) { return w.size() == 1 ? tools.names() : QStringList{}; }},
         {"graph", "graph ACTION [ID]", "Query the graph with schema, path ID, resolve ID or inspect ID.PROPERTY. For an atlas, use browse ID or near KIND X Y Z.", none,
          [this](const QStringList& w, QString& said) -> QString {
              if (!query) return "Start the session through splat to query a graph.";
@@ -396,7 +402,10 @@ Line::Line() {
              said = help(w.mid(1));
              return said.isEmpty() ? "There is no word " + w.mid(1).join(' ') + "." : QString();
          },
-         [this](const QStringList& w, const QString&) { return w.size() < 2 ? offered("commands") : QStringList(); }},
+         [this](const QStringList& w, const QString&) {
+             if (w.size() == 2 && w[1] == "tool") return tools.names();
+             return w.size() < 2 ? offered("commands") : QStringList();
+         }},
     };
     for (auto& w : words) w.takes = QStringList{"at", "snapshot", "picture", "list", "values", "tree"}.contains(w.name) ? Takes::Body : QStringList{"state", "why"}.contains(w.name) ? Takes::Value : w.name == "go" ? Takes::Place : Takes::Nothing;
 }
@@ -1278,6 +1287,7 @@ QString Line::help(const QStringList& about) const {
         return text + "\nPress Tab to complete a command or argument. Press Enter on a blank line to repeat the last command.\nIf a command prompts for a missing argument, press Enter on a blank line to cancel.";
     }
     if (about[0] == "keys") return controls.listing();
+    if (about[0] == "tool" && about.size() > 1) return tools.describe(about[1]);
     if (about[0] == "ray") return Ray::help();
     auto full = about;
     unalias(full);

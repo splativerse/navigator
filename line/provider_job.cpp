@@ -2,6 +2,7 @@
 
 bool ProviderJob::needed(const Line& line, const QStringList& words) {
     const auto& command = words.first();
+    if (command == "tool") return words.size() > 1;
     if (command == "cross") return line.crossing && line.signsOf && Ray::knows("pose") &&
         line.ray && line.ray->loading().isEmpty() && line.passage.value("state") != "flying" &&
         ((words.value(1) == "resume" && words.size() == 2) || (words.value(1) == "start" && !line.state.nearby.isEmpty()));
@@ -11,7 +12,12 @@ bool ProviderJob::needed(const Line& line, const QStringList& words) {
     return names.contains(command);
 }
 
-ProviderJob::ProviderJob(const Line& line, QStringList input) : words(std::move(input)) {
+ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject& session) : words(std::move(input)) {
+    if (words.first() == "tool") {
+        staged.tools = line.tools;
+        toolSession = session;
+        return;
+    }
     // Build a fresh dispatcher so word callbacks refer to this detached
     // instance. Copy value inputs only. Keep the session's single provider
     // cache exclusively assigned to this job until the handoff.
@@ -51,6 +57,7 @@ void ProviderJob::prepare() {
     // Only the commands listed in needed() can run here. In particular,
     // travel, mapping edits and all device operations stay with the owner.
     if (words.first() == "go") refusal = staged.prepareVisit(words, visit);
+    else if (words.first() == "tool") refusal = staged.tools.run(words, toolSession, result, staged.answer);
     else if (words.first() == "cross") refusal = staged.crossing(staged, words[1] == "resume", plan);
     else if (words.first() == "keep" || words.first() == "snapshot") refusal = staged.prepareExport(words, output);
     else refusal = staged.find(words.first())->run(words, result);
@@ -72,7 +79,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     line.answer = std::move(staged.answer);
     line.news << staged.news;
     if (verb == "find") line.nextPage = std::move(staged.nextPage);
-    if (verb == "why" || verb == "find") return {};
+    if (verb == "why" || verb == "find" || verb == "tool") return {};
     if (verb == "at" || verb == "up") {
         line.focusOn(staged.state.at);
         return {};

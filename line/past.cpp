@@ -1,7 +1,10 @@
 #include "past.h"
+#include <QDir>
+#include <QFileInfo>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <QUrl>
 #include <algorithm>
 #include <climits>
 
@@ -10,6 +13,18 @@ constexpr int most = 500;                        // entries and notes
 constexpr int row = 26, small = 17, under = 20;  // pixels of the figure from one line to the next
 constexpr int sign = 14, words = 32, name = 54;  // where signs, words, and the words behind the name of a pane begin
 const QMap<QString, QString> paints{{"red", "#ff4646"}, {"green", "#46ff46"}, {"blue", "#4646ff"}};
+
+// A tool can offer local HTML from one generated directory. Never interpret
+// its output as a URL or a session command. Check again on activation.
+bool localReport(const QString& path) {
+    const auto output = qEnvironmentVariable("SPLATIVERSE_OUTPUT");
+    if (output.isEmpty() || !path.endsWith(".html") || path.contains(QChar::Null)) return false;
+    const auto prefix = QDir(output).absoluteFilePath("reports") + '/';
+    if (!path.startsWith(prefix) || QStringView(path).sliced(prefix.size()).count('/') != 1 || QDir::cleanPath(path) != path)
+        return false;
+    const QFileInfo file(path);
+    return file.isFile() && file.canonicalFilePath() == path;
+}
 
 QStringList wrapped(const QString& text, int letters) {
     QStringList out;
@@ -54,6 +69,11 @@ void Past::entry(const QJsonObject& e) {
     if (fresh) items.push_back({}), it = items.rbegin();
     if (e["open"].toBool() && !it->entry["open"].toBool()) it->open = true;
     it->entry = e;
+    it->reports.clear();
+    if (e["done"].toBool() && !e.contains("refused") && e["command"].toString().startsWith("tool ")) {
+        for (const auto& value : e["details"].toObject()["reports"].toArray())
+            if (const auto path = value.toString(); localReport(path)) it->reports << path;
+    }
     const bool last = it == items.rbegin();
     if (items.size() > most) items.erase(items.begin());
     // Who types wants to see what comes of it. What a pane does tears nobody away who reads above.
@@ -87,6 +107,12 @@ void Past::arrange() {
         return at.right();
     };
     const auto rule = [&](int x0, int y0, int x1, int y1) { pieces.push_back({Piece::Line, QRect(QPoint(x0, y0), QPoint(x1, y1)), {}, faint, false, item}); };
+    const auto link = [&](int x, int middle, const QString& label, Action action, const QString& value) {
+        const int end = put(x, middle, label, accent);
+        rule(x, middle + u(8), end, middle + u(8));
+        spots.push_back({QRect(x, middle - u(9), end - x, u(18)), item, action, value});
+        return end + 2 * cell;
+    };
     const auto caret = [&](int x, int middle, bool open) { pieces.push_back({Piece::Caret, QRect(x - u(9), middle - u(9), 2 * u(9) + 1, 2 * u(9) + 1), {}, ink, open, item}); };
     // Text over as many lines as it needs. Returns the height below the first.
     const auto text = [&](int x, int middle, const QString& said, const QColor& color, int step) {
@@ -97,7 +123,22 @@ void Past::arrange() {
     const auto details = [&](const Item& i, int x, int top) {
         const auto d = i.entry["details"].toObject();
         int at = top;
-        if (d.contains("text")) at += text(x, at, d["text"].toString(), d.contains("rows") ? thin : ink, small) + u(small);
+        const auto tools = d["tools"].toArray();
+        if (i.entry["command"] == "tool" && !tools.isEmpty()) {
+            for (const auto& tool : tools) {
+                const auto spec = tool.toObject();
+                const auto start = link(x, at, "Insert", Insert, spec["name"].toString());
+                const auto usage = "tool " + spec["usage"].toString();
+                const auto summary = spec["summary"].toString();
+                if (start + metrics.horizontalAdvance(usage + "  " + summary) <= right) {
+                    put(put(start, at, usage, ink) + 2 * cell, at, summary, thin);
+                } else {
+                    at += text(start, at, usage, ink, small) + u(small);
+                    at += text(start, at, summary, thin, small);
+                }
+                at += u(under);
+            }
+        } else if (d.contains("text")) at += text(x, at, d["text"].toString(), d.contains("rows") ? thin : ink, small) + u(small);
         if (d.contains("rows")) {
             auto heads = d["columns"].toVariant().toStringList();
             // The prompt keeps the original machine-readable field names.
@@ -124,7 +165,7 @@ void Past::arrange() {
                 rule(x, at + u(9), std::min(total, right), at + u(9));
                 at += u(small + 3);
                 for (int k = 0; k < count; ++k, at += u(small)) {
-                    if (k < clicks.size()) spots.push_back({QRect(x - cell, at - u(small) / 2, std::min(total, right) - x, u(small)), item, 3, clicks[k].toString()});
+                    if (k < clicks.size()) spots.push_back({QRect(x - cell, at - u(small) / 2, std::min(total, right) - x, u(small)), item, Send, clicks[k].toString()});
                     for (int c = 0; c < int(heads.size()); ++c) {
                         const auto cell_ = rows[k].toArray()[c].toString();
                         const bool paint = paints.contains(cell_);
@@ -138,7 +179,7 @@ void Past::arrange() {
                 caret(x + u(9), at, i.rest);
                 const int bodies = d["bodies"].toInt();
                 put(x + u(28), at, i.rest ? "fewer" : QString("%1 more%2").arg(all - first).arg(bodies ? QString(", of %1 %2").arg(bodies).arg(bodies == 1 ? "body" : "bodies") : QString()), thin);
-                spots.push_back({QRect(x, at - u(row / 2), right - x, u(row)), item, 1, {}});
+                spots.push_back({QRect(x, at - u(row / 2), right - x, u(row)), item, More, {}});
                 at += u(row);
             }
         }
@@ -147,7 +188,7 @@ void Past::arrange() {
             const int x1 = put(x, at, command.size() * cell > right - x - 8 * cell ? command.left((right - x) / cell - 11) + ".." : command, thin) + 2 * cell;
             const int x2 = put(x1, at, "copy", ink);
             rule(x1, at + u(8), x2, at + u(8));
-            spots.push_back({QRect(x1 - cell, at - u(9), x2 - x1 + 2 * cell, u(18)), item, 2, command});
+            spots.push_back({QRect(x1 - cell, at - u(9), x2 - x1 + 2 * cell, u(18)), item, Copy, command});
             at += u(small);
         }
         return at;
@@ -183,9 +224,20 @@ void Past::arrange() {
                 x = std::max(u(words + name), put(u(words), middle, by, thin) + 2 * cell);
             }
             const auto summary = e["summary"].toString() + (e.contains("more") && !i.open ? QString("   %1 more").arg(e["more"].toInt()) : QString());
-            if (more) caret(left, middle, i.open), spots.push_back({QRect(0, (typed ? middle - u(row / 2) : top), viewport()->width(), u(row)), item, 0, {}});
+            if (more) caret(left, middle, i.open), spots.push_back({QRect(0, (typed ? middle - u(row / 2) : top), viewport()->width(), u(row)), item, Toggle, {}});
             const int line = middle;
             middle += text(x, middle, summary, said, small) + u(more ? row : under);
+            if (!i.reports.isEmpty()) {
+                int from = x;
+                for (int k = 0; k < i.reports.size(); ++k) {
+                    const auto label = i.reports.size() == 1 ? QString("Open report in browser")
+                                                            : QString("Open report %1 in browser").arg(k + 1);
+                    if (from > x && from + metrics.horizontalAdvance(label) > right)
+                        from = x, middle += u(under);
+                    from = link(from, middle, label, Report, i.reports[k]);
+                }
+                middle += u(row);
+            }
             if (i.open && more) {
                 const int bottom = details(i, x, middle);
                 rule(left, line + u(12), left, bottom - u(small));
@@ -231,7 +283,7 @@ void Past::paintEvent(QPaintEvent* event) {
     painter.translate(0, -verticalScrollBar()->value());
     const auto seen = event->rect().translated(0, verticalScrollBar()->value());
     painter.setFont(font());
-    if (hover >= 0 && hover < int(spots.size()) && spots[hover].what != 2) {
+    if (hover >= 0 && hover < int(spots.size()) && spots[hover].what != Copy) {
         auto back = QColor(look.faint);
         back.setAlpha(70), painter.fillRect(spots[hover].at, back);
     }
@@ -268,13 +320,30 @@ void Past::mouseMoveEvent(QMouseEvent* e) {
     if (std::exchange(hover, s ? int(s - spots.data()) : -1) == hover) return;
     viewport()->setCursor(s ? Qt::PointingHandCursor : Qt::ArrowCursor), viewport()->update();
 }
+void Past::mousePressEvent(QMouseEvent* e) {
+    e->accept();
+    const auto* s = e->button() == Qt::LeftButton ? spot(e->position().toPoint()) : nullptr;
+    pressedReport = s && s->what == Report ? s->text : QString();
+}
 void Past::mouseReleaseEvent(QMouseEvent* e) {
+    const auto pressed = std::exchange(pressedReport, {});
     const auto* s = e->button() == Qt::LeftButton ? spot(e->position().toPoint()) : nullptr;
     if (!s) return;
-    if (s->what == 2) return copy ? copy(s->text) : void();
-    if (s->what == 3) return send ? send(QString(s->text)) : void(); // a copy, since an answer moves the rows
+    if (s->what == Copy) return copy ? copy(s->text) : void();
+    if (s->what == Send) return send ? send(QString(s->text)) : void(); // a copy, since an answer moves the rows
+    if (s->what == Insert) return insertTool ? insertTool(QString(s->text)) : void();
+    if (s->what == Report) {
+        if (pressed != s->text) return;
+        if (!localReport(pressed)) {
+            items[s->item].reports.removeAll(pressed);
+            note("This local report is no longer available.");
+        } else if (!openReport || !openReport(QUrl::fromLocalFile(pressed))) {
+            note("Could not open the report in your browser.");
+        }
+        return;
+    }
     auto& i = items[s->item];
-    const bool rest = s->what;
+    const bool rest = s->what == More;
     (rest ? i.rest : i.open) ^= true;
     follows = false; // the row under the hand stays where it is
     arrange();

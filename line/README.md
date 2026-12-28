@@ -80,6 +80,46 @@ frame requests and Ray. A viewer command acknowledgement means earlier
 commands returned. A busy response causes `wait idle` to wait for a
 flight. The session host knows nothing about the movie format.
 
+### Registered diagnostics
+
+Run `tool` to list available diagnostics. Use Tab after `tool ` or
+`help tool ` to complete a name. For example, a launcher with the
+shoreline tool installed can compare two wind speeds at the current site.
+
+```text
+help tool wind-fetch
+tool wind-fetch 6 90 12
+```
+
+The terminal prints the paths of generated reports, including when a
+program exits automatically. Use `show NUMBER` to revisit the result.
+The command entry carries a short `summary` and structured `details`.
+For a report, `details.reports` lists the HTML paths and `details.data`
+names the data file. The listing supplies `details.tools` with the
+name, usage and summary of each registered diagnostic.
+
+A command file can use the same `tool` command. Even in `mode async`,
+the next step waits for the result. Ray can attach a live camera sample
+to its command acknowledgement, so a tool after `go` can use the new
+position. Use `wait idle` for a flight that must reach its destination.
+With older viewers a current pose may be unavailable.
+
+The application supplies `--tools FILE` at startup. This must be an
+absolute path to a trusted Python runner. Navigator reads its registry
+once with `python3 -I FILE --list`. Only registered names can invoke
+`python3 -I FILE --run`. The runner receives a JSON object on standard
+input containing `name`, an array of string `args` and the current
+`session` snapshot. No executable path comes from a command file. The
+runner is trusted code with the user's filesystem access. It must
+validate its arguments and confine report writes.
+
+Discovery has a 3 second limit. A run has a 60 second limit and accepts
+up to 32 arguments totaling 4,096 UTF-8 bytes. Requests and replies each
+fit within 64 KiB. Use Esc to interrupt a command or `run stop` to stop
+a program. On Unix, cancellation also ends samplers that share the
+runner's process group. Keep secrets out of command arguments because
+the history and event log record commands.
+
 ## System and Spatial
 
 **System** summarises the current focus. Use `at p12` for a globe and surface map or `at star` for the system diagram. A named system keeps its title. Numeric launch shortcuts select the generation input and the heading defaults to System.

@@ -32,6 +32,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
         commands = commands.replace("  goto ADDRESS", "  goto ADDRESS [LANDING]")
     print(commands, end="")
     if os.path.exists("{folder}/survey"): print("  site-sample")
+    if os.path.exists("{folder}/tool-pose"): print("  barrier TOKEN")
     if os.path.exists("{folder}/crossing"): print("  pose X Y Z FX FY FZ UX UY UZ FOCAL [SECONDS]\\n  stop-flight")
     if os.path.exists("{folder}/flights"): print("  fly-to ADDRESS [LANDING]\\n  hud [MODE]")
     sys.exit()
@@ -54,6 +55,12 @@ scene = sys.argv[-1]
 for line in sys.stdin:
     with open(here + ".in", "a") as f: f.write(line)
     if line.startswith('["scene",'): scene = json.loads(line)[1]
+    if line.startswith('["barrier",') and os.path.exists("{folder}/tool-pose"):
+        token = json.loads(line)[1]
+        assert token.startswith("pose-")
+        pose = dict(sample="live", scene=scene, frame="world", position=[11,12,13],
+                    forward=[1,0,0], up=[0,0,1], focalLengthMm=42)
+        print("Ray barrier", token, json.dumps(pose), flush=True)
     if line.startswith('["stop-flight"'):
         stopped = dict(scene=scene, arrived=False, position=[21.25,4000000,-450000000],
                        forward=[1,0,0], up=[0,0,1], focalLengthMm=42)
@@ -1738,6 +1745,76 @@ set mapping eye
     assert "broken" not in [m["name"] for m in changed(events, "mappings")[-1]]
 
 
+def session_tools(folder):
+    """Tools share script completion, live session snapshots and cancellation."""
+    runner = folder / "trusted.py"
+    runner.write_text("""import json, subprocess, sys, time
+from pathlib import Path
+root = Path(__file__).parent
+assert sys.flags.isolated
+if sys.argv[1:] == ["--list"]:
+    print(json.dumps(dict(tools=[dict(name="inspect", usage="inspect MODE", summary="Test a sample.")])))
+    sys.exit()
+assert sys.argv[1:] == ["--run"]
+data = json.load(sys.stdin)
+assert data["name"] == "inspect"
+with (root / "calls").open("a") as log: print(json.dumps(data), file=log)
+mode = data["args"][0]
+if mode == "fail":
+    print("private stderr", file=sys.stderr)
+    print(json.dumps(dict(error="Missing data.")))
+    sys.exit(1)
+if mode == "large":
+    print("x"*70000)
+    sys.exit()
+if mode == "hold":
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(15)"])
+    (root / "child").write_text(str(child.pid))
+    child.wait()
+if mode == "wait":
+    while not (root / "release").exists(): time.sleep(.02)
+print(json.dumps(dict(summary="Sampled.", details=dict(reports=["sample.html"], data="measurements.json"))))
+""")
+    assert "No tools registered." in all_of(script("tool\n"), "said")
+    bad = script("tool ../trusted\ntool python3\ntool inspect fail\ntool inspect large\n", "--tools", runner, code=1)
+    refused = all_of(bad, "refused")
+    assert len(refused) == 4 and all("Unregistered" in why for why in refused[:2])
+    assert refused[2:] == ["Missing data.", "Tool response exceeds 64 KiB."] and "private stderr" not in str(bad)
+    assert len((folder / "calls").read_text().splitlines()) == 2
+    (folder / "tool-pose").touch()
+    (folder / "check.splat").write_text("mode async\ngo p12 coast\ntool inspect wait 42 -3\nat p4\n")
+    (folder / "cancel.splat").write_text("mode async\ntool inspect hold\nat p8\n")
+    with Whole(folder, "--tools", runner, "--programs", folder) as whole:
+        visitor = Visitor(folder / "s", "tester")
+        visitor.send("tool")
+        visitor.send("\ttool ins")
+        until(lambda: "tool inspect" in all_of(visitor.heard(), "completed"), "no tool completion")
+        assert "tool inspect MODE  Test a sample." in all_of(visitor.heard(), "said")
+        assert all_of(visitor.heard(), "entry")[-1]["details"]["tools"] == [
+            dict(name="inspect", usage="inspect MODE", summary="Test a sample.")]
+        visitor.send("run check")
+        until(lambda: len(whole.read("calls").splitlines()) == 3, "tool did not run")
+        call = json.loads(whole.read("calls").splitlines()[-1])
+        assert call["args"] == ["wait","42","-3"]
+        assert call["session"]["body"] == "p12" and call["session"]["pose"]["position"] == [11,12,13]
+        visitor.send("help tool inspect")
+        until(lambda: all_of(visitor.heard(), "said").count("tool inspect MODE  Test a sample.") == 2, "help blocked", 3)
+        assert "p4" not in changed(visitor.heard(), "at")
+        (folder / "release").touch()
+        until(lambda: all_of(visitor.heard(), "programDone"), "tool stalled")
+        assert changed(visitor.heard(), "at")[-1] == "p4"
+        result, = [e for e in all_of(visitor.heard(), "entry") if e.get("details", {}).get("reports") == ["sample.html"]]
+        assert result["summary"] == "Sampled." and "sample.html" in whole.read("log")
+        visitor.send("show " + str(result["id"]))
+        until(lambda: sum("sample.html" in s and "measurements.json" in s for s in all_of(visitor.heard(), "said")) == 2,
+              "report paths missing from show")
+        visitor.send("run cancel")
+        child = int(until(lambda: whole.read("child"), "no tool subprocess"))
+        visitor.send("run stop")
+        until(lambda: len(all_of(visitor.heard(), "programDone")) == 2 and not alive(child), "sampler still running", 3)
+        assert "p8" not in changed(visitor.heard(), "at")
+
+
 def programs(folder):
     def run(commands, text="", code=0, *extra):
         (folder / "trip.splat").write_text(commands)
@@ -1790,7 +1867,7 @@ def main():
     in_a_terminal(True)
     in_a_terminal(False)
     standpoints()
-    for part in (logs, spectral_profiles, programs, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, startup, providers, slow_export, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
+    for part in (logs, spectral_profiles, programs, session_tools, by_socket, replaced_source, observing, scenes_by_name, completes, lists, entries, startup, providers, slow_export, with_windows, two_navigators, loading, light, orbits, sizes, surfaces, crossing, survey, flights, anywhere, draws_what_is_missing, sky, killed):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The command line works by text, over its socket, in a terminal and with windows that show what it says.")

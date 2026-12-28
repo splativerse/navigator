@@ -7,9 +7,10 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   an object, Spatial shows relationships, Light edits spectral profiles.
   Preserve focus across views. Up opens the parent. Back restores history.
   Check the return trip, with Follow Ray off and on, after navigation changes.
-- Keep local analyses attached to a selected point and its footprint. A
-  future analysis toolbox should call the same registered operations as the
-  prompt. Keep physical calculations in providers and standalone diagnostics.
+- Run diagnostics through SessionTools and ProviderJob. The current wind
+  study takes the live Ray pose. Keep a future selected map footprint
+  separate from that pose. Test script ordering, cancellation, report
+  links and missing providers. Keep physical calculations in providers.
 - Terminal, Navigator and Ray's palette share commands. Automation owns
   ordering, waits and cleanup. SessionPrograms connects completions to it.
   Add commands through the dispatcher and update help, completion, tests

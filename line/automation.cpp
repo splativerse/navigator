@@ -131,7 +131,7 @@ void Automation::check() {
 }
 
 void Automation::acknowledged(const QString& receipt) {
-    if (token.isEmpty() || token!=receipt.section(' ',0,0)) return;
+    if (!expects(receipt)) return;
     token.clear();
     if (idle.isValid() && receipt.endsWith(" busy")) {
         if (idle.elapsed()>120000) return stop("Timed out waiting for idle.");
