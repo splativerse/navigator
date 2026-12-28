@@ -794,6 +794,11 @@ int main(int argc, char** argv) {
     for (auto* job : {systemJob.get(),sceneJob.get()})
         if (job) { job->requestInterruption(); job->wait(); }
     for (auto& w : windows) end(*w);
+    if (drawer.state() != QProcess::NotRunning) {
+        drawer.blockSignals(true);
+        drawer.kill();
+        drawer.waitForFinished();
+    }
     for (auto& p : painters) p->blockSignals(true), p->kill(), p->waitForFinished(); // nobody hears of them any more
     ray.leave();
     write();
