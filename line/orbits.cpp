@@ -1087,7 +1087,10 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
             if (b.drawn.size() > 20) labels.push_back({*spot, b.id});
             spots.push_back({b.id, {}, {}, *spot, 0, {}});
         }
-        if (link.tell) clouds << QJsonObject{{"belt", b.id}, {"dots", int(b.drawn.size())}, {"from", least}, {"to", most_}, {"first", b.drawn.empty() ? QJsonArray() : QJsonArray{b.drawn[0].x(), b.drawn[0].y()}}};
+        if (link.tell) clouds << QJsonObject{{"belt", b.id}, {"dots", int(b.drawn.size())},
+            {"innerKm", b.from * card::kilometers}, {"outerKm", b.to * card::kilometers},
+            {"population", b.data["bodies"]}, {"samples", int(b.dots.size())},
+            {"from", least}, {"to", most_}, {"first", b.drawn.empty() ? QJsonArray() : QJsonArray{b.drawn[0].x(), b.drawn[0].y()}}};
     }
 
     struct Shown { const Body* body; Vec place; QPointF at; double depth, size; };
