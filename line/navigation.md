@@ -41,6 +41,13 @@ The diagram shows p12 after a surface pick. The card stays near the object. Insp
 
 **Could there be liquid water here?** Choose Planet types from Explore. Select the ocean thumbnail, choose **Inspect**, then click **Surface water** under **Explain**. Read why the climate calculation permits liquid water. Open the planet, compare sea coverage with the projected surface and select a patch. The globe turns to put the patch in context. Choose **Inspect site** to see what the provider knows about that point and which estimates apply to the whole body. The crosshair stays put. Only **Travel here** or **Orbit here** moves the observer.
 
+**Which plants share this patch?** With the biosphere profile active,
+select a point on a partially sea-covered world's Standpoint map. Choose
+**Sample 100 m radius** when the terrain probe is available. Read the
+ground and canopy estimates in Session. Compare the dominant and secondary
+lineage IDs with another dry point. A height appears only when the growth
+model supports it. See the [footprint example](README.md#compare-the-plants-in-a-footprint).
+
 **What might lie under the ice?** Inspect **frozen** in Planet types.
 Surface water is frozen. **Buried water** shows whether the estimated heat
 could melt ice beneath the surface. Click that row to see the inputs.
@@ -326,8 +333,9 @@ in an empty prompt. Supply the arguments and press Enter to run it.
 For a shoreline study, first move Ray to a coast. Insert `tool wind-fetch`
 and add `9 65 4.5` to compare winds of 9 and 4.5 m/s blowing toward 65°
 at the same site. The tool samples the ground below Ray’s camera. Selecting
-a point on the System map leaves that camera in place. Sampling a selected
-map footprint directly remains future work.
+a point on the System map leaves that camera in place. **Sample 100 m
+radius** inspects the selected footprint separately. Wind fetch still
+requires an observer at the site.
 
 Choose **Open report 1 in browser** or **Open report 2 in browser** below
 the result. The reports follow the order of the wind speeds. Expand the

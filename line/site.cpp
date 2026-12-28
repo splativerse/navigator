@@ -89,6 +89,45 @@ QString footprint(const QJsonObject& fact, const QJsonObject& evidence, double r
     text = QString("Rendered terrain · %1 m filter · Sea at %2 of 5 samples. Area coverage unknown.").arg(filter).arg(wet);
     return {};
 }
+
+// The optional land provider ranks projected cover within each stratum.
+// A growth shape is a separate estimate. Some members have no passing stage.
+QString seasonalCover(const QJsonObject& point) {
+    const auto fact = point["life.cover"].toObject();
+    if (fact.isEmpty()) return {};
+    const auto cover = fact["value"].toArray();
+    if (fact["status"] != "available" || fact["unit"] != "1" || cover.size() != 2 ||
+        !cover[0].isDouble() || !cover[1].isDouble())
+        return "\nSeasonal cover · " + reading(fact);
+    const auto members = fact["members"].toArray();
+    const auto growth = point["life.growth"].toObject();
+    const auto shapes = growth["status"] == "available" ? growth["shapes"].toArray() : QJsonArray{};
+    auto text = QString("\nSeasonal estimate · ground %1%   canopy %2%   %3 lineages")
+        .arg(100*cover[0].toDouble(),0,'f',1).arg(100*cover[1].toDouble(),0,'f',1).arg(members.size());
+    for (const auto layer : {"ground","canopy"}) {
+        int count = 0;
+        for (const auto item : members) {
+            const auto member = item.toObject();
+            if (member["stratum"] != layer) continue;
+            const auto id = member["id"].toString(), form = member["form"].toString();
+            const double share = member["fraction"].toDouble();
+            if (id.isEmpty() || form.isEmpty() || !(share > 0 && share <= 1)) continue;
+            text += QString("\n%1 %2 · %3 %4%").arg(layer, count ? "secondary" : "dominant", form,
+                                                 QString::number(100*share,'g',3));
+            for (const auto value : shapes) {
+                const auto shape = value.toObject();
+                if (shape["id"] == id && shape["form"] == form && shape["stratum"] == layer &&
+                    shape["fraction"] == share && shape["heightM"].toDouble() > 0) {
+                    text += QString(" · %1 m tall").arg(shape["heightM"].toDouble(),0,'g',3);
+                    break;
+                }
+            }
+            text += " · " + id;
+            if (++count == 2) break;
+        }
+    }
+    return text;
+}
 }
 
 QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QString& said) {
@@ -201,7 +240,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     if (state.catalogue) site["catalogue"] = QString::number(*state.catalogue);
     if (!systemParts.isEmpty()) site["systemParts"] = QJsonArray::fromStringList(systemParts);
     if (discover || !targets.isEmpty()) site["sources"] = targets;
-    // Fit the default three-line session pane. Keep site and body distinct.
+    // Keep site and body distinct in the common CLI and Session reply.
     answer.summary = host + " / " + system + " / " + target->id + "   " + at->text() + "   "
                    + QString::number(seconds) + " s";
     if (!confirmed) answer.summary += "   Provider did not confirm the geographic anchor.";
@@ -233,15 +272,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const auto map = cell["status"] == "available"
         ? QString("Map at centre only · %1 · %2 %3").arg(cell["layer"].toString(), cell["letters"].toString(), cell["words"].toString())
         : "Map unavailable · " + cell["none"].toString();
-    if (radius && point.contains("life.cover")) {
-        const auto fact = point["life.cover"].toObject();
-        const auto cover = fact["value"].toArray();
-        if (cover.size() == 2 && cover[0].isDouble() && cover[1].isDouble()) {
-            whole += QString("\nSeasonal estimate · ground %1%   canopy %2%   %3 lineages")
-                .arg(100*cover[0].toDouble(),0,'f',1).arg(100*cover[1].toDouble(),0,'f',1)
-                .arg(fact["members"].toArray().size());
-        } else whole += "\nSeasonal cover · " + reading(fact);
-    }
+    if (radius) whole += seasonalCover(point);
     answer.details["site"] = site;
     answer.open = true;
     answer.details["text"] = local + "   " + map + '\n' + whole;

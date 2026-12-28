@@ -160,6 +160,19 @@ if cell == 6: points.pop()
 if cell == 7:
     fact.update(status="unsupported", value=None, none="unsupported radius")
     shore["radiusM"] = 0
+target = reply["targets"][0]
+if cell in (8, 9):
+    members = [dict(id=i, stratum=s, form=f, fraction=n) for i,s,f,n in (
+        ("c3","canopy","pole",.3), ("g2","ground","tuft",.2),
+        ("c4","canopy","branching",.14), ("g5","ground","mat",.04),
+        ("g7","ground","tuft",.01))]
+    target["life.cover"] = dict(status="available", unit="1", value=[.25,.44], members=members)
+    # Heights must match by lineage and form, independently of array order.
+    target["life.growth"] = dict(status="available" if cell == 8 else "unknown",
+        shapes=[dict(members[2], heightM=5.5), dict(members[1], heightM=.18),
+                dict(members[3], form="pole", heightM=19)])
+if cell == 10: target["life.cover"] = dict(status="available", unit="1", value=[0,0], members=[])
+if cell == 11: target["life.cover"] = dict(status="unknown", value=None, none="No climate data")
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
@@ -171,6 +184,18 @@ print(json.dumps(reply))
     unsupported, = sites(script("site p12 1 N 2 W within 100 filter 7\n", "--sampler", provider))
     assert point(unsupported)[share]["status"] == "unsupported" and "shoreline" not in unsupported["sample"]
     assert unsupported["properties"]["sea"] and unsupported["sample"]["radius"] == 100
+
+    events = script("".join(f"site p12 1 N 2 W within 100 filter {n}\n" for n in range(8,12)),
+                    "--sampler", provider)
+    mixed, unscaled, empty, unknown = [d["text"] for e in all_of(events, "entry")
+                                       if "site" in (d := e.get("details", {}))]
+    assert mixed.splitlines()[-4:] == [
+        "ground dominant · tuft 20% · 0.18 m tall · g2", "ground secondary · mat 4% · g5",
+        "canopy dominant · pole 30% · c3", "canopy secondary · branching 14% · 5.5 m tall · c4"]
+    assert "g7" not in mixed and point(sites(events)[0])["life.cover"]["members"][-1]["id"] == "g7"
+    assert "dominant" in unscaled and "m tall" not in unscaled
+    assert "0 lineages" in empty and "dominant" not in empty
+    assert "No climate data" in unknown and "0 lineages" not in unknown
 
     with Whole(folder, "--neighborhood", BODIES / "build/bin/neighborhood") as host:
         client = Visitor(folder / "s", "one")

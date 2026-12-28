@@ -765,6 +765,32 @@ omits unconfirmed shoreline measurements. To enable it, install Ray's
 `wind_fetch` beside Ray when using `splat`, or set
 `SPLATIVERSE_TERRAIN_PROBE` to its absolute path for `ray_line`.
 
+### Compare the plants in a footprint
+
+With the optional biosphere providers installed, start `./splat 17305 --with biosphere`.
+Select a point on the p2 Standpoint map and choose **Sample 100 m radius**.
+For a reproducible dry centre beside the water, use the same command from
+the session prompt.
+
+```text
+site p2 39.2745271 -70.9218431 within 100
+```
+
+The seasonal estimate lists the two most abundant lineages in each
+layer when available. Each row gives the provider's growth form, projected
+cover as a percentage of the footprint, a modeled height if a growth stage
+passed, and the full lineage ID. Use the ID to recognize a lineage at
+another site. Ground and canopy can overlap. The two leading shares can
+also sum to less than the layer total when other lineages are present.
+A sterile site can report zero cover. An unavailable estimate gives a reason.
+
+The full member list stays in `sample.targets[0]["life.cover"].members`.
+See `sample.targets[0]["life.growth"]` for the provider's growth assumptions,
+shapes and rejected stages. The terrain filter controls local detail.
+Seasonal climate can have much coarser support.
+
+### Read the site response
+
 Session clients can read `entry.details.site` for the system, host,
 body, clock, selected frame, whole-body properties and full `sample`
 response with units and provenance. `sample.reality` identifies the home
