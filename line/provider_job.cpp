@@ -310,7 +310,7 @@ QString Line::prepareClock(const QStringList& words, QString& said) {
         if (const auto why = places(*this, data()); !why.isEmpty()) return why;
     }
     if (!shown.isEmpty()) {
-        world = scene(data(), shown, place, clock);
+        world = scene(sceneData(), shown, place, clock);
         if (!world.refused.isEmpty()) return world.refused;
     }
     return {};

@@ -95,7 +95,7 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
         QString said;
         if (!host.isEmpty() && !initial.visitNeighbor({"near",host},said).isEmpty()) return;
         if (initial.body(id) && (Coordinates::read(view) || initial.worlds[id].toVariant().toStringList().contains(view)))
-            prepared = build(initial.data(),id,view,saved);
+            prepared = build(initial.sceneData(),id,view,saved);
         initial.clock = saved;
         if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"] || !prepared.datum.matches(camera) ||
             (!focus.isEmpty() && (focus != id || !prepared.focus.valid(focus,saved) ||

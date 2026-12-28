@@ -816,7 +816,7 @@ QString Line::prepareVisit(const QStringList& w, Visit& visit) const {
         if (!at) return why;
         to = at->text();
     }
-    auto next = scene(data(), w[1], to, clock);
+    auto next = scene(sceneData(), w[1], to, clock);
     if (!next.refused.isEmpty()) return next.refused;
     if (to.isEmpty()) return "There is no place " + w.value(2) + " on " + w[1] + ". There are " + next.places.join(", ") + ".";
     visit = {w[1], to, spot, fly, std::move(next)};
@@ -850,7 +850,7 @@ QString Line::travel(const Visit& visit, QString& said) {
 
 void Line::follow() {
     if (!scene || shown.isEmpty()) return;
-    follow(body(shown) ? scene(data(), shown, place, clock) : Scene{{}, {}, {}, {}, "There is no " + shown + " any more."});
+    follow(body(shown) ? scene(sceneData(), shown, place, clock) : Scene{{}, {}, {}, {}, "There is no " + shown + " any more."});
 }
 
 void Line::flushFollow() {
@@ -884,6 +884,16 @@ QJsonArray Line::data() const {
         all << item;
     }
     return all;
+}
+
+QJsonArray Line::sceneData() const {
+    auto rows = data();
+    for (const auto row : about) {
+        if (!row.toObject().contains("kept")) continue;
+        rows.prepend(row);
+        break;
+    }
+    return rows;
 }
 
 void Line::letThrough() {

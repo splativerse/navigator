@@ -406,7 +406,7 @@ int main(int argc, char** argv) {
     const auto chart = [regions=options.value("regions"), last=std::make_shared<std::atomic<std::shared_ptr<const Chart>>>()]
         (const QJsonArray& bodies, const QString& of, int timeout) -> std::shared_ptr<const Chart> {
         QByteArray rows;
-        for (const auto& b : bodies) rows += json(b.toObject());
+        for (const auto& b : bodies) if (b.toObject().contains("id")) rows += json(b.toObject());
         if (const auto saved = last->load(); saved && saved->body == of && saved->rows == rows) return saved;
         const auto reply = ran(regions, {of}, rows, timeout);
         const auto source = QJsonDocument::fromJson(reply.out).object();
@@ -875,7 +875,7 @@ int main(int argc, char** argv) {
             if (observer.open() || !orbit) return ready();
             phase("scene");
             programs.drain(line);
-            sceneJob.reset(QThread::create([&, bodies=line.data(), overlay=Ray::knows("overlay"), clock=line.clock] {
+            sceneJob.reset(QThread::create([&, bodies=line.sceneData(), overlay=Ray::knows("overlay"), clock=line.clock] {
                 opening = prepareScene(bodies, target, "orbit", overlay, clock);
             }));
             QObject::connect(sceneJob.get(), &QThread::finished, &app, [&] {

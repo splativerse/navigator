@@ -996,6 +996,11 @@ import os, sys, time
 from pathlib import Path
 if {option!r} in sys.argv:
     while not Path(__file__).with_suffix('.ready').exists(): time.sleep(.02)
+    if {name!r} == 'looks':
+        import subprocess
+        rows = sys.stdin.buffer.read()
+        Path(__file__).with_suffix('.head').write_bytes(rows.splitlines()[0])
+        sys.exit(subprocess.run([{str(BODIES / 'build/bin' / name)!r}, *sys.argv[1:]], input=rows).returncode)
 os.execv({str(BODIES / 'build/bin' / name)!r}, sys.argv)
 """)
         path.chmod(0o700)
@@ -1021,6 +1026,7 @@ os.execv({str(BODIES / 'build/bin' / name)!r}, sys.argv)
         assert not whole.pids("ray")
         (folder / "looks.ready").touch()
         until(lambda: whole.pids("ray"), "no orbit")
+        assert json.loads((folder / "looks.head").read_bytes()) == json.loads(KEPT.read_bytes().splitlines()[0])
         assert [e.get("to") for e in click.heard() if e.get("changed") == "startup"][-1] == {}
         assert sum(e.get("line") == "go p12 orbit" for e in click.heard()) == 1
         click.send("quit yes")

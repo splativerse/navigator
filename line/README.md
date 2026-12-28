@@ -856,6 +856,11 @@ a status explaining missing wave data. The report separates measurements
 of the rendered terrain from body-wide graph estimates. Generated scenes
 can use substitute terrain and a different reference radius.
 
+When preparing a scene from a saved catalogue, Navigator passes its
+`kept` header to the scene provider. Surface workers can then use the
+saved climate inputs for local placement. Seed-generated catalogues
+continue to draw values from their seed.
+
 When Ray has a regional surface stream, **Surface entities** identifies
 the nearest supported placement in the camera's current level-zero
 region. Ray ranks accepted placements by nominal X/Z separation from the
