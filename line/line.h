@@ -37,11 +37,15 @@ class Line {
   public:
     SessionClock clock;
     ClockPlayback playback;
+    bool preview = false; // incomplete scene until clock pause resolves the full snapshot
+    void previewLoaded(const QString& status);
+    bool confirmPreview(const QJsonObject& view, SessionClock target);
+    QJsonObject previewSun(const QString& id) const;
     QJsonObject clockState() const;
     QString clockText() const;
-    void adoptSample(Line& staged);
+    void adoptSample(Line& staged, const QJsonObject& frame = {});
     QStringList systemParts; // optional generator parts, fixed for the session
-    std::function<void()> clockChanged;
+    std::function<void(const QJsonObject&)> clockChanged;
     QJsonObject debris; // bounded member samples by belt, separate from catalogue rows
     QJsonObject positions; // epoch-specific orbital positions for published snapshots
     SessionLog diagnostics;
@@ -208,6 +212,7 @@ class Line {
     };
     std::optional<Departure> departure;
     Scene world;   // of the body that Ray can show
+    std::optional<Scene> resolvingPreview;
     QString place; // the last one that somebody went to
     Ray::Goal goal() const; // that place in the scene
     QMap<QString, QStringList> been; // by seed and body: the spots that somebody went to, the last one first

@@ -606,6 +606,7 @@ int main(int argc, char** argv) {
     ray.refused = [&](const QString& why) { programs.rendererFailed(why); line.aside(why), hear({{"refused", why}, {"from", "ray"}}); };
     ray.loads = [&](const QJsonObject& how) {
         if (!how.contains("done")) session.clear();
+        else line.previewLoaded(how["done"].toString());
         observer.loading(how);
         hear({{"changed", "loading"}, {"to", how}});
         line.showing();

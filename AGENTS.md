@@ -27,7 +27,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
 - Keep the session clock independent of Ray tracks and flight duration.
   Preserve explicit zero and authored lighting as distinct states. Run
   `ctest --test-dir build -R '^clock$'` with matching Bodies tools after
-  changing epoch handling, scene preparation or recovery.
+  changing epoch handling, scene preparation or recovery. Require a
+  matching completed frame for a live preview tick. Keep the previous
+  checkpoint until full scene and camera restoration succeed.
 - Preview drafts in Light. Publish only saved, validated profiles to the
   viewer. Expose the difference between requested and rendered mappings.
 - Build with cmake --build build --target ray_line after configuring as in

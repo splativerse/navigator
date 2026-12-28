@@ -16,4 +16,5 @@ class SessionPose {
     Line& line;
     QJsonObject state;
     void publish(const QJsonObject& next);
+    bool accept(const QJsonObject& sample, bool confirmed);
 };

@@ -110,6 +110,8 @@ void Ray::highlight(const QString& id) {
 }
 
 void Ray::hear(const QString& text) {
+    if (text.startsWith("Ray epoch ") && epochReply)
+        return epochReply(QJsonDocument::fromJson(text.mid(10).toUtf8()).object());
     if (checkpoint && text.startsWith("Ray final view "))
         return void(checkpoint(QJsonDocument::fromJson(text.sliced(15).toUtf8()).object(),true));
     if ((checkpoint || transfer == Transfer::Sampling) && text.startsWith('{') && text.contains("\"rendered\"")) {
@@ -227,8 +229,14 @@ void Ray::sampledView(QJsonObject view) {
     transfer = Transfer::Idle;
     if (!next.stay) return open(); // a newer explicit destination won
     const auto terrain = view.value("terrain");
-    if (view["scene"] != scene || !active.matches(view) || !validCamera(view) || !next.datum.matches(view) ||
-        (terrain.isObject() && !active.matches(terrain.toObject()))) {
+    // A timed-out light update may still have reached the renderer.
+    // Only the camera can be recovered from that exact outstanding tick.
+    const bool pending = pendingSun && view["epochSeconds"] == *pendingSun &&
+        view["sceneSerial"].toInteger() == sceneSerial && sceneSerial > 0 &&
+        view["epochScope"] == "primary-light-preview" && requested.epoch &&
+        view["sceneEpochSeconds"] == *requested.epoch && terrain.toObject()["epochSeconds"] == *pendingSun;
+    const bool matched = active.matches(view) && (!terrain.isObject() || active.matches(terrain.toObject()));
+    if (view["scene"] != scene || !(matched || pending) || !validCamera(view) || !next.datum.matches(view)) {
         retry = next.file;
         next = {};
         was = scene;
@@ -237,7 +245,7 @@ void Ray::sampledView(QJsonObject view) {
     }
     // The new scene owns its physical epoch and terrain. timeSeconds and
     // paused are local track state, independent of the physical clock.
-    for (const auto key : {"scene","epochSeconds","terrain"}) view.remove(key);
+    for (const auto key : {"scene","epochSeconds","terrain","sceneSerial","epochScope","sceneEpochSeconds"}) view.remove(key);
     // Preserve just the datum for Ray to validate against the new scene.
     const auto radius = terrain.toObject().value("referenceRadiusM");
     if (radius.isDouble()) view["terrain"] = QJsonObject{{"referenceRadiusM",radius}};
@@ -255,6 +263,8 @@ QJsonObject Ray::loading() const {
     return since.isValid() ? QJsonObject{{"of", QFileInfo(scene).completeBaseName()}, {"for", since.elapsed()}} : QJsonObject();
 }
 void Ray::begin(const QString& file, SessionClock clock) {
+    pendingSun.reset();
+    sceneSerial = 0;
     requested = clock;
     if (!since.isValid()) since.start();
     // Keep the last accepted file while a replacement is being probed.
@@ -323,6 +333,7 @@ QString Ray::run(const QString& typed) {
     said_ = Nothing; // what comes now answers this
     const auto [args, wrong] = told().words.parse(typed);
     if (!wrong.isEmpty()) return wrong;
+    if (args[0] == "epoch-sun") return "Use clock play to keep the session and Ray at the same instant.";
     if (transferring()) {
         // A script must observe the new camera, including the asynchronous
         // interval before its scene command can be sent.
@@ -460,7 +471,11 @@ bool Ray::walks(const QString& program) {
 }
 
 bool Ray::knows(const QString& word) { return word == "scene" || told().words.knows(word); }
-QStringList Ray::words() { return told().words.names(); }
+QStringList Ray::words() {
+    auto names = told().words.names();
+    names.removeAll("epoch-sun"); // private transport, advertised by the standalone viewer
+    return names;
+}
 QString Ray::help(const QString& about) { return about.isEmpty() && words().isEmpty() ? silent().trimmed() : told().words.help(about); }
 QString Ray::silent() { return told().silent; }
 
@@ -499,4 +514,33 @@ std::pair<std::string, std::vector<std::string>> Ray::complete(const std::string
     for (const auto& name : fit)
         while (!name.startsWith(common)) common.chop(1);
     return {(before + common).toStdString(), common == start ? offers() : std::vector<std::string>()};
+}
+
+bool Ray::previewSun(qint64 id, SessionClock before, SessionClock after, const QJsonObject& sun) {
+    if (!running() || !ready || transferring() || since.isValid() || !next.file.isEmpty() ||
+        sceneSerial <= 0 || active != before || !before.epoch || !after.epoch) return false;
+    QJsonArray command{"epoch-sun",id,sceneSerial,*before.epoch,*after.epoch};
+    for (const auto key : {"towardWorld","color"}) {
+        const auto values = sun[key].toArray();
+        if (values.size() != 3) return false;
+        for (const auto v : values) command.append(v);
+    }
+    for (const auto key : {"intensity","ambient","radiusDeg"}) command.append(sun[key]);
+    for (qsizetype i = 5; i < command.size(); ++i)
+        if (!command[i].isDouble() || !std::isfinite(command[i].toDouble())) return false;
+    pendingSun = after.epoch;
+    tell(command);
+    return true;
+}
+
+bool Ray::confirmSun(const QJsonObject& view, SessionClock target, const SurfaceDatum& datum) {
+    if (!running() || !ready || transferring() || since.isValid() || view["scene"] != scene ||
+        view["frame"] != "world" || !datum.matches(view) || !requested.epoch ||
+        view["sceneEpochSeconds"] != *requested.epoch || pendingSun != target.epoch ||
+        sceneSerial <= 0 || view["sceneSerial"].toInteger() != sceneSerial ||
+        view["epochScope"] != "primary-light-preview" || !validCamera(view) || !target.matches(view) ||
+        !target.matches(view["terrain"].toObject())) return false;
+    active = target;
+    pendingSun.reset();
+    return true;
 }

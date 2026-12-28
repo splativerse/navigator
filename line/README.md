@@ -145,6 +145,21 @@ Speed and running state last only for this session. Browsing alone never
 overwrites a rendered checkpoint. Unsupported views and crossings retain
 the existing paused clock.
 
+### Preview surface illumination in Ray
+
+At a paused physical instant with a supported single-light scene open,
+try `clock speed 3600` followed by `clock play`. A motion event carries
+the graph sample and the matching completed frame in `applied`. Its
+`primary-light-preview` scope identifies a partial update. The primary
+light and anchored sea phases change while distant geometry and thermal
+inputs retain their loaded values. You can inspect graph sites while
+playing. Live surveys and movement between systems require a full scene.
+
+Use `clock pause` to load that scene at the last confirmed observation.
+Wait for the viewer to restore the camera before surveying. After a failed
+update the same command resolves the last confirmed time. Quitting in
+preview leaves the previous checkpoint intact.
+
 ### Change the physical time in Ray
 
 A change asks the provider for updated positions and light directions.
@@ -591,7 +606,10 @@ for the report to finish. Each run creates a new file in
 The `survey` event contains the body ID, system, host, live camera,
 terrain samples, `reliefM`, `clearanceM`, graph properties, provider notes
 and absolute `report` path. Relief spans the five sampled heights. Camera
-clearance uses static water or ground. The report separates measurements
+clearance uses static water or filtered ground. Read `terrain.walkSupport`
+for physical contact, including its source and eye clearance. Over water
+`terrain.center.waves` gives the submitted displacement and slopes, with
+a status explaining missing wave data. The report separates measurements
 of the rendered terrain from body-wide graph estimates. Generated scenes
 can use substitute terrain and a different reference radius.
 

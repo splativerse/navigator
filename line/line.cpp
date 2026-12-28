@@ -119,14 +119,13 @@ Line::Line() {
              }
              return all;
          }},
-        {"clock", "clock [set SECONDS | reset | speed RATE | play | pause]", "Set a physical instant or reset to authored lighting. Without Ray, play at RATE simulated seconds per second (0 < RATE <= 1000000). Pause before travel or changing systems.",
+        {"clock", "clock [set SECONDS | reset | speed RATE | play | pause]", "Play at RATE simulated seconds per second (0 < RATE <= 1000000). With Ray, set an epoch first to preview primary lighting. Pause to resolve the full scene before survey or travel.",
          [](const QStringList&) { return Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
              if (w.value(1) == "speed") {
-                 if (ray && ray->running()) return "Close the Ray window before configuring clock playback.";
                  if (w.size() != 3 || !playback.setSpeed(w[2].toDouble()))
                      return "Use clock speed RATE with a positive rate up to 1000000.";
-                 if (clockChanged) clockChanged();
+                 if (clockChanged) clockChanged({});
              } else if (w.size() != 1) return "Wait for system startup to finish before setting the clock.";
              said = clockText();
              return {};
@@ -1233,11 +1232,13 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
         return true;
     }
     auto trouble = whole(all);
-    if (playback.running() && trouble.isEmpty()) {
+    if ((playback.running() || preview) && trouble.isEmpty()) {
         // These requests can change the catalogue or start a renderer.
         // Check after command expansion so shortcuts get the same guard.
         static const QStringList blocked{"go","near","cross","seed","load","state","undo","sort","ray"};
-        if (blocked.contains(all.first()) || (!find(all.first()) && Ray::knows(all.first())) ||
+        if (preview && all.first() == "survey")
+            trouble = "Run clock pause to resolve the full scene before measuring it.";
+        else if (blocked.contains(all.first()) || (!find(all.first()) && Ray::knows(all.first())) ||
             (all.first() == "clock" && (all.value(1) == "set" || all.value(1) == "reset")))
             trouble = "Run clock pause before changing systems, editing the graph, setting time or opening Ray.";
     }

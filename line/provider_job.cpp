@@ -21,14 +21,27 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
         refusal = line.clockBlocked();
         if (words.size() == 2 && words[1] == "play") {
             if (!line.places) refusal = "Clock playback requires a provider for moving positions.";
-            else if (line.ray && line.ray->running())
-                refusal = "Clock playback requires browsing without Ray. Close the Ray window first.";
+            else if (line.preview && !line.playback.running())
+                refusal = "Run clock pause to resolve the interrupted preview first.";
+            else if (line.ray && line.ray->running()) {
+                if (!Ray::knows("epoch-sun") || !Ray::knows("restore-view") || !Ray::knows("view-sample"))
+                    refusal = "This renderer supports clock playback only while browsing without Ray.";
+                else if (!line.clock.epoch)
+                    refusal = "Run clock set 0 and wait for the physical scene before playing.";
+                else if (line.previewSun(line.shown).isEmpty() || line.world.ground.isEmpty() ||
+                         line.world.lights.size() != 1 || !line.world.lights.first().toObject().contains("previewSun"))
+                    refusal = "This view lacks a single resolved surface light. Browse without Ray to play time.";
+                else if (line.ray->sceneSerial <= 0)
+                    refusal = "Wait for the first camera sample before playing.";
+            }
         }
         staged.playback = line.playback;
+        staged.preview = line.preview;
     }
     if (words.first() == "tool") {
         staged.tools = line.tools;
-        sessionSnapshot = session;
+        if (!line.preview) sessionSnapshot = session;
+        else sessionSnapshot["clock"] = line.clockState();
         if (!line.lastSite.isEmpty()) sessionSnapshot["site"] = line.lastSite;
         return;
     }
@@ -97,7 +110,7 @@ bool ProviderJob::finish(Line& line, const QString& from, const QString& pane, c
     if (line.playback.running() && words == QStringList{"clock","pause"} && (cancelled || !refusal.isEmpty())) {
         // A failed final query still stops the timer at the last known instant.
         line.playback.pause();
-        if (line.clockChanged) line.clockChanged();
+        if (line.clockChanged) line.clockChanged({});
         refusal += " Clock paused at the last completed sample.";
     }
     // Publication is the commit point. An interrupt arriving after the
@@ -111,20 +124,32 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     if (verb == "clock") {
         if (const auto why = line.clockBlocked(); !why.isEmpty()) return why;
         const bool play = words[1] == "play", pause = words[1] == "pause";
-        if (play && line.ray && line.ray->running()) return "Close the Ray window before clock playback.";
-        const bool switching = play ? !line.playback.running() : pause && line.playback.running();
+        const bool switching = play ? !line.playback.running() : pause && (line.playback.running() || line.preview);
         if (staged.clock == line.clock && !switching) {
             said = line.clockText();
             return {};
         }
-        if (!staged.shown.isEmpty() && staged.world.datum != line.world.datum)
+        if (!play && !staged.shown.isEmpty() && staged.world.datum != line.world.datum)
             return "Changing time would change the terrain reference. Ray kept its current scene and clock.";
         const auto was = line.json();
-        if (play) line.playback.play(*staged.clock.epoch);
+        if (play) {
+            line.preview = !staged.shown.isEmpty();
+            line.playback.play(*staged.clock.epoch);
+        }
         if (pause) line.playback.pause();
+        if (pause && staged.shown.isEmpty()) line.preview = false;
         line.adoptSample(staged);
+        if (pause && line.preview) {
+            // A lost receipt can leave the viewer ahead of the last
+            // observation. Rebuild even when the filenames match.
+            line.resolvingPreview = std::move(staged.world);
+            const auto& scene = *line.resolvingPreview;
+            line.ray->show(scene.file,line.goal(),true,line.clock,scene.datum);
+            said = "Resolving the full scene at the last confirmed preview frame.";
+            return {};
+        }
         said = line.clockText();
-        if (!staged.shown.isEmpty()) line.follow(std::move(staged.world));
+        if (!play && !staged.shown.isEmpty()) line.follow(std::move(staged.world));
         line.publishChanges(was);
         return {};
     }
@@ -178,14 +203,26 @@ QString Line::clockBlocked() const {
     return {};
 }
 
+void Line::previewLoaded(const QString& status) {
+    if (!resolvingPreview) return;
+    auto full = std::exchange(resolvingPreview, {});
+    if (status != "shows" && status != "restore failed") return;
+    // If camera restoration failed the new scene still loaded. The
+    // observer separately keeps the previous confirmed checkpoint.
+    world = std::move(*full);
+    preview = false;
+    if (clockChanged) clockChanged({});
+}
+
 QString Line::prepareClock(const QStringList& words, QString& said) {
     SessionClock wanted;
     if (words.size() == 2 && words[1] == "play") {
         if (playback.running()) return {};
         wanted.epoch = clock.epoch.value_or(0);
     } else if (words.size() == 2 && words[1] == "pause") {
-        if (!playback.running()) return {};
-        wanted.epoch = std::min(1e12, playback.requested());
+        if (preview) wanted = clock; // resolve the last frame the observer actually saw
+        else if (playback.running()) wanted.epoch = std::min(1e12, playback.requested());
+        else return {};
     } else if (words.size() == 3 && words[1] == "set") {
         bool ok = false;
         const double seconds = words[2].toDouble(&ok);
@@ -195,7 +232,7 @@ QString Line::prepareClock(const QStringList& words, QString& said) {
         return "Use clock, clock set SECONDS, clock reset, clock speed RATE, clock play or clock pause.";
     }
     said = wanted.text();
-    if (clock == wanted) return {};
+    if (clock == wanted && !preview) return {};
     clock = wanted;
     if (places) {
         if (const auto why = places(*this, data()); !why.isEmpty()) return why;
@@ -207,24 +244,29 @@ QString Line::prepareClock(const QStringList& words, QString& said) {
     return {};
 }
 
-void Line::adoptSample(Line& staged) {
+void Line::adoptSample(Line& staged, const QJsonObject& frame) {
     worlds = std::move(staged.worlds);
     debris = std::move(staged.debris);
     positions = std::move(staged.positions);
     illumination = std::move(staged.illumination);
     placeNotes = std::move(staged.placeNotes);
     clock = staged.clock;
-    if (clockChanged) clockChanged();
+    if (clockChanged) clockChanged(frame);
 }
 
 QJsonObject Line::clockState() const {
     auto state = clock.json();
+    if (preview) state["scope"] = "primary-light-preview";
     if (playback.running()) state["paused"] = false;
     if (playback.running() || playback.speed() != 1) state["speed"] = playback.speed();
     return state;
 }
 
 QString Line::clockText() const {
+    if (preview) return QString::number(clock.epoch.value_or(0),'g',12) +
+        (playback.running() ? " s · playing" : " s · stopped") +
+        " · primary light preview · speed " + QString::number(playback.speed(),'g',12) +
+        " · clock pause resolves the full scene";
     if (!playback.running() && playback.speed() == 1) return clock.text();
     const auto seconds = QString::number(clock.epoch.value_or(0),'g',12);
     return seconds + (playback.running() ? " s · playing" : clock.epoch ? " s · paused · physical epoch" : " s · paused · authored lighting")
@@ -234,5 +276,5 @@ QString Line::clockText() const {
 void Line::adoptClock(SessionClock next) {
     if (next == clock) return;
     clock = next;
-    if (clockChanged) clockChanged();
+    if (clockChanged) clockChanged({});
 }

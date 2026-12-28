@@ -7,13 +7,23 @@
 #include "ray.h"
 
 SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, const QString& directory) : runner(QDir(directory)) {
+    frameLimit.setSingleShot(true);
+    frameLimit.setInterval(8000);
+    frameLimit.callOnTimeout([this] {
+        if (auto finish = std::exchange(awaitingFrame, {})) finish({});
+    });
+    ray.epochReply = [this](const QJsonObject& reply) {
+        if (!awaitingFrame || reply["requestId"].toInteger() != frameRequest) return;
+        frameLimit.stop();
+        std::exchange(awaitingFrame, {})(reply);
+    };
     ticks.setInterval(250);
     ticks.setTimerType(Qt::PreciseTimer);
     ticks.callOnTimeout([this,&line] { sampleClock(line); });
     line.suspend = [this,&line](const QString& text,const QString& from,const QString& pane,bool script) {
         const auto command = text.simplified().section(' ',0,0);
         if (stopping) return true;
-        if (worker) {
+        if (worker || awaitingFrame) {
             // Interactive help and exit must remain usable. A piped script
             // keeps strict order, including a final quit after its commands.
             if (!script && (text.simplified() == "clock" || command == "help" || command == "man" || command == "quit" ||
@@ -30,7 +40,7 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, con
         return true;
     };
     line.interrupt = [this] { cancelProvider(); };
-    runner.occupied = [this] { return bool(worker); };
+    runner.occupied = [this] { return bool(worker) || bool(awaitingFrame); };
     runner.interrupt = [this] { if (waiting == Work::Provider) cancelProvider(); };
     line.submit = [this,&line,&session](const QStringList& words, const QString& from, const QString& pane, const QString& typed) {
         if (!ProviderJob::needed(line,words)) return false;
@@ -109,6 +119,10 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, con
 }
 
 void SessionPrograms::cancelProvider() {
+    if (awaitingFrame) {
+        frameLimit.stop();
+        return std::exchange(awaitingFrame,{})({{"reason","Preview interrupted."}});
+    }
     if (!worker) return;
     cancelled = true;
     worker->requestInterruption();
@@ -117,6 +131,8 @@ void SessionPrograms::cancelProvider() {
 void SessionPrograms::shutdown() {
     stopping = true;
     ticks.stop();
+    frameLimit.stop();
+    awaitingFrame = {};
     if (!worker) return;
     cancelProvider();
     worker->wait();
@@ -126,7 +142,7 @@ void SessionPrograms::shutdown() {
 void SessionPrograms::drain(Line& line) {
     // A phase change can release browsing commands and leave others queued.
     // Retry each pending command at most once on this pass.
-    for (auto left = held.size(); left > 0 && !held.isEmpty() && !runner.blocking() && !worker && !stopping; --left) {
+    for (auto left = held.size(); left > 0 && !held.isEmpty() && !runner.blocking() && !worker && !awaitingFrame && !stopping; --left) {
         const auto input = held.dequeue();
         line.take(input.text,input.from,input.pane,input.script);
         if (!worker) line.flushFollow();
@@ -146,5 +162,9 @@ void SessionPrograms::completed(Work kind, const QString& failure) {
 }
 
 void SessionPrograms::rendererFailed(const QString& why) {
+    if (awaitingFrame) {
+        frameLimit.stop();
+        std::exchange(awaitingFrame,{})({{"reason",why}});
+    }
     if (runner.awaiting() && waiting==Work::None) runner.failed(why);
 }

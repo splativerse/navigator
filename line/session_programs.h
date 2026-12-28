@@ -1,6 +1,7 @@
 #pragma once
 #include "automation.h"
 #include <QThread>
+#include <QJsonObject>
 #include <QTimer>
 #include <memory>
 class Line;
@@ -29,7 +30,9 @@ private:
     QString pending;
     std::unique_ptr<QThread> worker;
     bool dispatching = false, cancelled = false, stopping = false;
-    QTimer ticks;
+    QTimer ticks, frameLimit;
+    qint64 frameRequest = 0;
+    std::function<void(const QJsonObject&)> awaitingFrame;
     void sampleClock(Line& line);
     void cancelProvider();
     Work waiting = Work::None;
