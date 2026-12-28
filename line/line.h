@@ -7,7 +7,7 @@
 #include "ray.h"
 #include "settings.h"
 #include "session_controls.h"
-#include "session_clock.h"
+#include "clock_playback.h"
 #include "session_log.h"
 #include "session_tools.h"
 #include <QJsonArray>
@@ -36,6 +36,10 @@ class Line {
     friend class Survey;
   public:
     SessionClock clock;
+    ClockPlayback playback;
+    QJsonObject clockState() const;
+    QString clockText() const;
+    void adoptSample(Line& staged);
     QStringList systemParts; // optional generator parts, fixed for the session
     std::function<void()> clockChanged;
     QJsonObject debris; // bounded member samples by belt, separate from catalogue rows

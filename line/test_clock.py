@@ -1,6 +1,7 @@
-"""Paused simulation time is independent of Ray tracks and flight duration."""
+"""Browsing and paused simulation time are independent of Ray tracks and flight duration."""
 import base64
 import json
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -47,6 +48,8 @@ with TemporaryDirectory() as tmp:
         client = Visitor(host.folder / "s", "one")
         client.send("go p12 orbit")
         loaded(client)
+        client.send("clock play")
+        until(lambda: any("without Ray" in r for r in all_of(client.heard(), "refused")), "play started with Ray")
         client.send("clock set -321")
         client.send("ray barrier pose-check")
         loaded(client, 2)
@@ -68,7 +71,7 @@ with TemporaryDirectory() as tmp:
             ray.send("@observer " + json.dumps(dict(sample, epochSeconds=seconds) if seconds is not None else sample))
         poses = until(lambda: [s for s in changed(client.heard(), "session") if "pose" in s], "missing pose")
         assert len(poses) == 1 and poses[0]["clock"] == clock(-321) and poses[0]["pose"]["epochSeconds"] == -321
-        finish(host, client)
+        finish(host, client, 1)  # Play was refused while Ray was running.
 
     path, = (root / "profile").glob("sessions/*/session.json")
     saved = json.loads(path.read_bytes())
@@ -244,3 +247,71 @@ else:
             assert '["scene",' not in host.read("ray.in")
             finish(host, client, status=1)
         assert path.read_bytes() == saved
+
+# Active browsing shares only completed snapshots. A second client can join
+# mid-play and pause. The next site query runs at that exact physical epoch.
+invalid = script("clock speed nan\nclock speed 0\nclock speed -2\nclock speed 1000001\n", code=1)
+assert len(all_of(invalid, "refused")) == 4 and not changed(invalid, "session")
+with TemporaryDirectory() as tmp:
+    with viewer(Path(tmp) / "browse", "--no-session", system="3") as host:
+        client = Visitor(host.folder / "s", "owner")
+        client.send("clock speed 2000")
+        client.send("clock play")
+        until(lambda: len(changed(client.heard(), "motion")) >= 2, "no browsing samples")
+        samples = changed(client.heard(), "motion")
+        a, b = samples[:2]
+        assert 0 < a["clock"]["seconds"] < b["clock"]["seconds"]
+        assert a["positions"]["p1"] != b["positions"]["p1"]
+        assert a["debris"]["b2"]["members"][0] != b["debris"]["b2"]["members"][0]
+        for sample in samples:
+            stamp = sample["clock"]
+            assert stamp["explicit"] and not stamp["paused"] and stamp["speed"] == 2000
+            assert stamp["seconds"] == sample["illumination"]["p1"][0]["epochSeconds"] == sample["debris"]["b2"]["seconds"]
+        # Only the initial switch to physical time sends whole catalogue rows.
+        assert len(changed(client.heard(), "bodies")) <= 1
+        late = Visitor(host.folder / "s", "second")
+        now = until(late.heard, "second client did not connect")[0]["now"]
+        assert now["session"]["clock"]["seconds"] == now["debris"]["b2"]["seconds"] >= b["clock"]["seconds"]
+        client.link.close()
+        late.send("go p1 orbit")
+        late.send("seed 190")
+        until(lambda: len([r for r in all_of(late.heard(), "refused") if "clock pause" in r]) == 2, "unguarded transition")
+        late.send("clock speed 50")
+        late.send("clock pause")
+        late.send("site p1 3 -4")
+        site = until(lambda: next((e["details"]["site"] for e in all_of(late.heard(), "entry")
+                                   if "site" in e.get("details", {})), None), "missing site")
+        last = changed(late.heard(), "session")[-1]["clock"]
+        assert last["paused"] and last["speed"] == 50 and last["seconds"] >= now["session"]["clock"]["seconds"]
+        assert last == site["clock"] and last["seconds"] == site["sample"]["seconds"]
+        time.sleep(.35)
+        assert changed(late.heard(), "session")[-1]["clock"] == last and not host.pids("ray")
+        finish(host, late, 1)
+
+# A deliberately slow provider replies with an obsolete sample. The control
+# socket remains responsive and the session never publishes the stale epoch.
+with TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    provider = folder / "delayed"
+    provider.write_text(f'''#!/usr/bin/env python3
+import os, pathlib, sys, time
+args = sys.argv[1:]
+path = {str(BODIES / "build/bin/looks")!r}
+epoch = next((a for a in args if a.startswith("--epoch=")), None)
+if epoch and float(epoch.split("=")[1]) > 0:
+    pathlib.Path(__file__).with_suffix(".wait").touch()
+    time.sleep(.6)
+    args[args.index(epoch)] = "--epoch=0"
+os.execv(path, [path, *args])
+''')
+    provider.chmod(0o700)
+    with viewer(folder / "stale", "--looks", provider) as host:
+        client = Visitor(host.folder / "s", "owner")
+        client.send("clock play")
+        until(provider.with_suffix(".wait").exists, "sample did not start")
+        client.send("clock")
+        until(lambda: any("Clock paused" in reason for reason in all_of(client.heard(), "refused")), "stale reply accepted")
+        events = client.heard()
+        assert len([s for s in all_of(events, "said") if "playing" in s]) == 2
+        assert not changed(events, "motion") and changed(events, "session")[-1]["clock"] == clock(0)
+        finish(host, client, 1)

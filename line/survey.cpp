@@ -223,7 +223,7 @@ bool Survey::receive(const QJsonObject& sample) {
         refuse("The sample does not match the current body.");
         return true;
     }
-    if (report["clock"] != line.clock.json() || !line.clock.matches(camera) || !line.clock.matches(terrain)) {
+    if (report["clock"] != line.clockState() || !line.clock.matches(camera) || !line.clock.matches(terrain)) {
         refuse("The survey and Ray have different simulation times. Wait for the scene to load.");
         return true;
     }

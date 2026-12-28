@@ -2,7 +2,7 @@
 
 bool ProviderJob::needed(const Line& line, const QStringList& words) {
     const auto& command = words.first();
-    if (command == "clock") return words.size() > 1;
+    if (command == "clock") return words.size() > 1 && words[1] != "speed";
     if (command == "site") return true;
     if (command == "tool") return words.size() > 1;
     if (command == "cross") return line.crossing && line.signsOf && Ray::knows("pose") &&
@@ -17,7 +17,15 @@ bool ProviderJob::needed(const Line& line, const QStringList& words) {
 ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject& session) : words(std::move(input)) {
     staged.clock = line.clock;
     staged.systemParts = line.systemParts;
-    if (words.first() == "clock") refusal = line.clockBlocked();
+    if (words.first() == "clock") {
+        refusal = line.clockBlocked();
+        if (words.size() == 2 && words[1] == "play") {
+            if (!line.places) refusal = "Clock playback requires a provider for moving positions.";
+            else if (line.ray && line.ray->running())
+                refusal = "Clock playback requires browsing without Ray. Close the Ray window first.";
+        }
+        staged.playback = line.playback;
+    }
     if (words.first() == "tool") {
         staged.tools = line.tools;
         sessionSnapshot = session;
@@ -86,6 +94,12 @@ void ProviderJob::prepare() {
 }
 
 bool ProviderJob::finish(Line& line, const QString& from, const QString& pane, const QString& typed, bool cancelled, bool moreEdits) {
+    if (line.playback.running() && words == QStringList{"clock","pause"} && (cancelled || !refusal.isEmpty())) {
+        // A failed final query still stops the timer at the last known instant.
+        line.playback.pause();
+        if (line.clockChanged) line.clockChanged();
+        refusal += " Clock paused at the last completed sample.";
+    }
     // Publication is the commit point. An interrupt arriving after the
     // rename must not report a successful export as cancelled.
     return line.finish(words, from, pane, typed, cancelled && !output.published ? "Command cancelled." : refusal,
@@ -96,17 +110,20 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     const auto& verb = words.first();
     if (verb == "clock") {
         if (const auto why = line.clockBlocked(); !why.isEmpty()) return why;
-        said = result;
-        if (staged.clock == line.clock) return {};
+        const bool play = words[1] == "play", pause = words[1] == "pause";
+        if (play && line.ray && line.ray->running()) return "Close the Ray window before clock playback.";
+        const bool switching = play ? !line.playback.running() : pause && line.playback.running();
+        if (staged.clock == line.clock && !switching) {
+            said = line.clockText();
+            return {};
+        }
         if (!staged.shown.isEmpty() && staged.world.datum != line.world.datum)
             return "Changing time would change the terrain reference. Ray kept its current scene and clock.";
         const auto was = line.json();
-        line.adoptClock(staged.clock);
-        line.worlds = std::move(staged.worlds);
-        line.debris = std::move(staged.debris);
-        line.positions = std::move(staged.positions);
-        line.illumination = std::move(staged.illumination);
-        line.placeNotes = std::move(staged.placeNotes);
+        if (play) line.playback.play(*staged.clock.epoch);
+        if (pause) line.playback.pause();
+        line.adoptSample(staged);
+        said = line.clockText();
         if (!staged.shown.isEmpty()) line.follow(std::move(staged.world));
         line.publishChanges(was);
         return {};
@@ -163,13 +180,19 @@ QString Line::clockBlocked() const {
 
 QString Line::prepareClock(const QStringList& words, QString& said) {
     SessionClock wanted;
-    if (words.size() == 3 && words[1] == "set") {
+    if (words.size() == 2 && words[1] == "play") {
+        if (playback.running()) return {};
+        wanted.epoch = clock.epoch.value_or(0);
+    } else if (words.size() == 2 && words[1] == "pause") {
+        if (!playback.running()) return {};
+        wanted.epoch = std::min(1e12, playback.requested());
+    } else if (words.size() == 3 && words[1] == "set") {
         bool ok = false;
         const double seconds = words[2].toDouble(&ok);
         if (!ok || !SessionClock::valid(seconds)) return "Use finite seconds from -1e12 to 1e12.";
         wanted.epoch = seconds;
     } else if (words.size() != 2 || words[1] != "reset") {
-        return "Use clock, clock set SECONDS or clock reset.";
+        return "Use clock, clock set SECONDS, clock reset, clock speed RATE, clock play or clock pause.";
     }
     said = wanted.text();
     if (clock == wanted) return {};
@@ -182,6 +205,30 @@ QString Line::prepareClock(const QStringList& words, QString& said) {
         if (!world.refused.isEmpty()) return world.refused;
     }
     return {};
+}
+
+void Line::adoptSample(Line& staged) {
+    worlds = std::move(staged.worlds);
+    debris = std::move(staged.debris);
+    positions = std::move(staged.positions);
+    illumination = std::move(staged.illumination);
+    placeNotes = std::move(staged.placeNotes);
+    clock = staged.clock;
+    if (clockChanged) clockChanged();
+}
+
+QJsonObject Line::clockState() const {
+    auto state = clock.json();
+    if (playback.running()) state["paused"] = false;
+    if (playback.running() || playback.speed() != 1) state["speed"] = playback.speed();
+    return state;
+}
+
+QString Line::clockText() const {
+    if (!playback.running() && playback.speed() == 1) return clock.text();
+    const auto seconds = QString::number(clock.epoch.value_or(0),'g',12);
+    return seconds + (playback.running() ? " s · playing" : clock.epoch ? " s · paused · physical epoch" : " s · paused · authored lighting")
+           + " · speed " + QString::number(playback.speed(),'g',12);
 }
 
 void Line::adoptClock(SessionClock next) {

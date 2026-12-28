@@ -68,7 +68,19 @@ void Link::hear() {
             for (const auto& e : now["entries"].toArray())
                 if (e.toObject()["by"].toString().isEmpty()) history << written(e.toObject());
         }
-        if (const auto key = o["changed"].toString(); !key.isEmpty()) now[key] = o["to"];
+        if (const auto key = o["changed"].toString(); key == "motion") {
+            const auto motion = o["to"].toObject();
+            now["illumination"] = motion["illumination"];
+            now["debris"] = motion["debris"];
+            const auto positions = motion["positions"].toObject();
+            auto bodies = now["bodies"].toArray();
+            for (auto item : bodies) {
+                auto row = item.toObject();
+                const auto place = positions.value(row["id"].toString());
+                if (place.isObject()) row["place"] = place, item = row;
+            }
+            now["bodies"] = bodies;
+        } else if (!key.isEmpty()) now[key] = o["to"];
         if (o.contains("now") || o["changed"] == "bodies" || o["changed"] == "seed" ||
             (o["changed"] == "plates" && portraitImage.isNull())) portraitId.clear();
         if (o["changed"] == "selection") now["spot"] = o["spot"].toString();
@@ -302,7 +314,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
     });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
-        if (o.contains("now") || key == "at" || key == "illumination" || key == "settings") {
+        if (o.contains("now") || key == "at" || key == "illumination" || key == "motion" || key == "settings") {
             const auto& now = this->link.now;
             const auto sources = now["illumination"].toObject()[now["at"].toString()].toArray();
             page->ball.illumination(now["settings"].toObject()["night"] == "on" ? sources : QJsonArray{});

@@ -1,6 +1,7 @@
 #pragma once
 #include "automation.h"
 #include <QThread>
+#include <QTimer>
 #include <memory>
 class Line;
 class Ray;
@@ -28,6 +29,8 @@ private:
     QString pending;
     std::unique_ptr<QThread> worker;
     bool dispatching = false, cancelled = false, stopping = false;
+    QTimer ticks;
+    void sampleClock(Line& line);
     void cancelProvider();
     Work waiting = Work::None;
 };

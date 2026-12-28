@@ -95,7 +95,7 @@ as `unknown`. Zero and false remain values.
 
 ### Inspect a physical instant
 
-`clock` reports the paused session time. Use a body with a known day and
+`clock` reports the latest completed sample. Use a body with a known day and
 compare two times from the same place.
 
 ```text
@@ -111,6 +111,35 @@ values work from −10¹² through 10¹². At explicit zero the provider uses
 its reference meridian. Reset restores the authored lighting chosen for
 each view. The clock stays paused as you fly. Ray animation tracks and
 recording time advance separately.
+
+### Play time while browsing
+
+Open Spatial in a session without a running Ray window. For example,
+start `./build/bin/ray_line 3 --navigator`, select the second debris belt
+and try these commands.
+
+```text
+at b2
+clock speed 100000
+clock play
+```
+
+The bottom status line shows the latest sampled seconds and speed. The
+rate counts simulation seconds per elapsed second. Use any finite positive
+rate up to 1,000,000. Changing the speed keeps the requested time continuous.
+Playback starts at the current explicit instant or selects physical zero
+when leaving authored lighting. It samples at most four times per second,
+so high rates can skip entire orbits. The provider skips missed updates
+while a command is using the worker. A failed sample pauses at the last
+confirmed time.
+
+Run `clock pause` to resolve one final instant. You can now open Ray or
+change the system. Pause first before editing, resetting or setting time.
+Speed and running state last only for this session. Browsing alone never
+overwrites a rendered checkpoint. Unsupported views and crossings retain
+the existing paused clock.
+
+### Change the physical time in Ray
 
 A change asks the provider for updated positions and light directions.
 Spatial uses the sampled positions. With a generated body open in Ray,
@@ -240,7 +269,8 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 | Word | What it does |
 | --- | --- |
 | `at BODY`, `up` | Focus Navigator on a body. Use `up` to return to its parent. |
-| `clock`, `clock set SECONDS`, `clock reset` | Read the paused clock, evaluate a physical instant or restore authored lighting. |
+| `clock`, `clock set SECONDS`, `clock reset` | Read the clock, evaluate a physical instant or restore authored lighting. |
+| `clock speed RATE`, `clock play`, `clock pause` | Advance time while browsing without Ray. Pause to commit the final instant before travel. |
 | `state BODY.PROPERTY VALUE` | Set a property and recalculate values that depend on it. |
 | `why BODY.PROPERTY` | Explain how a property was calculated. Use `why star.map`, `why p4.map` or `why p12.map` to inspect the Standpoint profile, layers and model limits. |
 | `snapshot [BODY] [> FILE]` | Add the current diagram to the history. Use `> FILE` to save a PNG. |
@@ -578,6 +608,15 @@ event. The default clock is `{"seconds":0,"paused":true}`. An explicit
 instant also includes `"explicit":true`. In that mode a live pose must
 report a matching `epochSeconds`. An earlier camera is discarded when
 the clock changes. Travel duration and animation tracks remain local.
+
+While browsing time advances, `session.clock` carries `paused: false`
+and `speed`. A configured non-default speed remains visible after pause.
+Apply each `changed: motion` event as one sample. Its `to` object holds
+`clock` and three fields keyed by body ID. Merge `positions` into the
+displayed `place` fields and replace `illumination` and `debris`. The
+provider supplies all three at the same instant. Fresh clients still
+receive complete rows in `now.bodies`. A site report keeps the epoch at
+which it was requested even if playback advances.
 
 When Ray supplies a live camera, `session.pose` includes `sample: live`,
 `scene`, `frame` (`world` or `scene`), `position`, `forward`, `up` and

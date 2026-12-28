@@ -142,8 +142,9 @@ OrbitsPane::OrbitsPane(Link& link, const Look& look) : link(link), look(look) {
         const auto key = o["changed"].toString();
         if (key == "seed") frameOnOpen.clear(), fresh = true, requestedLevel.reset(), moving.stop();
         if (key == "at" || key == "seed") highlight({});
-        if (o.contains("now") || key == "at" || key == "bodies" || key == "debris" || key == "seed" || key == "neighborhood" || key == "signs") soon.start();
-        if (key == "plates" || key == "passing" || key == "settings") update();
+        if (o.contains("now") || key == "at" || key == "bodies" || key == "debris" || key == "motion" || key == "seed" || key == "neighborhood" || key == "signs") soon.start();
+        if (key == "plates" || key == "passing" || key == "settings" ||
+            (key == "session" && !o["to"].toObject().contains("pose"))) update();
     });
 }
 
@@ -1190,8 +1191,14 @@ void OrbitsPane::paintEvent(QPaintEvent*) {
     controls(g);
     const bool stars = std::any_of(signs.begin(), signs.end(), [](const Sign& s) { return s.made; });
     const bool known = std::all_of(bodies.begin(), bodies.end(), [](const Body& b) { return b.parent.isEmpty() || b.path.known; });
-    const QString made = !known ? "Some orbits lack positions or orientations" :
+    const auto time = link.now["session"].toObject().value("clock").toObject();
+    QString made = !known ? "Some orbits lack positions or orientations" :
         QString("Generated positions and orientations") + (stars ? "  /  sampled neighbours" : "");
+    if (!time["paused"].toBool(true)) {
+        const auto label = QString("Playing  %1 s  /  speed %2").arg(time["seconds"].toDouble(),0,'g',10)
+                                                           .arg(time["speed"].toDouble(),0,'g',8);
+        made = !known ? label + "  /  " + made : label;
+    }
     g.setPen(thin), g.drawText(QPointF(24, height() - 16), made);
     const auto measure = now.mix > .99 ? scope::distance(metresAcross()) + " across  /  cell " + card::rounded(real) + (planet ? " km" : " au") : QString();
     const double from_ = width() - 20 - 90. * big - letter.horizontalAdvance(measure);

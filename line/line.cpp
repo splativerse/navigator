@@ -119,13 +119,18 @@ Line::Line() {
              }
              return all;
          }},
-        {"clock", "clock [set SECONDS | reset]", "Inspect the paused session clock. Set seconds from the reality epoch or reset to authored lighting. Ray tracks have their own time.",
+        {"clock", "clock [set SECONDS | reset | speed RATE | play | pause]", "Set a physical instant or reset to authored lighting. Without Ray, play at RATE simulated seconds per second (0 < RATE <= 1000000). Pause before travel or changing systems.",
          [](const QStringList&) { return Ask{}; },
          [this](const QStringList& w, QString& said) -> QString {
-             if (w.size() != 1) return "Wait for system startup to finish before setting the clock.";
-             said = clock.text();
+             if (w.value(1) == "speed") {
+                 if (ray && ray->running()) return "Close the Ray window before configuring clock playback.";
+                 if (w.size() != 3 || !playback.setSpeed(w[2].toDouble()))
+                     return "Use clock speed RATE with a positive rate up to 1000000.";
+                 if (clockChanged) clockChanged();
+             } else if (w.size() != 1) return "Wait for system startup to finish before setting the clock.";
+             said = clockText();
              return {};
-         }, [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"set","reset"} : QStringList{}; }},
+         }, [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"set","reset","play","pause","speed"} : QStringList{}; }},
         {"site", "site BODY LAT LON [within METRES [filter METRES]]", "Inspect a point without moving Ray. Try site p12 31.5 N 14 W. Add within 100 to sample the center and four points 100 m away. The default terrain filter is 2 m. Use survey for the ground below Ray's camera.", which,
          [](const QStringList&, QString&) -> QString { return "Wait for system startup to finish before inspecting a site."; },
          [](const QStringList& w, const QString&) {
@@ -1227,7 +1232,15 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
         if (tell) tell({{"said", "Type quit yes to close the session and its windows."}, {"confirm", true}, {"from", from}});
         return true;
     }
-    const auto trouble = whole(all);
+    auto trouble = whole(all);
+    if (playback.running() && trouble.isEmpty()) {
+        // These requests can change the catalogue or start a renderer.
+        // Check after command expansion so shortcuts get the same guard.
+        static const QStringList blocked{"go","near","cross","seed","load","state","undo","sort","ray"};
+        if (blocked.contains(all.first()) || (!find(all.first()) && Ray::knows(all.first())) ||
+            (all.first() == "clock" && (all.value(1) == "set" || all.value(1) == "reset")))
+            trouble = "Run clock pause before changing systems, editing the graph, setting time or opening Ray.";
+    }
     if (const auto* word = find(all[0]); word && trouble.isEmpty())
         if (const auto next = word->missing(all); !next.question.isEmpty()) {
             if (from=="program") return false;

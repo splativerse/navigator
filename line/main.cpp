@@ -343,7 +343,11 @@ int main(int argc, char** argv) {
             if (session.clock.epoch && (id.isEmpty() || !session.clock.matches(o))) return unavailable;
             if (!o["places"].toArray().isEmpty()) worlds[id] = o["places"];
             if (o.contains("placeNotes")) notes[id] = o["placeNotes"];
-            if (o.contains("illumination")) lights[id] = o["illumination"];
+            if (o.contains("illumination")) {
+                for (const auto& light : o["illumination"].toArray())
+                    if (light.toObject().contains("epochSeconds") && !session.clock.matches(light.toObject())) return unavailable;
+                lights[id] = o["illumination"];
+            }
             const auto sample = o["debris"].toObject();
             if (sample["frame"] == "parent" && sample["seconds"] == session.clock.epoch.value_or(0)
                 && sample["members"].isArray() && sample["members"].toArray().size() <= 256)

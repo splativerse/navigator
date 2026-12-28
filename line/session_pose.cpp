@@ -23,11 +23,11 @@ void SessionPose::publish(const QJsonObject& next) {
     line.tell({{"changed","session"},{"to",state}});
 }
 
-SessionPose::SessionPose(Line& host) : line(host), state{{"clock", host.clock.json()}} {
+SessionPose::SessionPose(Line& host) : line(host), state{{"clock", host.clockState()}} {
     line.clockChanged = [this] { clear(); };
 }
 
-void SessionPose::clear() { publish({{"clock",line.clock.json()}}); }
+void SessionPose::clear() { publish({{"clock",line.clockState()}}); }
 
 bool SessionPose::receive(const QJsonObject& sample) {
     const auto scene = sample["scene"].toString();

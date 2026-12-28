@@ -179,7 +179,7 @@ bool Observer::sample(QJsonObject camera, bool final) {
 
 bool Observer::save(QJsonObject camera) {
     const auto actual = camera.take("scene").toString();
-    if (path.isEmpty() || actual.isEmpty() || !line.clock.matches(camera)) return false;
+    if (line.playback.running() || path.isEmpty() || actual.isEmpty() || !line.clock.matches(camera)) return false;
     const auto& source = line.departure ? line.departure->scene : line.world;
     QJsonObject anchor;
     if (source.file == actual && ray.scene==actual) {

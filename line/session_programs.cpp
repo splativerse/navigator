@@ -7,13 +7,16 @@
 #include "ray.h"
 
 SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, const QString& directory) : runner(QDir(directory)) {
+    ticks.setInterval(250);
+    ticks.setTimerType(Qt::PreciseTimer);
+    ticks.callOnTimeout([this,&line] { sampleClock(line); });
     line.suspend = [this,&line](const QString& text,const QString& from,const QString& pane,bool script) {
         const auto command = text.simplified().section(' ',0,0);
         if (stopping) return true;
         if (worker) {
             // Interactive help and exit must remain usable. A piped script
             // keeps strict order, including a final quit after its commands.
-            if (!script && (command == "help" || command == "man" || command == "quit" ||
+            if (!script && (text.simplified() == "clock" || command == "help" || command == "man" || command == "quit" ||
                             command == "exit" || command == "log" || (command == "run" && !restored))) return false;
         } else if (!line.startup.isEmpty()) {
             // Navigation and terminal input can arrive before there is a system.
@@ -44,6 +47,8 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, con
                 !held.isEmpty() && !held.head().script && edit(held.head().text.simplified().section(' ',0,0));
             const auto ok = job->finish(line,from,pane,typed,cancelled,moreEdits);
             if (!ok) line.flushFollow();
+            if (!line.playback.running()) ticks.stop();
+            else if (!ticks.isActive()) ticks.start();
             line.preparing = {};
             line.tell({{"changed","preparing"},{"to",line.preparing}});
             if (auto next = std::exchange(restored, {}); next && !next(ok)) return;
@@ -111,6 +116,7 @@ void SessionPrograms::cancelProvider() {
 
 void SessionPrograms::shutdown() {
     stopping = true;
+    ticks.stop();
     if (!worker) return;
     cancelProvider();
     worker->wait();
