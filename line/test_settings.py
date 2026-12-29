@@ -20,11 +20,19 @@ def the_file(folder):
     lines = at(folder, "set mode light\nset exposure eye -1\nset exposure fixed 2\nset mapping vegetation\nstate p12.mass 2\n")
     assert file.read_text().splitlines()[1:] == ["mode light", "exposure fixed 2", "mapping vegetation"], file.read_text()
     assert changed(lines, "settings")[-1] == {"mode": "light", "exposure": "fixed 2", "mapping": "vegetation"}
-    assert "Exposure: eye, -1 stop" in all_of(lines, "said") and "Exposure: fixed, 2 stops" in all_of(lines, "said") and "cannot draw other light" in "".join(all_of(lines, "said"))
+    assert "Exposure: eye, -1 stop" in all_of(lines, "said") and "Exposure: fixed, 2 stops" in all_of(lines, "said") and "Use whereami to check the active profile" in "".join(all_of(lines, "said"))
     # The next time it is there, and what a window sets by itself stands in no history.
     lines = at(folder, "set panes Figure Line\nset\n")
     assert "vegetation" in all_of(lines, "said")[-1] and all_of(lines, "line") == ["set"], lines
     assert not (folder / "mappings").exists()
+
+    def night():
+        listing = all_of(at(folder, "set\n"), "said")[-1]
+        return next(row.split()[-1] for row in listing.splitlines() if row.startswith("night "))
+
+    assert night() == "on"
+    at(folder, "set night off\n")
+    assert night() == "off"
 
     # Somebody edits it by hand. What is wrong is named, does not count, and stays.
     mine = "# mine\n\nmode drak\nmode dark   # at night\ncolour red\nexposure eye 99\nmapping vegetation\nmode light\npanes Figure Line\n"
@@ -153,7 +161,7 @@ def a_window(folder):
         one = Navigator(folder)
         try:
             assert one.follows("star")["mode"] == "light"
-            until(lambda: one.panes() == ["Figure Line Values"], "a pane that somebody has opened by hand is shut")
+            until(lambda: one.panes() == ["Figure Line"], "restore the saved panes without the retired Values dock")
             until(lambda: "arrangement AAAA\n" not in (own / "navigator").read_text(), "the window does not say how it is")
             whole.type("set mode dark")
             one.follows("star", mode="dark")

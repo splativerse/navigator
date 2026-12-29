@@ -36,7 +36,7 @@ const std::vector<Settings::Known>& Settings::known() {
         {"lines", "lines quiet | summary | all", "How much the command line prints.", {"quiet", "summary", "all"}, false, one({"quiet", "summary", "all"}), "summary"},
         {"follow", "follow on | off", "Follow Ray’s body, camera position and picks in Navigator.", {"on", "off"}, false, one({"on","off"}), "off"},
         {"sync", "sync on | off", "Share body selections with Ray without moving the camera.", {"on", "off"}, false, one({"on","off"}), "off"},
-        {"night", "night on | off", "Hatch the globe and map where each star is below the horizon.", {"on", "off"}, false, one({"on","off"}), "off"},
+        {"night", "night on | off", "Hatch the globe and map where each star is below the horizon.", {"on", "off"}, false, one({"on","off"}), nightDefault},
         {"atlas", "atlas open | closed", "Whether the map of the whole surface shows beside a body that nothing circles.", {"open", "closed"}, false, one({"open", "closed"}), "open"},
         {"atlas-with-others", "atlas-with-others open | closed", "The same for a body that others circle, where the map takes room from them.", {"open", "closed"}, false, one({"open", "closed"}), "closed"},
         {"exposure", "exposure eye | camera | fixed [STOPS]", "How bright Ray's picture is, and what sets it. Each stop doubles or halves the light.", {"eye", "camera", "fixed"}, false, exposure, "eye"},

@@ -1,5 +1,6 @@
 #include "panes.h"
 #include "ball.h"
+#include "settings.h"
 #include "card.h"
 #include "entry.h"
 #include "past.h"
@@ -317,7 +318,7 @@ FigurePane::FigurePane(Link& link, const Look& look, const QString& program) : l
         if (o.contains("now") || key == "at" || key == "illumination" || key == "motion" || key == "settings") {
             const auto& now = this->link.now;
             const auto sources = now["illumination"].toObject()[now["at"].toString()].toArray();
-            page->ball.illumination(now["settings"].toObject()["night"] == "on" ? sources : QJsonArray{});
+            page->ball.illumination(now["settings"].toObject()["night"].toString(Settings::nightDefault) == "on" ? sources : QJsonArray{});
             page->update();
         }
         if (o.contains("now") || key == "observer" || key == "at" || key == "settings") {

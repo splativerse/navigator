@@ -175,9 +175,10 @@ Older providers can return only the map explanation.
 ![The unrolled p12 surface and the star's night side](../media/standpoint-night.png)
 
 In system 190 open p12 in System. Open the strip beside the globe if
-the map is folded. In the context menu choose **Hatch night on globe and map**.
-The default is off. The equivalent commands are `set night on` and
-`set night off`. This option appears when the provider supplies lighting.
+the map is folded. Night hatching is on by default when the provider
+supplies lighting. Right-click either view and toggle **Hatch night on
+globe and map**, or use `set night off` and `set night on`. Navigator
+remembers that choice across launches.
 On both views, each star adds one-pixel stripes wherever it lies below
 the horizon. A pair of stars uses opposite slopes. Hover over a place to
 see which stars are above it. At an explicit clock time, the stripes

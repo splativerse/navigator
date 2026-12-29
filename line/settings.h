@@ -10,6 +10,8 @@
 // does not understand stays in it, word for word, and so do remarks after #.
 class Settings {
   public:
+    // The window receives only explicit overrides from the session.
+    static constexpr auto nightDefault = "on";
     struct Known {
         QString name, usage, help;
         QStringList options; // of its first word, for Tab

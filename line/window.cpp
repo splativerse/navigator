@@ -3,6 +3,7 @@
 #include "active.h"
 #include "hud_modes.h"
 #include "ball.h"
+#include "settings.h"
 #include "figure.h"
 #include "light.h"
 #include "loading.h"
@@ -346,7 +347,8 @@ int main(int argc, char** argv) {
         const auto toggle = [&](QString setting, QString label) {
             auto* a = menu.addAction(label);
             a->setCheckable(true);
-            a->setChecked(link.now["settings"].toObject()[setting] == "on");
+            const auto fallback = setting == "night" ? Settings::nightDefault : "off";
+            a->setChecked(link.now["settings"].toObject()[setting].toString(fallback) == "on");
             QObject::connect(a,&QAction::triggered,&window,[&,setting](bool on) {
                 link.send("set " + setting + (on ? " on" : " off"),"window");
             });
