@@ -63,9 +63,11 @@ int main(int argc, char** argv) {
         // The blue pixels, by their distance from the star in au. Both belts are of ice and rock.
         std::vector<double> blue(double most) {
             const auto image = pane.grab().toImage();
+            // Body bookmarks keep their own colours when the belts are filtered.
+            const auto view = pane.camera().value().state.view;
             const auto middle = spot("body", "star");
             std::vector<double> out;
-            for (int y = 90; y < image.height() - 30; ++y)
+            for (int y = qRound(view.above); y < image.height() - qRound(view.below); ++y)
                 for (int x = 0; x < image.width(); ++x)
                     if (const QColor c = image.pixelColor(x, y); c.blue() > c.red() + 40 && c.blue() > c.green() + 20) out.push_back(std::hypot(x - middle.x(), y - middle.y()) / told["scale"].toDouble() * most);
             return out;
