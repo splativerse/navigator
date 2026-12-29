@@ -52,7 +52,7 @@ RegionalObservation observeRegion(const QJsonObject& stream) {
         // The same summary goes to a terminal. Keep provider strings on one
         // line, without terminal escapes. Preserve originals in the JSON event.
         QStringList parts{"Nearest in current region"};
-        for (auto key : {"form","stratum","material","phase","layer"})
+        for (auto key : {"form","morphology","stratum","material","phase","layer"})
             if (const auto text = properties[key].toString(); !text.isEmpty()) parts << text;
         if (properties["heightM"].isDouble()) parts << valueText(properties["heightM"],4) + " m tall";
         if (properties["majorM"].isDouble()) parts << valueText(properties["majorM"],4) + " m long";
@@ -63,6 +63,7 @@ RegionalObservation observeRegion(const QJsonObject& stream) {
         field("Parent",nearest["parentId"]);
         field("Lineage",properties["lineageId"]);
         field("Form",properties["form"]);
+        field("Morphology",properties["morphology"]);
         field("Stratum",properties["stratum"]);
         field("Height",properties["heightM"]," m");
         field("Material",properties["material"]);

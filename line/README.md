@@ -929,7 +929,10 @@ The 100 m terrain samples are independent of this search.
 
 Read `survey.terrain.surfaceStream.nearest` for the entity ID, provider
 revision, chart location, ground height, turn and available properties.
-A plant can report a parent, lineage, form, stratum and height. A fragment
+A plant can report a parent, lineage, form, morphology, stratum and height.
+For example, a tuft with `morphology` set to `flowering-herb` has a
+visible blossom. The label describes the shape chosen by the provider.
+A fragment
 can report material, phase, layer, dimensions and burial depth. A missing
 `nearest` can mean the current region is unavailable, it has zero accepted
 placements or the provider supplied no entity details. The report distinguishes

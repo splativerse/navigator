@@ -1612,6 +1612,11 @@ def survey(folder):
                               for line in Path(nav.log.name).read_text().splitlines()), "missing Navigator result")
         finally:
             nav.close()
+        root = dict(id="root-2", revision="land.population/1",
+                    properties=dict(form="tuft", morphology="flowering-herb", stratum="ground", heightM=.72))
+        summary, html = inspect_region(support="rooted", accepted=1, supplied=1, nearest=root)
+        assert "tuft · flowering-herb · ground" in summary
+        assert "Morphology" in html and "flowering-herb" in html
         fragment = dict(id="chip-2", revision="substrate.fragments/1",
                         properties=dict(material="water", phase="solid", layer="chip",
                                         majorM=0.003, minorM=0.002, thicknessM=0.001, burialM=0))
