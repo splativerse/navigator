@@ -146,9 +146,20 @@ full radial width in body radii. When present, `probe.resolvedDepth`
 includes the finer pattern identified by `detail`. The displayed contrast
 also depends on illumination, viewing angle and filtering.
 
-An unavailable observation explains why in `none`. If pressure itself
-is unavailable, the text shows only the pressure status and reason.
-Older providers can omit these observations.
+Try `seed 704` and `site p2 column 80 0` for the **Seasonal ice trial**.
+The provider tests 24 hypothetical sea-level land parcels at the nearest
+10° latitude, rounding ties away from the equator. The line gives the
+accepted count and peak equilibrium ice in kg/m². A supported dry parcel
+can return zero. Compare `site p2 column 0 0` for an unsupported latitude.
+Read `details.column.fields["bodies.column-seasonal-ice"]` for the climate
+pressure and each trial's starting conditions and water and ice masses,
+or its rejection reason. The climate pressure is independent of the
+column reference. The trial order has no mapping to the session clock.
+
+An unavailable observation explains why in `none`. When pressure itself
+is unavailable, the line shows that shared reason once. A directed
+seasonal query can still report its own result or reason. Older providers
+can omit these observations.
 
 In the session, try `values p3 gas-scatter` after `seed 16` to see all
 three optical depths. Read a selected body's property with

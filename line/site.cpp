@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
+#include <cmath>
 #include <numbers>
 
 namespace {
@@ -84,6 +86,37 @@ bool validIceStock(const QJsonArray& bounds, const QJsonArray& cases) {
     return true;
 }
 
+QString seasonalIceDescription(const QJsonObject& fact, const Coordinates& direction) {
+    const auto positive = [](const QJsonValue& v) {
+        return std::isfinite(v.toDouble()) && v.toDouble() > 0;
+    };
+    const auto latitude = 10 * std::round(direction.latitude / 10);
+    const auto trials = fact["trials"].toArray();
+    if (fact["latitudeDeg"] != latitude || !positive(fact["pressurePa"]) || trials.size() != 24)
+        return {};
+    int accepted = 0;
+    double peak = 0;
+    for (const auto trial : trials) {
+        const auto row = trial.toObject();
+        if (row.contains("none")) {
+            if (row.size() != 1 || row["none"].toString().trimmed().isEmpty()) return {};
+            continue;
+        }
+        const double ice = row["iceKgM2"].toDouble(-1);
+        const double water = row["waterKgM2"].toDouble(-1);
+        const double vapour = row["waterPa"].toDouble(-1);
+        if (row.size() != 4 || !positive(row["startK"])
+            || !std::isfinite(water) || water < 0 || !std::isfinite(vapour) || vapour < 0
+            || (water == 0) != (vapour == 0)
+            || !std::isfinite(ice) || ice < 0 || ice > water) return {};
+        ++accepted;
+        peak = std::max(peak, ice);
+    }
+    if (!accepted || fact["value"] != peak) return {};
+    return QString("sea-level climate at %1° latitude · %2/24 accepted · peak %3 kg/m² · no clock mapping")
+        .arg(latitude).arg(accepted).arg(peak,0,'g',6);
+}
+
 bool hasSheetData(const QJsonObject& fact) {
     for (const auto key : {"radiusRatio","thicknessRatio","detail","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
@@ -129,8 +162,9 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
 
 // A spherical atmospheric reference belongs to the body frame. No
 // geographic anchor, landing site or map cell is implied by its radius.
-QString columnDescription(const QJsonObject& point, const Coordinates& direction, QJsonObject& fields, QString& text) {
-    enum Shape { Scalar, Interval, Lift, Stock, Sheet };
+QString columnDescription(const QJsonObject& point, const Coordinates& direction, bool directed,
+                          QJsonObject& fields, QString& text) {
+    enum Shape { Scalar, Interval, Lift, Stock, Sheet, Seasonal };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
@@ -142,9 +176,11 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         {"ice-ratio", "Ice saturation ratio", "", Interval},
         {"ice-lift", "Ice saturation on lift", "", Lift},
         {"ice-stock", "Suspended ice estimate", "kg/m2", Stock},
-        {"ice-sheet", "Ice sheet peak optical depth", "", Sheet}
+        {"ice-sheet", "Ice sheet peak optical depth", "", Sheet},
+        {"seasonal-ice", "Seasonal ice trial", "kg/m2", Seasonal}
     };
     QStringList lines;
+    const bool noPressure = unavailable(point["bodies.column-pressure"].toObject());
     for (const auto& field : readings) {
         const auto key = "bodies.column-" + field.name;
         if (!point.contains(key)) {
@@ -160,10 +196,16 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             if (field.shape == Lift && fact.contains("levels")) return error;
             if (field.shape == Stock && fact.contains("cases")) return error;
             if (field.shape == Sheet && hasSheetData(fact)) return error;
+            if (field.shape == Seasonal && (fact.contains("latitudeDeg") || fact.contains("pressurePa")
+                                            || fact.contains("trials"))) return error;
             label = fact["status"].toString();
             if (field.name == "pressure") label += " · " + fact["none"].toString();
+            if (field.shape == Seasonal && directed) label += " · " + fact["none"].toString().simplified();
         } else if (fact["status"] != "available") return error;
-        else if (field.shape == Lift || field.shape == Sheet) {
+        else if (field.shape == Seasonal) {
+            label = seasonalIceDescription(fact, direction);
+            if (label.isEmpty()) return error;
+        } else if (field.shape == Lift || field.shape == Sheet) {
             label = field.shape == Lift ? iceLiftDescription(fact) : iceSheetDescription(fact, direction);
             if (label.isEmpty()) return error;
         } else if (field.shape == Interval || field.shape == Stock) {
@@ -177,11 +219,13 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             label = reading(fact);
         }
         fields[key] = fact;
+        // The seasonal trial has its own pressure. Keep its result or the
+        // reason a selected latitude failed even if the main column is missing.
+        if (noPressure && field.name != "pressure" &&
+            !(field.shape == Seasonal && (directed || !unavailable(fact)))) continue;
         lines << field.label + " · " + label;
     }
-    // If the reference itself is missing, report the shared cause once.
-    const auto pressure = fields["bodies.column-pressure"].toObject();
-    text = unavailable(pressure) ? lines.first() : lines.join('\n');
+    text = lines.join('\n');
     return {};
 }
 
@@ -455,7 +499,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
             return "The provider did not confirm the atmospheric host.";
         QJsonObject fields;
         QString text;
-        if (auto error = columnDescription(record, *direction, fields, text); !error.isEmpty()) return error;
+        if (auto error = columnDescription(record, *direction, directed, fields, text); !error.isEmpty()) return error;
         if (directed)
             result["direction"] = QJsonObject{{"latitudeDeg",direction->latitude},{"longitudeDeg",direction->longitude}};
         result["fields"] = fields;

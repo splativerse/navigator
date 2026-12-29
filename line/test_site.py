@@ -157,7 +157,7 @@ assert "site BODY column" in next(iter(all_of(bad, "refused")))
 
 # Vary one optional observation by epoch. Start with no pressure, then
 # simulate a legacy provider and a provider with an explicit unknown.
-def column_cases(directory, key, label, good, bad):
+def column_cases(directory, key, label, good, bad, directions=None):
     provider = Path(directory) / "sample"
     provider.with_suffix(".json").write_text(json.dumps(good + bad))
     provider.write_text(f"""#!/usr/bin/env python3
@@ -169,21 +169,27 @@ target = reply["targets"][0]
 target.pop("bodies.column-ice-lift", None)
 target.pop("bodies.column-ice-stock", None)
 target.pop("bodies.column-ice-sheet", None)
+target.pop("bodies.column-seasonal-ice", None)
 if fact is not None: target[{key!r}] = fact
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
-    events = script("seed 278\nclock set 0\nsite p7 column\n"
-                    "state p7.level-pressure 100000 Pa\nstate p7.level-radius 64000000 m\n"
-                    + "".join(f"clock set {i}\nsite p7 column\n" for i in range(1, len(good + bad))),
+    directions = directions or {}
+    def query(i):
+        return f"clock set {i}\nsite p7 column{directions.get(i, '')}\n"
+    events = script("seed 278\n" + query(0)
+                    + "state p7.level-pressure 100000 Pa\nstate p7.level-radius 64000000 m\n"
+                    + "".join(query(i) for i in range(1, len(good + bad))),
                     "--sampler", provider, code=1)
     results = [d for e in all_of(events, "entry") if "column" in (d := e.get("details", {}))]
     assert [d["column"]["fields"].get(key) for d in results] == good, (len(results), len(good), all_of(events, "refused"))
-    assert len(results[0]["text"].splitlines()) == 1
+    assert len(results[0]["text"].splitlines()) == (2 if 0 in directions else 1)
     assert key not in results[1]["column"]["fields"] and label not in results[1]["text"]
     assert results[2]["text"].endswith(label + " · unknown")
     refused = all_of(events, "refused")
     assert len(refused) == len(bad) and all(key in why for why in refused)
+    if 0 in directions:
+        assert results[0]["text"].splitlines()[-1] == results[3]["text"].splitlines()[-1]
     return results[1]["text"].splitlines(), results[3:]
 
 
@@ -260,6 +266,39 @@ with TemporaryDirectory() as directory:
     assert results[-2]["text"].endswith("thickness 0.001 body radii")
     for result, depth in zip(results[1:-2], [0.25, 0], strict=True):
         assert result["text"].splitlines() == base + [f"{label} · 0.5 · probe at 0°N 0°E {depth}"]
+
+with TemporaryDirectory() as directory:
+    # The seasonal source may have pressure even when the column does not.
+    omitted = dict(none="Carrier freezes")
+    clear = dict(waterKgM2=.5, iceKgM2=0, startK=250, waterPa=45)
+    dry = dict(clear, waterKgM2=0, waterPa=0)
+    icy = dict(clear, iceKgM2=.5)
+    trials = [omitted, icy] + [clear]*22
+    seasonal = dict(unit="kg/m2", status="available", value=.5, latitudeDeg=-20,
+                    pressurePa=90000, trials=trials, validity="Sea-level scenario")
+    unknown = dict(unit="kg/m2", status="unknown", value=None, none="No supported trials")
+    good = [seasonal, None, unknown, seasonal,
+            dict(seasonal, latitudeDeg=20, trials=[dry]*24, value=0),
+            dict(seasonal, latitudeDeg=0, trials=[omitted]*23+[icy]),
+            dict(unknown, status="unsupported")]
+    equator = dict(seasonal, latitudeDeg=0)
+    bad = [dict(equator, unit="kg"), dict(equator, latitudeDeg=10), dict(equator, latitudeDeg="0"),
+           dict(equator, pressurePa=0), dict(equator, pressurePa="1"), dict(equator, value=.4),
+           dict(equator, value=.6), dict(equator, trials=trials[:-1]), dict(equator, trials=trials+[dry]),
+           dict(equator, trials=[omitted]*24, value=0), dict(unknown, latitudeDeg=0),
+           dict(unknown, pressurePa=90000), dict(unknown, trials=[])]
+    for invalid in (None, {}, dict(none=" "), dict(dry, none="Rejected"), dict(dry, startK=0),
+                    dict(dry, waterPa=-1), dict(clear, waterKgM2=0), dict(clear, waterPa=0),
+                    dict(dry, iceKgM2=True), dict(dry, iceKgM2=.01), dict(dry, iceKgM2=-.1),
+                    dict(icy, waterKgM2=.49), dict(icy, iceKgM2="0.5")):
+        bad.append(dict(equator, trials=trials[:-1]+[invalid]))
+    label = "Seasonal ice trial"
+    base, results = column_cases(directory, "bodies.column-seasonal-ice", label, good, bad,
+                                 {0: " -15 90", 3: " -15 90", 4: " 15 -90", 5: " 4.9 0", 6: " 80 0"})
+    for result, lat, count, peak in zip(results[:-1], [-20, 20, 0], [23, 24, 1], [.5, 0, .5], strict=True):
+        assert result["text"].splitlines() == base + [
+            f"{label} · sea-level climate at {lat}° latitude · {count}/24 accepted · peak {peak} kg/m² · no clock mapping"]
+    assert results[-1]["text"].endswith(label + " · unsupported · No supported trials")
 
 # A cloud direction requires no solid surface or landing scene.
 events = script("seed 278\nclock set 0\nsite p7 column 30 S 90 E\n")
