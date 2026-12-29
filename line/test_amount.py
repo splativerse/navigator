@@ -27,14 +27,18 @@ class Terminal:
         until(lambda: self.has("ype a command"), "no prompt")
         self.seen = b""
 
-    def has(self, text):
+    def drain(self):
         try:
-            self.seen += os.read(self.screen, 1 << 16)
+            while chunk := os.read(self.screen, 1 << 16):
+                self.seen += chunk
         except BlockingIOError:
             pass
         except OSError as gone:  # how Linux says that the program at the other end has ended
             if gone.errno != errno.EIO:
                 raise
+
+    def has(self, text):
+        self.drain()
         return text.encode() in self.seen
 
     def type(self, text):
@@ -58,7 +62,14 @@ def shown(folder, amount):
     pane.send("@system pan 3")
     pane.send("@light set mapping nowhere")
     pane.send("@system at p4")
-    until(lambda: any(e["command"] == "at p4" for e in ended(pane.heard())), "the panes are not heard")
+
+    def heard():
+        # In all mode the table can fill the terminal after its first line.
+        # Keep reading so ray_line can finish printing and serve the socket.
+        here.drain()
+        return any(e["command"] == "at p4" for e in ended(pane.heard()))
+
+    until(heard, "the panes are not heard")
     time.sleep(1.2)  # what a hand moves is printed once it rests
     here.type("why p12.mass")
     until(lambda: here.has("drawn once"), "why has no answer")
