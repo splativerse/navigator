@@ -149,6 +149,8 @@ assert fields["bodies.column-pressure"]["value"] == 100000
 assert fields["bodies.column-temperature"]["value"] == [240, 250]
 assert fields["bodies.column-water-fraction"]["value"] == [0, 0.002]
 assert fields["bodies.column-water-pressure"]["value"] == [0, 200]
+ratio = fields["bodies.column-ice-ratio"]["value"]
+assert ratio[0] == 0 and 7.33 < ratio[1] < 7.34
 bad = script("site p4 column within 100\n", code=1)
 assert "site BODY column" in next(iter(all_of(bad, "refused")))
 

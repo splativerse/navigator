@@ -37,13 +37,15 @@ QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString
         {"gravity", "Gravity", "m/s2"}, {"mass", "Mass above", "kg/m2"},
         {"temperature", "Temperature", "K", true},
         {"water-fraction", "Water vapour mole fraction", "", true},
-        {"water-pressure", "Water vapour partial pressure", "Pa", true}
+        {"water-pressure", "Water vapour partial pressure", "Pa", true},
+        {"ice-equilibrium", "Equilibrium pressure over ice", "Pa", true},
+        {"ice-ratio", "Ice saturation ratio", "", true}
     };
     QStringList lines;
     for (const auto& field : readings) {
         const auto key = "bodies.column-" + field.name;
         if (!point.contains(key)) {
-            if (field.interval) continue; // Earlier providers only measured the reference.
+            if (field.interval) continue; // Older providers can omit interval measurements.
             return "This sample provider does not supply " + key + ".";
         }
         const auto fact = point[key].toObject();
