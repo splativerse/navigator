@@ -296,6 +296,33 @@ year length in `yearSeconds`, the elapsed fraction `yearFraction` and
 the zero-based `step`. The display counts from 1 to 24. The same record
 includes the starting temperature, water supply and climate pressure.
 
+Use **Regional ice** to compare the same model step across a planet.
+Try the following in Session or the terminal.
+
+```text
+seed 704
+clock set 36000
+site p2 column zones
+site p2 column 80 0
+```
+
+The regional report runs from 90° south to 90° north in 10° steps.
+Here 12 of 19 zones have estimates. The 80° north row and **Epoch ice**
+in the directed reading both give 0.330596 kg/m². From 30° south to
+30° north the water vapour fraction exceeds the dry lift model's limit.
+Each available row shows ice and total water in kg/m² and the starting
+temperature in kelvin. The count includes supported zero estimates.
+Unknown, unsupported and inapplicable rows give their reasons. If the
+whole estimate is unavailable, its reason applies to the request.
+Neither an absent estimate nor a zero count establishes a clear sky.
+
+Read `details.column.fields["bodies.column-regional-ice"]` for the
+available count in `value`, all 19 `zones`, the clock mapping, climate
+pressure, resolution and model limits. Only `column zones` requests
+`--with=regional-ice` from the sampler. It uses the body centre and
+leaves the last geographical site and Ray observer unchanged. With an
+older sampler, use `site p2 column` or a directed reading.
+
 An unavailable observation explains why in `none`. When pressure itself
 is unavailable, the line shows that shared reason once. A directed
 seasonal query can still report its own result or reason. Older providers

@@ -159,11 +159,18 @@ assert "site BODY column" in next(iter(all_of(bad, "refused")))
 # simulate a legacy provider and a provider with an explicit unknown.
 def column_cases(directory, key, label, good, bad, directions=None, *, quiet_unknown=False, show_reason=False):
     provider = Path(directory) / "sample"
+    directions = directions or {}
+    regional = [i for i, suffix in directions.items() if suffix == " zones"]
     provider.with_suffix(".json").write_text(json.dumps(good + bad))
     provider.write_text(f"""#!/usr/bin/env python3
 import json, subprocess, sys
 from pathlib import Path
-reply = json.loads(subprocess.check_output([{str(BODIES / "build/bin/sample")!r}, *sys.argv[1:]]))
+args = sys.argv[1:]
+zones = args[0] == "--with=regional-ice"
+if zones: args.pop(0)
+assert "--with=regional-ice" not in args
+reply = json.loads(subprocess.check_output([{str(BODIES / "build/bin/sample")!r}, *args]))
+assert zones == (reply["seconds"] in {regional!r})
 fact = json.loads(Path(__file__).with_suffix(".json").read_text())[int(reply["seconds"])]
 target = reply["targets"][0]
 target.pop("bodies.column-molar-mass", None)
@@ -180,7 +187,6 @@ if fact is not None: target[{key!r}] = fact
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
-    directions = directions or {}
     def query(i):
         return f"clock set {i}\nsite p7 column{directions.get(i, '')}\n"
     events = script("seed 278\n" + query(0)
@@ -206,7 +212,7 @@ print(json.dumps(reply))
         assert all(r["text"] == results[1]["text"] for r in results[2:])
     refused = all_of(events, "refused")
     assert len(refused) == len(bad) and all(key in why for why in refused)
-    if 0 in directions:
+    if 0 in directions and 0 not in regional:
         assert results[0]["text"].splitlines()[-1] == results[3]["text"].splitlines()[-1]
     return results[1]["text"].splitlines(), results[3:]
 
@@ -539,14 +545,58 @@ with TemporaryDirectory() as directory:
                  [dict(epoch, latitudeDeg=-21), dict(epoch, latitudeDeg=100),
                   dict(epoch, step=11), dict(unknown, step=0)])
 
+with TemporaryDirectory() as directory:
+    # A regional request has no direction. Its count includes supported
+    # zeros and may itself be zero when all 19 rows have a reason.
+    unavailable = dict(unit="", status="unknown", value=None, none="Need a year")
+    absent = [dict(latitudeDeg=lat, status="unsupported", none="Carrier freezes") for lat in range(-90, 91, 10)]
+    rows = absent.copy()
+    rows[0] = dict(latitudeDeg=-90, status="available", iceKgM2=5.56e-10, waterKgM2=.25, startK=225)
+    rows[1] = dict(rows[0], latitudeDeg=-80, iceKgM2=0, waterKgM2=0)
+    rows[2] = dict(rows[2], status="unknown", none="No humidity")
+    rows[-1] = dict(rows[-1], status="inapplicable", none="No air")
+    regional = dict(unit="", status="available", value=2, validity="Sea-level model", resolutionM=10000,
+                    pressurePa=90000, yearSeconds=1000000, yearFraction=.5, step=12,
+                    solarDeclinationDeg=-23.5, zones=rows)
+    good = [unavailable, None, unavailable, regional, dict(regional, value=0, zones=absent),
+            dict(unavailable, status="inapplicable", none="No atmosphere")]
+    bad = [None, dict(regional, unit="kg/m2"), dict(regional, value=1), dict(regional, value=2.5),
+           dict(regional, validity=" "), dict(regional, resolutionM=0), dict(regional, pressurePa=-1),
+           dict(regional, yearSeconds="1"), dict(regional, yearFraction=1), dict(regional, step=12.5),
+           dict(regional, step=13), dict(regional, solarDeclinationDeg=-91), dict(regional, none="Missing"),
+           dict(regional, zones=rows[:-1]), dict(regional, zones=rows[::-1]), dict(regional, zones=rows+[rows[0]]),
+           dict(unavailable, zones=[]), dict(unavailable, step=0), dict(unavailable, none=" "), dict(unavailable, value=0)]
+    for key in regional:
+        bad.append({k: v for k, v in regional.items() if k != key})
+    for invalid in (dict(rows[0], latitudeDeg=-80), dict(rows[0], iceKgM2=-1), dict(rows[0], waterKgM2=0),
+                    dict(rows[0], iceKgM2=False), dict(rows[0], startK=0), dict(rows[0], none="No ice")):
+        bad.append(dict(regional, zones=[invalid]+rows[1:]))
+    for invalid in (dict(rows[-1], status="missing"), dict(rows[-1], none=" "), dict(rows[-1], iceKgM2=0)):
+        bad.append(dict(regional, zones=rows[:-1]+[invalid]))
+    base, results = column_cases(directory, "bodies.column-regional-ice", "Regional ice", good, bad,
+                                 {i: " zones" for i in range(len(good + bad)) if i != 1}, show_reason=True)
+    for result in results:
+        column = result["column"]
+        assert column["metres"] == [0, 0, 0] and "direction" not in column and "anchor" not in column
+    report = results[0]["text"].splitlines()[len(base):]
+    assert len(report) == 21 and report[:2] == [
+        "Regional ice · 2/19 zones available · model step 13/24 · solar declination -23.5°", "Sea-level model"]
+    assert report[2:6] == ["-90° · available · ice 5.56e-10 kg/m² · water 0.25 kg/m² · start 225 K",
+                           "-80° · available · ice 0 kg/m² · water 0 kg/m² · start 225 K",
+                           "-70° · unknown · No humidity", "-60° · unsupported · Carrier freezes"]
+    assert report[-1].strip() == "90° · inapplicable · No air"
+    assert "0/19 zones available" in results[1]["text"] and results[1]["text"].count("Carrier freezes") == 19
+    assert results[2]["text"].endswith("Regional ice · inapplicable · No atmosphere")
+
 # A cloud direction requires no solid surface or landing scene.
 events = script("seed 278\nclock set 0\nsite p7 column 30 S 90 E\n")
 column, = [e["details"]["column"] for e in all_of(events, "entry") if "column" in e.get("details", {})]
 assert column["direction"] == {"latitudeDeg": -30, "longitudeDeg": 90}
 assert "anchor" not in column and not sites(events)
 assert all(abs(a-b) < 1e-12 for a,b in zip(column["metres"], [0.75**0.5,-0.5,0], strict=True))
-bad = script("site p4 column 91 0\nsite p4 column 0 0 orbit\nsite p4 column 0 0 surface\n", code=1)
-assert len(all_of(bad,"refused")) == 3
+bad = script("site p4 column 91 0\nsite p4 column 0 0 orbit\nsite p4 column 0 0 surface\n"
+             "site p4 column zones 80 0\nsite p4 column 80 0 zones\n", code=1)
+assert len(all_of(bad,"refused")) == 5
 
 bad = script("site p4 3 2\nsite p12 91 2\nsite p12 1 2\n", "--sampler", "/nowhere/sample", code=1)
 assert not sites(bad)
@@ -812,17 +862,24 @@ else:
     provider.write_text(f"""#!/usr/bin/env python3
 import json, os, subprocess, sys
 sampler = {str(BODIES / "build/bin/sample")!r}
-if sys.argv[1] != "p4": os.execv(sampler, sys.argv)
-reply = json.loads(subprocess.check_output([sampler, *sys.argv[1:]]))
-reply["targets"][0]["bodies.column-ice-sheet"] = dict(
-    status="missing", value=None, unit="", none="No observation",
-    profile=dict(radiusRatio=1.01, thicknessRatio=0.001, fractions=[0, 1, 0, 0]))
+if sys.argv[1] == "--with=regional-ice":
+    reply = json.loads(subprocess.check_output([sampler, *sys.argv[2:]]))
+    reply["targets"][0]["bodies.column-regional-ice"] = {regional!r}
+elif sys.argv[1] == "p4":
+    reply = json.loads(subprocess.check_output([sampler, *sys.argv[1:]]))
+    reply["targets"][0]["bodies.column-ice-sheet"] = dict(
+        status="missing", value=None, unit="", none="No observation",
+        profile=dict(radiusRatio=1.01, thicknessRatio=0.001, fractions=[0, 1, 0, 0]))
+else:
+    os.execv(sampler, sys.argv)
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
-    events = script("tool inspect\nsite p12 15 -20\nsite absent 10 30\nclock set 50\nsite p4 column\ntool inspect\n",
+    events = script("tool inspect\nsite p12 15 -20\nsite absent 10 30\nclock set 50\n"
+                    "site p4 column\nsite p4 column zones\ntool inspect\n",
                     "--sampler", provider, "--tools", runner, code=1)
     assert "bodies.column-ice-sheet" in all_of(events, "refused")[-1]
+    assert any("Regional ice · 2/19" in line for line in all_of(events, "said"))
     before, after = [d["snapshot"] for e in all_of(events, "entry") if "snapshot" in (d := e.get("details", {}))]
     assert "site" not in before and "pose" not in after
     assert after["site"] == sites(events)[0] and after["site"]["clock"]["seconds"] == 0
@@ -843,6 +900,8 @@ with TemporaryDirectory() as directory:
     provider.write_text(f'''#!/usr/bin/env python3
 import json, subprocess, sys
 args = sys.argv[1:]
+if "--with=regional-ice" in args:
+    sys.exit("Unknown or duplicate sample profile")
 result = json.loads(subprocess.check_output([{str(BODIES / 'build/bin/sample')!r}, *args]))
 if sys.argv[0].endswith("legacy"):
     if args == ["--schema"]:
@@ -850,7 +909,7 @@ if sys.argv[0].endswith("legacy"):
     elif "--sources=irradiance" in args:
         sys.exit(1)
     else:
-        result.pop("anchor")
+        result.pop("anchor", None)
 elif sys.argv[0].endswith("missing-anchor"):
     if args != ["--schema"]: result.pop("anchor")
 elif "--sources=irradiance" in args:
@@ -861,6 +920,10 @@ print(json.dumps(result))
     old, = sites(script("site p12 0 0\n", "--sampler", provider))
     assert "sources" not in old and point(old)["bodies.gravity"]["status"] == "available"
     assert old["anchorStatus"] == "unconfirmed"
+    legacy = script("site p12 column zones\nsite p12 column\n", "--sampler", provider, code=1)
+    reason, = all_of(legacy, "refused")
+    assert "--with=regional-ice" in reason
+    assert any("column" in e.get("details", {}) for e in all_of(legacy, "entry"))
     missing = provider.rename(Path(directory) / "missing-anchor")
     refused = script("site p12 0 0 within 100\n", "--sampler", missing, code=1)
     assert not sites(refused) and any("geographic anchor" in e for e in all_of(refused, "refused"))

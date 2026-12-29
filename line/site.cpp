@@ -217,23 +217,73 @@ QString seasonalIceDescription(const QJsonObject& fact, const Coordinates& direc
         .arg(latitude).arg(accepted).arg(peak,0,'g',6);
 }
 
-QString epochIceDescription(const QJsonObject& fact, double latitude) {
-    if (!std::isfinite(latitude) || std::abs(latitude) > 90 || std::fmod(latitude, 10) != 0) return {};
+bool validIceEpoch(const QJsonObject& fact) {
     const double fraction = fact["yearFraction"].toDouble(-1);
     const int step = fact["step"].toInt(-1);
     const double declination = fact["solarDeclinationDeg"].toDouble(180);
-    const double ice = fact["value"].toDouble(-1);
-    const double water = fact["waterKgM2"].toDouble(-1);
-    if (fact.contains("none") || fact["latitudeDeg"] != latitude
-        || !(fraction >= 0 && fraction < 1) || step != std::floor(24 * fraction)
-        || !std::isfinite(declination) || std::abs(declination) > 90
-        || !std::isfinite(ice) || ice < 0 || !std::isfinite(water) || water < ice) return {};
-    for (const auto key : {"yearSeconds","startK","pressurePa"}) {
+    for (const auto key : {"yearSeconds","pressurePa"}) {
         const double value = fact[key].toDouble();
-        if (!std::isfinite(value) || value <= 0) return {};
+        if (!std::isfinite(value) || value <= 0) return false;
     }
+    return !fact.contains("none") && fraction >= 0 && fraction < 1 && step == std::floor(24 * fraction)
+        && std::isfinite(declination) && std::abs(declination) <= 90;
+}
+
+bool validIceEstimate(const QJsonObject& row, double ice) {
+    const double water = row["waterKgM2"].toDouble(-1);
+    const double start = row["startK"].toDouble();
+    return std::isfinite(ice) && ice >= 0 && std::isfinite(water) && water >= ice
+        && std::isfinite(start) && start > 0;
+}
+
+QString epochIceDescription(const QJsonObject& fact, double latitude) {
+    const double ice = fact["value"].toDouble(-1);
+    if (!std::isfinite(latitude) || std::abs(latitude) > 90 || std::fmod(latitude, 10) != 0
+        || fact["latitudeDeg"] != latitude || !validIceEpoch(fact) || !validIceEstimate(fact, ice)) return {};
     return QString("model step %1/24 at %2° latitude · %3 kg/m² · solar declination %4°")
-        .arg(step + 1).arg(latitude).arg(ice,0,'g',6).arg(declination,0,'g',6);
+        .arg(fact["step"].toInt() + 1).arg(latitude).arg(ice,0,'g',6).arg(fact["solarDeclinationDeg"].toDouble(),0,'g',6);
+}
+
+QString regionalIceDescription(const QJsonObject& fact) {
+    if (unavailable(fact)) {
+        static const QSet<QString> metadata{"unit","provider","revision","method","validity","resolutionM",
+                                            "uncertainty","status","none","value"};
+        for (const auto& key : fact.keys())
+            if (!metadata.contains(key)) return {};
+        const auto reason = fact["none"].toString().simplified();
+        if (reason.isEmpty()) return {};
+        return fact["status"].toString() + " · " + reason;
+    }
+    const auto zones = fact["zones"].toArray();
+    const auto validity = fact["validity"].toString().simplified();
+    const double resolution = fact["resolutionM"].toDouble();
+    if (fact["status"] != "available" || !validIceEpoch(fact) || validity.isEmpty()
+        || !std::isfinite(resolution) || resolution <= 0 || zones.size() != 19) return {};
+    QStringList rows;
+    int available = 0;
+    for (int i = 0; i < zones.size(); ++i) {
+        const auto row = zones[i].toObject();
+        const int latitude = -90 + 10*i;
+        if (row["latitudeDeg"] != latitude) return {};
+        const auto status = row["status"].toString();
+        const auto prefix = QString("%1° · ").arg(latitude,3) + status + " · ";
+        if (status == "available") {
+            const double ice = row["iceKgM2"].toDouble(-1);
+            if (row.size() != 5 || !validIceEstimate(row, ice)) return {};
+            rows << prefix + QString("ice %1 kg/m² · water %2 kg/m² · start %3 K")
+                .arg(ice,0,'g',6).arg(row["waterKgM2"].toDouble(),0,'g',6).arg(row["startK"].toDouble(),0,'g',6);
+            ++available;
+        } else {
+            const auto reason = row["none"].toString().simplified();
+            if (row.size() != 3 || reason.isEmpty() ||
+                (status != "unknown" && status != "unsupported" && status != "inapplicable")) return {};
+            rows << prefix + reason;
+        }
+    }
+    if (fact["value"].toInt(-1) != available) return {};
+    return QString("%1/19 zones available · model step %2/24 · solar declination %3°\n")
+        .arg(available).arg(fact["step"].toInt() + 1).arg(fact["solarDeclinationDeg"].toDouble(),0,'g',6)
+        + validity + '\n' + rows.join('\n');
 }
 
 bool hasSheetData(const QJsonObject& fact) {
@@ -707,10 +757,11 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const auto* target = body(words.value(1));
     if (!target) return "Select a body in this system first.";
     const bool column = words.value(2) == "column";
-    const bool directed = column && words.size() > 3;
+    const bool zones = column && words.size() == 4 && words[3] == "zones";
+    const bool directed = column && !zones && words.size() > 3;
     const auto direction = directed ? Coordinates::read(words.mid(3).join(' '), nullptr, false) : std::optional{Coordinates{}};
     if (!direction)
-        return "Use site BODY column [LAT LON] for the atmospheric reference.";
+        return "Use site BODY column [LAT LON | zones] for the atmospheric reference.";
     if (!column && target->data["ground"].toObject()["value"] != "yes")
         return target->id + " has no known ground for a site inspection. Try site " + target->id + " column.";
     const auto within = words.indexOf("within",2);
@@ -771,12 +822,15 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
                           QString::number(radius,'g',17), "--reality=" + reality, "--revision=" + revision};
     if (discover) arguments << "--sources=irradiance";
     if (landscape) arguments.prepend("--with=landscape");
+    if (zones) arguments.prepend("--with=regional-ice");
     if (radius) arguments << "--resolution=" + QString::number(filter,'g',17);
     const auto reply = sample(arguments + requested,input);
     if (reply.code) {
         const auto error = QString::fromUtf8(reply.error).trimmed().left(400);
         if (landscape && (error.contains("--with") || error.startsWith("sample [")))
             return "Use a sample provider that supports --with=landscape. " + error;
+        if (zones && (error.contains("--with") || error.contains("sample profile") || error.startsWith("sample [")))
+            return "Use a sample provider that supports --with=regional-ice. " + error;
         if (error.contains("--reality") || error.contains("--revision") || error.contains("--resolution"))
             return "Use a sample provider that supports --reality, --revision and --resolution. " + error;
         return "Cannot inspect this site. " + error;
@@ -798,6 +852,17 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         QJsonObject fields;
         QString text;
         if (auto error = columnDescription(record, *direction, directed, fields, text); !error.isEmpty()) return error;
+        if (zones) {
+            const QString key = "bodies.column-regional-ice";
+            if (!record.contains(key))
+                return "The sample provider omitted " + key + ". Try a planet with support for --with=regional-ice.";
+            const auto fact = record[key].toObject();
+            const auto label = regionalIceDescription(fact);
+            if (!fact["unit"].isString() || fact["unit"] != "" || label.isEmpty())
+                return "Invalid atmospheric observation or unit for " + key + ".";
+            fields[key] = fact;
+            text += "\nRegional ice · " + label;
+        }
         if (directed)
             result["direction"] = QJsonObject{{"latitudeDeg",direction->latitude},{"longitudeDeg",direction->longitude}};
         result["fields"] = fields;
