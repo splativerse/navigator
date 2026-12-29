@@ -24,6 +24,7 @@ KEPT = BODIES / "system/kept-190.jsonl"
 OTHER = BODIES / "system/kept-1797.jsonl"
 REMEMBERED = tempfile.TemporaryDirectory()  # never the folder of whoever runs this
 os.environ["SPLATIVERSE_SETTINGS"] = REMEMBERED.name
+os.environ.pop("SPLATIVERSE_CLOCK_BLEND_MS", None)
 STAND_IN = """#!/usr/bin/env python3
 import json, os, sys, time
 if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
@@ -33,6 +34,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     print(commands, end="")
     if os.path.exists("{folder}/survey"): print("  site-sample")
     if os.path.exists("{folder}/overlay"): print("  overlay LAYER on/off")
+    if os.path.exists("{folder}/optics"): print("  optics PROFILE on/off\\n  windscreen on/off\\n  pointer-ease [MS]\\n      MS is a number from 0 to 20.")
     if os.path.exists("{folder}/epoch"): print("  view-sample\\n  restore-view TOKEN")
     if os.path.exists("{folder}/combined"): print("  scene-view FILE TOKEN")
     if os.path.exists("{folder}/rotating"):
@@ -828,7 +830,8 @@ def completes(folder):
             assert answer["of"] == text, answer
             return answer["completed"], answer["offers"]
 
-        assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping", "optics", "wet-lens", "windscreen", "pointer-ease", "clock-blend"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("set optics ")[1] == ["clear", "eye", "lens"]
         assert tab("set exposure c") == ("set exposure camera", []) and "vegetation" in tab("set mapping ")[1]
         # Kept systems have short names, and any other file goes folder by folder.
         assert tab("load ") == ("load ", ["1797", "190", "278", "kinds", "sun"]) and tab("load 17") == ("load 1797", [])
@@ -911,7 +914,7 @@ def lists(folder):
         for what, asks in {"places": "go p12 ", "systems": "load ", "settings": "set ", "mappings": "set mapping ", "scenes": "scene ", "commands": "help "}.items():
             assert names("list " + what) == tab(asks) != [], f"list {what} and Tab differ"
         # A setting says what holds, also if nobody has chosen it.
-        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "on (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)"]
+        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "on (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)", "clear (default)", "off (default)", "off (default)", "local (default)", "148 (default)"]
         answer("set mode dark")
         assert answer("list settings")["details"]["rows"][0][1] == "dark" and answer("set mode none")["summary"] == "Mode: desktop"
         answer("set size 2")

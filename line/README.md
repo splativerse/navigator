@@ -593,10 +593,10 @@ bodies outside the view. A changed roster, radius or missing field stops
 the preview. The transport accepts up to 128 spheres and 128 KiB per
 encoded update.
 
-To preview the intervening frames, launch with
-`SPLATIVERSE_CLOCK_BLEND_MS=148`. This asks Ray to spend up to 148 ms
-moving from a submitted sky to the next bounded sphere snapshot.
-The allowed range is 0–200 ms. Zero is the default. Older renderers
+By default Ray gets up to 148 ms to move from a submitted sky to the
+next bounded sphere snapshot. Change **Clock blend** under
+[Optics & Light](#optics-and-motion) or use `set clock-blend 0` to
+disable it. The allowed range is 0–200 ms. Older renderers
 can ignore the request. Check `applied.epochSegment.intermediateFrames`
 for what the renderer actually submitted. Time spent resolving the
 next sample can still produce a visible pause.
@@ -833,9 +833,37 @@ panes Figure Line        # those that are open
 - **`set mode light`** does the same as an edit, and a control in a window sends just this line. `set` alone shows all, and `set mode none` forgets a value. The line writes the file soon after a change.
 - **Two more lines, `arrangement` and `window`,** say where the panes and the window are. Qt writes them, and they are not for people. Without them all stands as at first.
 - **Whoever edits the file loses nothing.** A line that is unknown or wrong is named with its number, does not count, and stays. So do remarks. An edit made while the navigator runs stays too, and counts from the next change on.
-- **Ray remembers nothing.** It hears the exposure again whenever it starts and after each scene. One that does not know the three modes gets it in the older words, and the line says that it has no camera.
+- **Ray receives saved settings on launch.** Fresh scenes also get the exposure. When a camera is restored or transferred, it brings its own exposure. Older renderers receive the exposure modes they support.
 - **Nothing about a system stands there.** What somebody stated goes into a file with `keep`.
 - **Another folder:** `--settings FOLDER`, or `SPLATIVERSE_SETTINGS` in the environment. The tests use it always.
+
+### Optics and motion
+
+Open **optics & light** beside **spatial**. The controls above the
+spectrum use the same commands as the session prompt and programs.
+For a comparison, enter `go p12 coast` in system 190, look toward
+the star, then switch between **Clear**, **Eye** and **Lens**.
+
+| Control | Example | Effect |
+| --- | --- | --- |
+| Optics | `set optics eye` | `clear` keeps the original view. `eye` adds soft glare around a visible star. `lens` adds rays and internal reflections too. |
+| Wet lens | `set wet-lens on` | Liquid drops or emerging from water can leave beads on the view. Works independently of the profile. |
+| Windscreen audio | `set windscreen on` | Enables wind rush and rain impacts when Ray has audio support. |
+| Pointer ease | `set pointer-ease 6` | Smooths mouse look and orbit over 0–20 ms. The default follows Ray's local preference. |
+| Clock blend | `set clock-blend 148` | Sets the interval for intermediate sky frames during sphere playback, 0–200 ms. The playback rate stays the same. |
+
+Optics starts clear. Both switches start off. These settings leave
+[spectral mappings](#mappings) and exposure alone. Navigator sends saved
+optics and audio choices to compatible renderers at startup and on scene
+changes. Use `whereami` to compare requested and active optics. A landscape
+camera with zero aperture can show the effects. Unsupported views stay
+clear and dry.
+
+For either motion control, enter whole milliseconds or use the arrows.
+Zero disables smoothing. Step below zero to restore **Default**, or use
+`set pointer-ease none` and `set clock-blend none`. A saved clock blend
+takes precedence over `SPLATIVERSE_CLOCK_BLEND_MS`. Without either, the
+session uses 148 ms.
 
 ### Mappings
 
@@ -850,7 +878,7 @@ A mapping says which light becomes which color, in nanometers. It is a file `NAM
   (band (at 850) (width 100) (falloff 20) (to 610)))
 ```
 
-Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `titan` and `h-alpha`. Nothing writes over them. One in one's own folder with the same name stands before them. A file with a fault is left out, and the line names the file, the line and the word. The windows get all of them as data. The Light pane previews the incident spectrum. Use `whereami` for the profile Ray actually applied.
+Five come along in [mappings](mappings): `eye`, `near-infrared`, `vegetation`, `titan` and `h-alpha`. Nothing writes over them. One in one's own folder with the same name stands before them. A file with a fault is left out, and the line names the file, the line and the word. The windows get all of them as data. Optics & Light previews the incident spectrum. Use `whereami` for the profile Ray actually applied.
 
 The Light editor can preview a draft while the session publishes the
 last saved profile to Ray. Try these commands in order.
@@ -952,9 +980,9 @@ Drag the divider between the figure and the command line to resize them. Right-c
 
 **`set size 1.5`** makes the letters and figures of the window larger, from 1 to 3 in steps of a quarter, and the line remembers it. Ctrl and +, Ctrl and - and Ctrl and 0 do the same, and so does Ctrl with the wheel over the line. Without the setting the size follows the screen: 1.5 on one with 130 pixels per inch or 2000 pixels of height at a scale of 1. A figure is drawn for its size, and where the pane is too narrow for it, the window grows, and the pane scrolls once the screen is full. All text has one size, and a heading twice that. In between whole sizes the letters have smooth edges, since their stems would be uneven otherwise. Ray's own window stays as it is. In the code, `letters::font()` and `letters::unit()` in [letters.h](letters.h) know the size.
 
-**One pane is the active one, and it alone gets the keys.** A click into a pane or on its tab makes it so, and F6 changes between the line and the pane that was active before it. The active pane has a rule along its top edge and the accent color. In the others the accent is gray: the underline of the tab, the marks in the figure, the prompt and its cursor. A refused command keeps its color. In the system and light panes the arrows move a figure that does not fit. "State a value" in a menu makes the line the active one, since it asks for something to type. [active.h](active.h) does this for all panes alike.
+**One pane is the active one, and it alone gets the keys.** A click into a pane or on its tab makes it so, and F6 changes between the line and the pane that was active before it. The active pane has a rule along its top edge and the accent color. In the others the accent is gray: the underline of the tab, the marks in the figure, the prompt and its cursor. A refused command keeps its color. When the figure has focus, the arrow keys scroll it in System and Optics & Light. "State a value" in a menu makes the line the active one, since it asks for something to type. [active.h](active.h) does this for all panes alike.
 
-**system**, **spatial** and **light** at the top are panes that lie behind each other. The light pane shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. One can take hold of a mapping there: of a band at its middle, its edges and its corners, of its end above, and of both ends of a range. A label at the hand says the wavelength or the width, and the colors follow at once. The numbers in the table can be typed, and the words at the upper right are those of [the line](#mappings). The line hears one command when the hand lets go. A mark at the name says that it is not saved. Ray receives the exposure and the last saved mapping. The chart can preview edits before you save.
+The three tabs at the top are **system**, **spatial** and **optics & light**. Below the [optics and motion controls](#optics-and-motion), the spectrum shows how the light of the star becomes a picture, at the body one looks at, or at the one that Ray shows while no planet is chosen, with the mappings and the exposure of [the settings](#what-it-remembers) to click on. A click sends `set mapping vegetation`, `set exposure camera 0` or `set exposure eye -1.5`, and dragging along the stops sends one line at the end. [spectrum.py](../figure/README.md) draws it, only while somebody sees it. One can take hold of a mapping there: of a band at its middle, its edges and its corners, of its end above, and of both ends of a range. A label at the hand says the wavelength or the width, and the colors follow at once. The numbers in the table can be typed, and the words at the upper right are those of [the line](#mappings). The line hears one command when the hand lets go. A mark at the name says that it is not saved. Ray receives the exposure and the last saved mapping. The chart can preview edits before you save.
 
 The Spatial pane ([orbits.h](orbits.h)) shows the system in space, with the axes of Ray: x to the right, y up, z toward the viewer.
 

@@ -48,7 +48,8 @@ def the_file(folder):
     assert "at night" not in file.read_text() and "mode drak" in file.read_text()
 
     for text, reason in {"set mode pink": "dark, light, desktop", "set nothing 3": "no setting nothing", "set exposure eye much": "stops", "set mapping nowhere": "There are eye, h-alpha",
-                         "set window ???": "a window writes it"}.items():
+                         "set window ???": "a window writes it", "set optics camera": "clear, eye, lens", "set wet-lens auto": "on, off",
+                         "set pointer-ease 21": "0 to 20", "set clock-blend -1": "0 to 200", "set clock-blend 1.2": "whole milliseconds"}.items():
         assert reason in all_of(at(folder, text + "\n", code=1), "refused")[-1], text
     before = file.read_bytes()
     at(folder, "at p4\nwhy p12.mass\n")
@@ -128,6 +129,37 @@ def while_it_runs(folder):
         until(lambda: any("only on a planet" in r for r in refused()), "what somebody asks for is refused without a word")
 
 
+def optics(folder):
+    own = folder / "remembered"
+    # Older renderers leave these saved for a later session.
+    lines = at(own, "set optics eye\nset windscreen on\nset pointer-ease 20\nset clock-blend 200\n")
+    assert "no optics command" in "".join(all_of(lines, "said"))
+    assert "no windscreen command" in "".join(all_of(lines, "said"))
+    (folder / "optics").touch()
+    with Whole(folder, "--settings", own) as whole:
+        one = Visitor(folder / "s", "one")
+        settings = until(one.heard, "no settings")[0]["now"]["settings"]
+        assert settings == {"optics": "eye", "windscreen": "on", "pointer-ease": "20", "clock-blend": "200"}
+        sent = lambda: [cmd for cmd in whole.read("ray.in").splitlines() if cmd.startswith(('["optics"', '["pointer-ease"'))]
+        one.send("scene continents")
+        until(lambda: sent() == ['["pointer-ease",20]', '["optics","eye",false]'], "saved settings missing at launch")
+        one.send("set wet-lens on")
+        one.send("set optics lens")
+        one.send("scene continents")
+        until(lambda: sent()[2:] == ['["optics","eye",true]', '["optics","lens",true]', '["optics","lens",true]'], "scene reload lost the optics")
+        one.send("set windscreen none")
+        until(lambda: whole.read("ray.in").count('["windscreen",true]') == 2 and '["windscreen",false]' in whole.read("ray.in"), "audio did not follow the session")
+        one.send("set optics none")
+        one.send("set wet-lens none")
+        one.send("set pointer-ease 0")
+        one.send("set pointer-ease none")
+        until(lambda: sent()[5:] == ['["optics","clear",true]', '["optics","clear",false]', '["pointer-ease",0]', '["pointer-ease"]'], "default settings not restored")
+        one.send("optics lens off")
+        one.send("scene continents")
+        until(lambda: whole.read("ray.in").count("is-the-scene-there") == 3, "no scene reload")
+        assert sent()[9:] == ['["optics","lens",false]'], sent()
+
+
 def mappings(folder):
     own = folder / "mappings"
     own.mkdir()
@@ -170,7 +202,7 @@ def a_window(folder):
 
 
 def main():
-    for part in (the_file, where, while_it_runs, mappings, a_window):
+    for part in (the_file, where, while_it_runs, optics, mappings, a_window):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The navigator remembers what somebody sets, and keeps what somebody writes.")

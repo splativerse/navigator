@@ -22,11 +22,14 @@
 std::unique_ptr<QProcess> child(std::function<void(const QString&)> heard, std::function<void(const QString&)> ended);
 void end(QProcess& process);
 
+class Settings;
+
 // Ray as a program to talk to. Everything that is known about it stands in
 // ray.cpp: how one asks for its words, and how a command is written for it.
 class Ray {
     friend class Passage;
     friend class Observer;
+    const Settings& preferences;
     std::function<bool(const QJsonObject&,bool)> checkpoint;
     std::function<void()> restored;
     std::function<void(const QJsonObject&)> coasted;
@@ -65,6 +68,7 @@ class Ray {
     QString checkFocus(const FocusFrame& current, const QString& file = {}, SessionClock clock = {}, FocusFrame destination = {}, bool requireLight = false,
                        FocusFrame::Mode mode = FocusFrame::Mode::Focus);
     void highlight(const QString& id);
+    explicit Ray(const Settings& preferences) : preferences(preferences) {}
     ~Ray();
     bool running() const { return process && process->state() != QProcess::NotRunning; }
     bool transferring() const { return transfer != Transfer::Idle; }
@@ -85,10 +89,7 @@ class Ray {
     // {"of": "p12", "done": "shows"}, or "refused", or in what way it ended. Several in a row are one.
     QJsonObject loading() const;
     void leave(); // end it, without a word
-    // A fresh scene without a saved or transferred camera uses these defaults:
-    // eye, camera or fixed, and stops, or nothing if nobody has chosen.
-    std::function<QString()> exposure;
-    void expose(bool asked = false); // asked: somebody wants it now, so a refusal is news
+    void applySetting(const QString& name, bool asked = false);
     // What Ray cannot do at all yet.
     static QString lacks(const QString& setting, const QString& value);
 

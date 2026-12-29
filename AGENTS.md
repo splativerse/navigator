@@ -4,7 +4,7 @@ Read [interaction design](line/navigation.md), [session commands](line/README.md
 and the [programming guide](https://github.com/splativerse/splativerse/blob/main/programs/README.md).
 
 - Keep selection, current scope and Ray's observer distinct. System explains
-  an object, Spatial shows relationships, Light edits spectral profiles.
+  an object, Spatial shows relationships, Optics & Light edits the view.
   Preserve focus across views. Up opens the parent. Back restores history.
   Check the return trip, with Follow Ray off and on, after navigation changes.
 - Run diagnostics through SessionTools and ProviderJob. Wind fetch and
@@ -73,8 +73,10 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   For attachment changes run the focus-frame test and the application's
   `./splat journey frame-step`. Keep system origins in physical metres
   until subtraction and check both camera direction and position on return.
-- Preview drafts in Light. Publish only saved, validated profiles to the
-  viewer. Expose the difference between requested and rendered mappings.
+- Preview spectral drafts in Optics & Light. Publish only saved, validated
+  mappings to the viewer. Keep the saved pane identifier `Light`. Exercise
+  `light` and `settings` for the shared controls, including a Ray that
+  lacks optional commands. Keep visual effects separate from the spectrum.
 - Build with `cmake --build build --target ray_line` after configuring as in
   [README.md](README.md#building-the-line-window-and-figures). Build the
   relevant C++ test targets too. Check `ctest --test-dir build -N` for

@@ -5,7 +5,7 @@ A visitor should be able to find a planet, compare its position with nearby bodi
 ## Map of the window
 
 ```text
-┌ System   Spatial   Light ──────────────────────────────────────────────────┐
+┌ System   Spatial   Optics & Light ─────────────────────────────────────────┐
 │ ‹ Back   Forward ›   ↑ Up   Explore   System 190 / star / p12              │
 │ 10^n m     1 m    …    p12    …    System    …    Galaxy    …    Reality   │
 │                                                                            │
@@ -25,7 +25,7 @@ The diagram shows p12 after a surface pick. The card stays near the object. Insp
 
 | Element | Question it answers | Why it earns space |
 | --- | --- | --- |
-| System, Spatial, Light | What am I trying to learn? | System describes composition. Spatial shows relative position and scale. Light explores the spectrum. Preserve the subject across views where data exists. |
+| System, Spatial, Optics & Light | What am I trying to learn? | System describes composition. Spatial shows relative position and scale. Optics & Light shows the spectrum and [controls the view](README.md#optics-and-motion). Preserve the subject across views where data exists. |
 | Back and Forward | What did I just visit? | A jump across several levels or to another branch cannot be reversed with a parent link. Only completed visits change history. |
 | Explore | What else can I examine? | Offer the session’s system files and the example atlas together. Loading a system replaces the local data. Browsing the atlas preserves it. |
 | Breadcrumb | What contains the focus? | Identifiers let a visitor choose an ancestor even when parent and child are the same size. The last name is a label. |

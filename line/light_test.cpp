@@ -1,14 +1,17 @@
 // Takes hold of the pins of a mapping as somebody would, without a display. The figure is
-// the real one, and this test answers in place of the line. light_test SPECTRUM.PY [PICTURE]
+// the real one, and this test answers in place of the line. light_test SPECTRUM.PY [PICTURE [LARGE]]
 #include "light.h"
 #include <QApplication>
+#include <QCheckBox>
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QLocalServer>
 #include <QMouseEvent>
+#include <QRadioButton>
 #include <QScrollArea>
+#include <QSpinBox>
 #include <cmath>
 #include <cstdio>
 
@@ -44,6 +47,7 @@ int main(int argc, char** argv) {
     const auto tell = [&](const QJsonObject& o) { line->write(QJsonDocument(o).toJson(QJsonDocument::Compact) + "\n"); };
 
     Look look{"dark", "#07090d", "#d6d6cc", "#8b939e", "#3d4653", "#ff6b4a"};
+    app.setPalette(QPalette(QColor(look.page)));
     LightPane pane(link, look, argv[1]);
     QStringList troubles;
     pane.trouble = [&](const QString& why) { troubles << why; };
@@ -90,6 +94,24 @@ int main(int argc, char** argv) {
         still = shown["places"].toArray();
     };
     const auto hears = [&](const QString& is, const QString& wanted) { check(is == wanted, "the line hears \"" + is + "\" and not \"" + wanted + "\""); };
+
+    auto* wet = pane.findChild<QCheckBox*>("wet-lens");
+    auto* audio = pane.findChild<QCheckBox*>("windscreen");
+    auto* pointer = pane.findChild<QSpinBox*>("pointer-ease");
+    auto* blend = pane.findChild<QSpinBox*>("clock-blend");
+    const auto profiles = pane.findChildren<QRadioButton*>();
+    check(profiles.size() == 3 && profiles.first()->isChecked() && !wet->isChecked() && !audio->isChecked(), "clear, dry and quiet by default");
+    check(pointer->value() == -1 && blend->value() == -1 && heard.isEmpty(), "opening the pane must leave timing at the defaults");
+    profiles.last()->click(), hears(next(0), "@light set optics lens");
+    wet->click(), hears(next(1), "@light set wet-lens on");
+    pointer->stepUp(), hears(next(2), "@light set pointer-ease 0");
+    blend->setValue(148), hears(next(3), "@light set clock-blend 148");
+    blend->setValue(-1), hears(next(4), "@light set clock-blend none");
+    audio->click(), hears(next(5), "@light set windscreen on");
+    const int prior = pictures;
+    tell({{"changed", "settings"}, {"to", QJsonObject{{"mapping", "plants"}, {"optics", "eye"}, {"clock-blend", "100"}, {"pointer-ease", "8"}}}});
+    check(until([&] { return pictures > prior; }) && profiles[1]->isChecked() && !wet->isChecked() &&
+          !audio->isChecked() && pointer->value() == 8 && blend->value() == 100 && heard.size() == 6, "mirroring remote settings without feedback");
 
     still = shown["places"].toArray();
     hears(drag(place("pin", "at", 1), 60, 1), "@light mapping plants band 1 at 910"), answered();
@@ -146,7 +168,7 @@ int main(int argc, char** argv) {
         hears(drag(place("pin", "width", 1, 1), 10, 1), "@light mapping mine band 1 width 21"), answered();
         hears(drag(place("pin", "from 0", 1), -100, 1), "@light mapping mine range 1 from 900 1600"), answered();
         hears(type(place("number", "at", 1), "600"), "@light mapping mine band 1 at 600");
-        if (argc > 2) mouse(QEvent::MouseMove, place("pin", "at", 1)), pane.grab().save(argv[2]);
+        if (argc > 3) mouse(QEvent::MouseMove, place("pin", "at", 1)), pane.grab().save(argv[3]);
     }
     tell({{"changed", "settings"}, {"to", QJsonObject{{"mapping", "gone"}}}});
     check(until([&] { return shown["light"].toObject()["mapping"] == "eye"; }), "a mapping that is gone leaves no picture");

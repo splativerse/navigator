@@ -18,6 +18,14 @@ QString exposure(const QStringList& w) {
     const double stops = w.size() > 1 ? w[1].toDouble(&number) : 0;
     return !w.isEmpty() && w.size() < 3 && modes.contains(w[0]) && number && std::abs(stops) <= 10 ? QString() : "it takes eye, camera or fixed, and stops from -10 to 10.";
 }
+auto milliseconds(int maximum) {
+    return [maximum](const QStringList& w) {
+        bool ok = false;
+        const int ms = w.value(0).toInt(&ok);
+        return w.size() == 1 && ok && ms >= 0 && ms <= maximum ? QString() :
+            QString("it takes whole milliseconds from 0 to %1.").arg(maximum);
+    };
+}
 QString name(const QStringList& w) {
     static const QRegularExpression form("^[a-z0-9][a-z0-9-]*$");
     return w.size() == 1 && form.match(w[0]).hasMatch() ? QString() : "it takes the name of a mapping.";
@@ -41,6 +49,12 @@ const std::vector<Settings::Known>& Settings::known() {
         {"atlas-with-others", "atlas-with-others open | closed", "The same for a body that others circle, where the map takes room from them.", {"open", "closed"}, false, one({"open", "closed"}), "closed"},
         {"exposure", "exposure eye | camera | fixed [STOPS]", "How bright Ray's picture is, and what sets it. Each stop doubles or halves the light.", {"eye", "camera", "fixed"}, false, exposure, "eye"},
         {"mapping", "mapping NAME", "Which light becomes which color, a file in the folder mappings.", {}, false, name, "eye"},
+        {"optics", "optics clear | eye | lens", "Choose the original view, soft glare, or glare with rays and reflections.", {"clear", "eye", "lens"}, false, one({"clear", "eye", "lens"}), "clear"},
+        {"wet-lens", "wet-lens on | off", "Let liquid drops leave beads on the view.", {"on", "off"}, false, one({"on", "off"}), "off"},
+        {"windscreen", "windscreen on | off", "Play wind rush and rain impacts in Ray when audio is available.", {"on", "off"}, false, one({"on", "off"}), "off"},
+        {"pointer-ease", "pointer-ease MS (0 to 20)", "Ease pointer motion over this many milliseconds. Zero disables easing.", {}, false, milliseconds(20), "local"},
+        {"clock-blend", "clock-blend MS (0 to 200)", "Blend successive sky samples during playback. Zero disables blending.", {}, false, milliseconds(200),
+         qEnvironmentVariableIsSet("SPLATIVERSE_CLOCK_BLEND_MS") ? QString::number(std::clamp(qEnvironmentVariableIntValue("SPLATIVERSE_CLOCK_BLEND_MS"), 0, 200)) : "148"},
         {"panes", "panes NAME ...", "The panes that are open.", {}, true, [](const QStringList& w) { return w.isEmpty() ? QString("it takes the names of panes.") : QString(); }},
         {"arrangement", "arrangement", "Where the panes are, as the window says it. Without it they stand as at first.", {}, true, bytes},
         {"window", "window", "Where the window is, as the desktop says it.", {}, true, bytes},

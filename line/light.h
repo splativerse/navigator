@@ -19,10 +19,12 @@ class LightPane : public QWidget {
 
   private:
     struct Page;
+    struct Controls;
     Link& link;
     const Look& look;
     QString program;
     Page* page;
+    Controls* controls;
     QScrollArea* scroll;
     QTemporaryDir folder;
     QProcess drawing;

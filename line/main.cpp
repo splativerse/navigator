@@ -176,7 +176,9 @@ int main(int argc, char** argv) {
         if (settings.all() == was) return;
         // Somebody has edited the file meanwhile, and that counts from now on.
         if (line.tell) line.tell({{"changed", "settings"}, {"to", line.remembered()}});
-        if (line.ray && settings.value("exposure") != was.value("exposure")) line.ray->expose();
+        if (line.ray)
+            for (const auto& k : Settings::known())
+                if (settings.value(k.name) != was.value(k.name)) line.ray->applySetting(k.name);
     };
     writing.callOnTimeout(write);
     line.keep = [&] { writing.start(); };
@@ -333,7 +335,7 @@ int main(int argc, char** argv) {
     const auto scenes = options.isSet("scenes") ? options.value("scenes") : QDir::cleanPath(QFileInfo(options.value("ray")).absolutePath() + "/../scenes");
     std::optional<QStringList> capabilities;
     bool scopedPreview = false;
-    Ray ray;
+    Ray ray(settings);
     const auto looks = [&capabilities, &scopedPreview, &ray, scenes, renderer=options.value("ray"), provider=options.value("looks")]
                        (const QJsonArray& bodies, QStringList asked, const QString& previewOnly = {}) {
         if (!capabilities) {
@@ -643,7 +645,6 @@ int main(int argc, char** argv) {
         !options.isSet("fresh") && (orbit || options.isSet("restore")) && Ray::knows("restore-view");
     Observer observer(line,ray,settings.folder(),options.value("profile"),remember);
     ray.picked = [&](const QString& id) { line.pickBody(id,true); };
-    ray.exposure = [&] { return settings.value("exposure"); };
     const auto alone = [&] { // when the last window goes, and nobody can type
         const auto open = [](const auto& p) { return p && p->state() != QProcess::NotRunning; };
         return over && line.startup.isEmpty() && line.preparing.isEmpty() && !automation.active() && !graph.active() && !ray.running() && std::none_of(windows.begin(), windows.end(), open);

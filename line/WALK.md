@@ -77,7 +77,7 @@ lets you inspect a different point without moving the camera.
 
 ## 6. Look at the light itself
 
-Click on **light** at the top of the navigator, beside **system**. The curve shows how the star's light is spread over the wavelengths, from ultraviolet at the left to infrared at the right. The peak lies at 682 nm, a deep red. An eye sees only the part in colors, now 26 % of the light in the figure. The peak has the same height for every star, so how much light arrives stands beside it as a number.
+Open **optics & light** beside **spatial**. Scroll below the [view controls](README.md#optics-and-motion) to the spectrum. The curve shows how the star's light is spread over the wavelengths, from ultraviolet at the left to infrared at the right. The peak lies at 682 nm, a deep red. An eye sees only the part in colors, now 26 % of the light in the figure. The peak has the same height for every star, so how much light arrives stands beside it as a number.
 
 Below the star at the left is a scale of stops. Each stop doubles the light in Ray's picture, or halves it. Drag the mark to **+3**, which is eight times the light. The sky gets about as bright as it was under the old star, but it stays more orange: exposure brings back the brightness, and not the color. Drag the mark back to 0.
 

@@ -2,6 +2,7 @@
 import base64
 import json
 import math
+import os
 import re
 import time
 from pathlib import Path
@@ -158,6 +159,10 @@ os.execv(provider, [provider, *sys.argv[1:]])
         assert changed(client.heard(), "session")[-1]["clock"] == clock(0)
         finish(host, client, status=1)
 
+    def blends(host):
+        return [json.loads(base64.urlsafe_b64decode(json.loads(cmd)[5]))["blendMs"]
+                for cmd in host.read("ray.in").splitlines() if cmd.startswith('["epoch-spheres",')]
+
     # A lens change aborted a validated segment halfway through. Its camera
     # can cross the scene reload but its timestamp cannot become a checkpoint.
     with viewer(root / "partial", "--restore", preview=True, spheres=True) as host:
@@ -166,15 +171,23 @@ os.execv(provider, [provider, *sys.argv[1:]])
         original = play_surface(host, client)
         until(lambda: any(e.get("from") == "clock" and "refused" in e for e in client.heard()),
               "an intermediate view was confirmed as a provider endpoint")
+        assert blends(host) == [148]
         assert not changed(client.heard(), "motion")
         assert resolve_surface(host, client) == original
         assert changed(client.heard(), "session")[-1]["clock"] == clock(0)
         finish(host, client, status=1)
 
+    os.environ["SPLATIVERSE_CLOCK_BLEND_MS"] = "75"
     with viewer(root / "confirmed", "--restore", preview=True, spheres=True) as host:
+        del os.environ["SPLATIVERSE_CLOCK_BLEND_MS"]
         client = Visitor(host.folder / "s", "four")
         original = play_surface(host, client)
         until(lambda: len(changed(client.heard(), "motion")) >= 2, "no successive acknowledged lights")
+        assert set(blends(host)) == {75}
+        client.send("set clock-blend 0")
+        until(lambda: blends(host)[-1] == 0, "zero did not disable blending")
+        client.send("set clock-blend none")
+        until(lambda: blends(host)[-1] == 75, "environment override was not restored")
         assert not all_of(client.heard(), "refused"), "stale ticket consumed a pending reply"
         client.send("tool")
         client.send("site p12 3 -4")

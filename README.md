@@ -34,6 +34,7 @@ measures the terrain below its camera. End the session with `quit yes`.
 | Compare a point, an atmospheric column and the live camera | [Choose an observation](line/README.md#choose-an-observation) |
 | See which latitudes can supply ice on a given date | [Regional ice](line/README.md#inspect-regional-ice) |
 | Step, play or reverse time | [Session clock](line/README.md#inspect-a-physical-instant) |
+| Adjust glare, droplets, wind sound or motion | [Optics and motion](line/README.md#optics-and-motion) |
 | Repeat a trip from a file | [Application programming guide](https://github.com/splativerse/splativerse/blob/main/programs/README.md#writing-a-program) |
 | Open a scene by ID | [Playing an anchored scene](#playing-an-anchored-scene) |
 

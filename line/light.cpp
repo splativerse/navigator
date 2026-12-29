@@ -2,18 +2,23 @@
 #include "figure.h"
 #include <QContextMenuEvent>
 #include <QApplication>
+#include <QCheckBox>
 #include <QDir>
 #include <QHash>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -149,10 +154,90 @@ struct LightPane::Page : QWidget {
     }
 };
 
-LightPane::LightPane(Link& link, const Look& look, const QString& program) : link(link), look(look), program(program), page(new Page(look)), scroll(new QScrollArea),
+// These choices affect Ray alone. Keep them visible as the spectrum scrolls.
+struct LightPane::Controls : QWidget {
+    QBoxLayout* groups = new QBoxLayout(QBoxLayout::LeftToRight, this);
+    QHBoxLayout* optics = new QHBoxLayout;
+    QHBoxLayout* motion = new QHBoxLayout;
+    Controls(Link& link) {
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        groups->addLayout(optics), groups->addLayout(motion);
+        optics->addWidget(new QLabel("Optics"));
+        const auto profile = [&](const QString& title, const QString& hint) {
+            auto* choice = new QRadioButton(title);
+            choice->setAccessibleName(title + " optics");
+            choice->setToolTip(hint);
+            connect(choice, &QRadioButton::clicked, this, [&link, title] { link.send("set optics " + title.toLower(), "light"); });
+            optics->addWidget(choice);
+        };
+        profile("Clear", "Original view");
+        profile("Eye", "Soft glare around a visible star");
+        profile("Lens", "Glare, rays and internal reflections");
+        const auto toggle = [&](const QString& name, const QString& label, const QString& hint) {
+            auto* box = new QCheckBox(label);
+            box->setObjectName(name);
+            box->setToolTip(hint);
+            connect(box, &QCheckBox::clicked, this, [&link, name](bool on) { link.send("set " + name + (on ? " on" : " off"), "light"); });
+            optics->addWidget(box);
+        };
+        toggle("wet-lens", "Wet lens", "Beads when moving through liquid drops or emerging from water");
+        toggle("windscreen", "Windscreen audio", "Wind rush and rain impacts when Ray supports audio");
+        optics->addStretch();
+        motion->addWidget(new QLabel("Motion"));
+        const auto duration = [&](const QString& name, const QString& label, int maximum, const QString& hint) {
+            auto* box = new QSpinBox;
+            box->setObjectName(name);
+            box->setAccessibleName(label + " in milliseconds");
+            box->setRange(-1, maximum);
+            box->setSpecialValueText("Default");
+            box->setSuffix(" ms");
+            box->setToolTip(hint + ". Zero turns it off. Step below zero to restore the default.");
+            box->setKeyboardTracking(false);
+            box->setAccelerated(true);
+            connect(box, &QSpinBox::valueChanged, this, [&link, name](int ms) {
+                link.send("set " + name + " " + (ms < 0 ? "none" : QString::number(ms)), "light");
+            });
+            auto* title = new QLabel(label);
+            title->setBuddy(box);
+            motion->addWidget(title), motion->addWidget(box);
+        };
+        duration("pointer-ease", "Pointer ease", 20, "Ease mouse motion. Default follows Ray's local preference");
+        duration("clock-blend", "Clock blend", 200, "Blend sky samples during playback. Default follows the environment or uses 148 ms");
+        motion->addStretch();
+    }
+
+    void sync(const LightPane& pane) {
+        for (auto* button : findChildren<QRadioButton*>()) button->setChecked(button->text().toLower() == pane.chosen("optics", "clear"));
+        for (auto* box : findChildren<QCheckBox*>()) box->setChecked(pane.chosen(box->objectName(), "off") == "on");
+        for (auto* box : findChildren<QSpinBox*>()) {
+            const QSignalBlocker block(box);
+            box->setValue(pane.chosen(box->objectName(), "-1").toInt());
+        }
+    }
+
+    void fit(const Look& look) {
+        const int gap = int(6 * letters::unit(look.small, look.scale));
+        groups->setContentsMargins(2 * gap, gap, 2 * gap, gap);
+        groups->setSpacing(gap), optics->setSpacing(2 * gap), motion->setSpacing(2 * gap);
+        const auto sheet = QString("QWidget { background:%1; color:%2; } QLabel { color:%3; }"
+                                   "QRadioButton:checked, QCheckBox:checked { color:%4; }"
+                                   "QRadioButton::indicator, QCheckBox::indicator { width:%6px; height:%6px; border:1px solid %3; }"
+                                   "QRadioButton::indicator { border-radius:%7px; }"
+                                   "QRadioButton::indicator:checked, QCheckBox::indicator:checked { background:%4; border-color:%4; }"
+                                   "QRadioButton:hover, QCheckBox:hover, QRadioButton:focus, QCheckBox:focus, QSpinBox:focus { background:%5; }")
+                               .arg(look.page, look.ink, look.thin, look.accent, look.faint).arg(2 * gap - 2).arg(gap);
+        if (styleSheet() != sheet) setStyleSheet(sheet);
+        const auto font = letters::font(look.small, look.scale);
+        for (auto* widget : findChildren<QWidget*>()) widget->setFont(font);
+        const bool narrow = width() < optics->sizeHint().width() + motion->sizeHint().width() + 5 * gap;
+        groups->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    }
+};
+
+LightPane::LightPane(Link& link, const Look& look, const QString& program) : link(link), look(look), program(program), page(new Page(look)), controls(new Controls(link)), scroll(new QScrollArea),
       folder((QFileInfo("/dev/shm").isWritable() ? QString("/dev/shm") : QDir::tempPath()) + "/navigator-light-XXXXXX") {
     auto* all = new QVBoxLayout(this);
-    all->setContentsMargins(0, 0, 0, 0), all->addWidget(scroll);
+    all->setContentsMargins(0, 0, 0, 0), all->setSpacing(0), all->addWidget(controls), all->addWidget(scroll);
     scroll->setWidget(page), scroll->setFrameShape(QFrame::NoFrame), scroll->setAlignment(Qt::AlignCenter), scroll->setFocusPolicy(Qt::NoFocus);
     setFocusProxy(scroll);
     page->clicked = [this](const QJsonObject& place) {
@@ -211,6 +296,7 @@ LightPane::LightPane(Link& link, const Look& look, const QString& program) : lin
     });
     link.listeners.push_back([this](const QJsonObject& o) {
         const auto key = o["changed"].toString();
+        if (o.contains("now") || key == "settings") controls->sync(*this);
         if (const auto e = o["entry"].toObject(); e["by"] == "light" && e["done"].toBool() && began.isEmpty() && edited) edited.reset(), QTimer::singleShot(0, this, [this] { draw(); });
         if (key == "settings" && page->scale.isEmpty()) held.reset();
         if (o.contains("now") || key == "at" || key == "bodies" || key == "shown" || key == "settings" || key == "mappings") QTimer::singleShot(0, this, [this] { draw(); });
@@ -316,6 +402,7 @@ void LightPane::front(bool is) {
 
 void LightPane::draw() {
     if (!link.now.contains("bodies") || !seen) return;
+    controls->fit(look);
     if (busy) return void(stale = true);
     stale = false;
     const int width = int((scroll->maximumViewportSize().width() - scroll->verticalScrollBar()->sizeHint().width()) * devicePixelRatioF() / letters::whole(devicePixelRatioF()));
@@ -347,7 +434,7 @@ void LightPane::take(const QString& error) {
     page->gray = rested(page->picture, what["accents"].toArray(), look);
     page->resize(page->picture.deviceIndependentSize().toSize());
     page->update();
-    if (drawn) drawn(page->size());
+    if (drawn) drawn(page->size() + QSize(0, controls->height()));
     if (!link.tell) return;
     link.tell(QJsonDocument(QJsonObject{{"light", asked}, {"mode", look.mode}, {"places", page->places}, {"scales", page->scales}}).toJson(QJsonDocument::Compact));
 }

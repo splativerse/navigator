@@ -1,6 +1,7 @@
 #include "ray.h"
 #include "focus_frame.h"
 #include "hud_modes.h"
+#include "settings.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -68,18 +69,33 @@ void Ray::leave() {
     if (process) end(*process);
 }
 
-// Ray reads commands only once its scene shows. So the first one is a word that
-// it does not know, and when it says so, the scene is there.
+// Ray reads commands only once its scene shows. When it rejects the unknown
+// word, the scene is there.
 static const QString question = "is-the-scene-there", no = "Rejected scene command: ";
 void Ray::probe(bool settings) {
     ready = false, unanswered.append(Receipt{scene, requested});
+    // A transferred scene gets another probe after restoration. Leave a
+    // program's own optics intact unless the session has saved a choice.
+    if (transfer != Transfer::Opening) {
+        if (!preferences.value("optics").isEmpty() || !preferences.value("wet-lens").isEmpty()) applySetting("optics");
+        if (!preferences.value("windscreen").isEmpty()) applySetting("windscreen");
+    }
     process->write(QJsonDocument(QJsonArray{question}).toJson(QJsonDocument::Compact) + "\n");
-    if (settings) expose();
+    if (settings) applySetting("exposure");
 }
 
-void Ray::expose(bool asked) {
+void Ray::applySetting(const QString& name, bool asked) {
+    if (!running()) return;
+    if ((name == "optics" || name == "wet-lens") && knows("optics"))
+        tell({"optics", Settings::holds("optics", preferences.value("optics")), preferences.value("wet-lens") == "on"});
+    if (name == "windscreen" && knows(name)) tell({name, preferences.value(name) == "on"});
+    if (name == "pointer-ease" && knows(name)) {
+        const auto ms = preferences.value(name);
+        tell(ms.isEmpty() ? QJsonArray{name} : QJsonArray{name, ms.toInt()});
+    }
+    if (name != "exposure") return;
     said_ = Nothing, aloud = asked;
-    const auto wanted = running() && exposure ? exposure() : QString();
+    const auto wanted = preferences.value(name);
     if (wanted.isEmpty()) return;
     QJsonArray command{"exposure", wanted.section(' ', 0, 0)};
     command << (wanted.contains(' ') ? wanted.section(' ', 1).toDouble() : 0.);
@@ -91,7 +107,7 @@ bool Ray::exposed(const QString& text) {
     if (said_ == Nothing) return false;
     if (text.startsWith("The exposure is ")) return said_ = Nothing, true;
     if (!text.startsWith(no) || text.contains(question)) return false;
-    const auto wanted = exposure ? exposure() : QString();
+    const auto wanted = preferences.value("exposure");
     if (text.contains(" works only ")) {
         said_ = Nothing;
         if (aloud) said("Ray keeps it for a scene with a sky: " + text.mid(no.size()));
@@ -102,6 +118,10 @@ bool Ray::exposed(const QString& text) {
     return true;
 }
 QString Ray::lacks(const QString& setting, const QString& value) {
+    if ((setting == "optics" || setting == "wet-lens") && !knows("optics"))
+        return "This Ray has no optics command.";
+    if ((setting == "pointer-ease" || setting == "windscreen") && !knows(setting))
+        return "This Ray has no " + setting + " command.";
     return setting == "mapping" && !value.isEmpty() && value != "eye" ?
         "Use whereami to check the active profile and any fallback in Ray." : QString();
 }
@@ -413,6 +433,7 @@ void Ray::start(const QByteArray& restoredCamera, FocusFrame restoredFrame, cons
         transfer = Transfer::Restoring;
     }
     if (!restoreAtLaunch && !restoredCamera.isEmpty()) restore(restoredCamera);
+    if (!preferences.value("pointer-ease").isEmpty()) applySetting("pointer-ease");
     probe(restoredCamera.isEmpty());
     said("Ray starts.");
     runs(true);
@@ -665,8 +686,7 @@ bool Ray::previewLights(qint64 id, SessionClock before, SessionClock after, cons
         QJsonObject packet{{"epochSeconds",*after.epoch},{"lighting",lighting},{"spheres",spheres}};
         // Leave time in the 250 ms service period for generation, display
         // and acknowledgement. The renderer can decline a long angular arc.
-        if (qEnvironmentVariableIsSet("SPLATIVERSE_CLOCK_BLEND_MS"))
-            packet["blendMs"] = std::clamp(qEnvironmentVariableIntValue("SPLATIVERSE_CLOCK_BLEND_MS"),0,200);
+        packet["blendMs"] = Settings::holds("clock-blend", preferences.value("clock-blend")).toInt();
         const auto token = QJsonDocument(packet).toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding);
         if (token.size() > 128 * 1024) return false;
         command = {"epoch-spheres",id,sceneSerial,*before.epoch,*after.epoch,QString::fromLatin1(token)};

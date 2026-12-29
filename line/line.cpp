@@ -249,7 +249,7 @@ Line::Line() {
              if (const auto lacks = Ray::lacks(w[1], is); !lacks.isEmpty()) said += "\n" + lacks;
              if (w[1] == "follow" && is != "on") observe({});
              if (w[1] == "sync" && is == "on") pickBody(controls.selection,false,controls.spot);
-             if (w[1] == "exposure" && ray) ray->expose(true);
+             if (ray) ray->applySetting(w[1], true);
              return {};
          },
          [this](const QStringList& w, const QString&) { return w.size() < 2 ? offered("settings") : QStringList(); }},

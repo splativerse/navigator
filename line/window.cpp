@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
     QObject::connect(over, &QAction::triggered, &active, [&] { active.over(); });
     window.setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
     window.tabifyDockWidget(top, spatial), window.tabifyDockWidget(spatial, lighting);
-    top->setWindowTitle("system"), spatial->setWindowTitle("spatial"), lighting->setWindowTitle("light");
+    top->setWindowTitle("system"), spatial->setWindowTitle("spatial"), lighting->setWindowTitle("optics && light");
     top->raise();
     QObject::connect(lighting, &QDockWidget::visibilityChanged, light, [light](bool is) { light->front(is); });
     QObject::connect(spatial, &QDockWidget::visibilityChanged, space, [space](bool is) { space->front(is); });
@@ -214,10 +214,10 @@ int main(int argc, char** argv) {
             if (dock->isHidden() == open.contains(dock->objectName())) dock->setVisible(dock->isHidden());
     // Qt restores the previous tab order as part of the dock arrangement.
     // Reorder the old default group only, leaving separate windows alone.
-    if (known) QTimer::singleShot(0, &window, [&window] {
+    if (known) QTimer::singleShot(0, &window, [&window, lighting] {
         for (auto* tabs : window.findChildren<QTabBar*>())
             for (int i = 1; i + 1 < tabs->count(); ++i)
-                if (tabs->tabText(i - 1) == "system" && tabs->tabText(i) == "light" && tabs->tabText(i + 1) == "spatial")
+                if (tabs->tabText(i - 1) == "system" && tabs->tabText(i) == lighting->windowTitle() && tabs->tabText(i + 1) == "spatial")
                     tabs->moveTab(i + 1, i);
     });
     int previousHeight = 0;
