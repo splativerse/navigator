@@ -117,8 +117,8 @@ QString seasonalIceDescription(const QJsonObject& fact, const Coordinates& direc
         .arg(latitude).arg(accepted).arg(peak,0,'g',6);
 }
 
-QString epochIceDescription(const QJsonObject& fact, const Coordinates& direction) {
-    const auto latitude = 10 * std::round(direction.latitude / 10);
+QString epochIceDescription(const QJsonObject& fact, double latitude) {
+    if (!std::isfinite(latitude) || std::abs(latitude) > 90 || std::fmod(latitude, 10) != 0) return {};
     const double fraction = fact["yearFraction"].toDouble(-1);
     const int step = fact["step"].toInt(-1);
     const double declination = fact["solarDeclinationDeg"].toDouble(180);
@@ -197,7 +197,7 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, const Coordinates& direction, bool directed,
                           QJsonObject& fields, QString& text) {
-    enum Shape { Scalar, Interval, Lift, Stock, Sheet, Seasonal, Epoch };
+    enum Shape { Scalar, Interval, Lift, Stock, Sheet, Seasonal, Epoch, Band };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
@@ -211,7 +211,8 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         {"ice-stock", "Suspended ice estimate", "kg/m2", Stock},
         {"ice-sheet", "Ice sheet peak optical depth", "", Sheet},
         {"seasonal-ice", "Seasonal ice trial", "kg/m2", Seasonal},
-        {"epoch-ice", "Epoch ice", "kg/m2", Epoch}
+        {"epoch-ice", "Epoch ice", "kg/m2", Epoch},
+        {"band-ice", "Source ice", "kg/m2", Band}
     };
     QStringList lines;
     const bool noPressure = unavailable(point["bodies.column-pressure"].toObject());
@@ -233,7 +234,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             if (field.shape == Sheet && hasSheetData(fact)) return error;
             if (field.shape == Seasonal && (fact.contains("latitudeDeg") || fact.contains("pressurePa")
                                             || fact.contains("trials"))) return error;
-            if (field.shape == Epoch) {
+            if (field.shape == Epoch || field.shape == Band) {
                 if (fact["none"].toString().trimmed().isEmpty()) return error;
                 for (const auto name : {"latitudeDeg","step","yearFraction","yearSeconds","solarDeclinationDeg",
                                         "startK","waterKgM2","pressurePa"})
@@ -243,8 +244,12 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             if (field.name == "pressure") label += " · " + fact["none"].toString();
             if (climate && directed) label += " · " + fact["none"].toString().simplified();
         } else if (fact["status"] != "available") return error;
-        else if (climate) {
-            label = field.shape == Epoch ? epochIceDescription(fact, direction) : seasonalIceDescription(fact, direction);
+        else if (climate || field.shape == Band) {
+            // A host selects the source latitude independently of this probe.
+            const double latitude = field.shape == Band ? fact["latitudeDeg"].toDouble(91)
+                                                        : 10 * std::round(direction.latitude / 10);
+            label = field.shape == Seasonal ? seasonalIceDescription(fact, direction)
+                                            : epochIceDescription(fact, latitude);
             if (label.isEmpty()) return error;
         } else if (field.shape == Lift || field.shape == Sheet) {
             label = field.shape == Lift ? iceLiftDescription(fact) : iceSheetDescription(fact, direction);
@@ -260,6 +265,14 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             label = reading(fact);
         }
         fields[key] = fact;
+        // Preserve the full inventory for clients. Its summary already
+        // appears beside the optical probe when a band is present.
+        if (field.shape == Band) {
+            const auto source = point["bodies.column-ice-sheet"].toObject()["band"].toObject();
+            if (!source.isEmpty() && (source["latitudeDeg"] != fact["latitudeDeg"] ||
+                source["step"] != fact["step"] || source["iceKgM2"] != value)) return error;
+            continue;
+        }
         // The climate trials have their own pressure. Keep the result or the
         // reason a selected latitude failed even if the main column is missing.
         if (noPressure && field.name != "pressure" &&

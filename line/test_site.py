@@ -171,6 +171,7 @@ target.pop("bodies.column-ice-stock", None)
 target.pop("bodies.column-ice-sheet", None)
 target.pop("bodies.column-seasonal-ice", None)
 target.pop("bodies.column-epoch-ice", None)
+target.pop("bodies.column-band-ice", None)
 if fact is not None: target[{key!r}] = fact
 print(json.dumps(reply))
 """)
@@ -185,8 +186,11 @@ print(json.dumps(reply))
     results = [d for e in all_of(events, "entry") if "column" in (d := e.get("details", {}))]
     assert [d["column"]["fields"].get(key) for d in results] == good, (len(results), len(good), all_of(events, "refused"))
     assert len(results[0]["text"].splitlines()) == (2 if 0 in directions else 1)
-    assert key not in results[1]["column"]["fields"] and label not in results[1]["text"]
-    assert results[2]["text"].endswith(label + " · unknown")
+    assert key not in results[1]["column"]["fields"] and (not label or label not in results[1]["text"])
+    if label:
+        assert results[2]["text"].endswith(label + " · unknown")
+    else:
+        assert all(r["text"] == results[1]["text"] for r in results[2:])
     refused = all_of(events, "refused")
     assert len(refused) == len(bad) and all(key in why for why in refused)
     if 0 in directions:
@@ -338,6 +342,12 @@ with TemporaryDirectory() as directory:
         assert result["text"].splitlines() == base + [
             f"{label} · model step {step}/24 at {lat}° latitude · {ice} kg/m² · solar declination {declination}°"]
     assert results[-1]["text"].endswith(label + " · unsupported · Carrier freezes")
+
+    # The source can be at -20° even though the query is at the centre.
+    # Keep its complete record in JSON without adding a second summary.
+    column_cases(directory, "bodies.column-band-ice", None, [epoch, None, unknown, epoch],
+                 [dict(epoch, latitudeDeg=-21), dict(epoch, latitudeDeg=100),
+                  dict(epoch, step=11), dict(unknown, step=0)])
 
 # A cloud direction requires no solid surface or landing scene.
 events = script("seed 278\nclock set 0\nsite p7 column 30 S 90 E\n")
