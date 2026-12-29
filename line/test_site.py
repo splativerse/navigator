@@ -138,9 +138,18 @@ columns = [e["details"]["column"] for e in all_of(events, "entry")
 assert len(columns) == 4 and not sites(events)
 assert len({c["revision"] for c in columns}) == 4
 assert len({c["reality"] for c in columns}) == 1
+envelope = columns[0]["envelope"]
+assert set(envelope) == {"bodies.envelope-" + name for name in
+                         ("level", "radius", "rotation", "latitude", "beta", "wind", "jet-spacing")}
+wind = envelope["bodies.envelope-wind"]
+spacing = envelope["bodies.envelope-jet-spacing"]
+assert wind["origin"] == "drawn" and wind["unit"] == "m/s" and wind["value"] > 0
+assert spacing["status"] == "available" and spacing["unit"] == "m" and spacing["value"] > 0
+assert spacing["provider"] == "bodies.envelope-jet-spacing" and spacing["revision"] and spacing["method"]
 for column in columns:
     assert column["frame"] == "p7" and column["seconds"] == 36000
     assert "anchor" not in column and "mapCell" not in column
+    assert column["envelope"] == envelope and envelope.keys().isdisjoint(column["fields"])
 for column in columns[:2]:
     assert column["fields"]["bodies.column-pressure"]["status"] == "unknown"
 assert columns[2]["fields"]["bodies.column-temperature"]["status"] == "unknown"
@@ -153,6 +162,58 @@ ratio = fields["bodies.column-ice-ratio"]["value"]
 assert ratio[0] == 0 and 7.33 < ratio[1] < 7.34
 bad = script("site p4 column within 100\n", code=1)
 assert "site BODY column" in next(iter(all_of(bad, "refused")))
+
+# A directed query keeps the global estimate. A zero eddy speed is a
+# valid input even when the provider cannot resolve a jet spacing.
+events = script("seed 278\nclock set 36000\nsite p7 column 0 0\n"
+                "state p7.envelope-wind 0 m/s\nsite p7 column\nsite p2 column\nsite p1 column\n")
+directed, still, unresolved, ground = [d for e in all_of(events, "entry")
+                                      if "column" in (d := e.get("details", {}))]
+assert directed["column"]["envelope"] == envelope
+assert "Global envelope at the bulk radius" in directed["text"]
+assert directed["text"].count(wind["validity"]) == 1 and wind["note"] in directed["text"]
+assert "RMS eddy speed · " in directed["text"] and " · drawn" in directed["text"]
+assert spacing["note"] in directed["text"] and directed["text"].startswith("Pressure · unknown")
+assert still["column"]["envelope"]["bodies.envelope-wind"]["value"] == 0
+assert "RMS eddy speed · 0 m/s · stated" in still["text"]
+for details in (still, unresolved):
+    missing = details["column"]["envelope"]["bodies.envelope-jet-spacing"]
+    assert missing["status"] == "unknown" and missing["value"] is None
+    assert "Jet spacing · unknown · " + missing["none"] in details["text"]
+assert all(f["status"] == "inapplicable" and f["none"] for f in ground["column"]["envelope"].values())
+assert "Global envelope" not in ground["text"]
+for details in (directed, still, unresolved, ground):
+    assert any(line.endswith(details["text"]) for line in all_of(events, "said"))
+
+# The sampler can supply a subset of observations. Only the selected
+# target can confirm them, even when the reply has a stale top-level group.
+with TemporaryDirectory() as directory:
+    provider = Path(directory) / "sample"
+    provider.write_text(f"""#!/usr/bin/env python3
+import json, subprocess, sys
+reply = json.loads(subprocess.check_output([{str(BODIES / "build/bin/sample")!r}, *sys.argv[1:]]))
+target = reply["targets"][0]
+wind = target["bodies.envelope-wind"]
+reply["envelope"] = {{"stale": True}}
+for key in list(target):
+    if key.startswith("bodies.envelope-"): del target[key]
+epoch = reply["seconds"]
+if epoch:
+    if epoch == 2: wind["unit"] = "km/h"
+    if epoch == 3: wind["value"] = -1
+    if epoch == 4: wind.update(status="unknown", none="missing source")
+    if epoch == 5: del wind["validity"]
+    target["bodies.envelope-wind"] = wind
+print(json.dumps(reply))
+""")
+    provider.chmod(0o700)
+    events = script("seed 278\n" + "".join(f"clock set {i}\nsite p7 column\n" for i in range(6)),
+                    "--sampler", provider, code=1)
+    legacy, partial = [d for e in all_of(events, "entry") if "column" in (d := e.get("details", {}))]
+    assert "envelope" not in legacy["column"] and "Global envelope" not in legacy["text"]
+    assert partial["column"]["envelope"] == {"bodies.envelope-wind": wind}
+    refused = all_of(events, "refused")
+    assert len(refused) == 4 and all("bodies.envelope-wind" in error for error in refused)
 
 
 # Vary one optional observation by epoch. Start with no pressure, then
@@ -173,6 +234,8 @@ reply = json.loads(subprocess.check_output([{str(BODIES / "build/bin/sample")!r}
 assert zones == (reply["seconds"] in {regional!r})
 fact = json.loads(Path(__file__).with_suffix(".json").read_text())[int(reply["seconds"])]
 target = reply["targets"][0]
+for name in list(target):
+    if name.startswith("bodies.envelope-"): del target[name]
 target.pop("bodies.column-molar-mass", None)
 target.pop("bodies.column-ice-lift", None)
 target.pop("bodies.column-ice-stock", None)
@@ -198,6 +261,7 @@ print(json.dumps(reply))
     said = all_of(events, "said")
     assert all(e["open"] and e["summary"] + "\n" + e["details"]["text"] in said for e in entries)
     results = [e["details"] for e in entries]
+    assert all("envelope" not in d["column"] and "Global envelope" not in d["text"] for d in results)
     assert [d["column"]["fields"].get(key) for d in results] == good, (len(results), len(good), all_of(events, "refused"))
     assert len(results[0]["text"].splitlines()) == (2 if 0 in directions or show_reason else 1)
     assert key not in results[1]["column"]["fields"] and (not label or label not in results[1]["text"])

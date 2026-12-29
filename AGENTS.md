@@ -41,6 +41,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   For atmospheric readings keep `site BODY column` compatible with older
   providers. Compare origin and validity in the Session report with
   terminal details and run the application's `tests/ice_lift.py`.
+  For envelope changes run the application's `tests/column_delivery.py`
+  and `./splat journey envelope`. Keep the global bulk radius separate
+  from the radius of a particular pressure level.
   For shoreline evidence also run the application physical_contracts.py
   against the replacement sampler. Preserve the previous report on refusal.
   For suspended ice test both the inventory-only and adjusted levels formats.

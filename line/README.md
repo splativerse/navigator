@@ -150,6 +150,32 @@ on a deep envelope leaves it unknown. The structured reply includes
 Inspecting the column preserves the last geographical site used by
 analysis tools. See the [bounded scenario](https://github.com/splativerse/splativerse/blob/main/programs/README.md#inspect-a-gas-envelope).
 
+**Global envelope** describes the visible layer at the bulk radius. To
+compare its estimated jet spacing with the pressure reference, try
+
+```text
+seed 278
+clock set 36000
+site p7 column 0 0
+site p2 column
+state p7.envelope-wind 0 m/s
+site p7 column
+```
+
+On p7 the provider draws an RMS eddy speed and estimates a spacing even
+while pressure is unknown. The coordinates select the optical probe.
+The eddy speed describes the whole envelope and gives no local wind
+direction. On p2 the report explains why the spacing is unresolved.
+The final reading keeps the stated zero speed and the provider's reason
+for declining a spacing.
+
+Read `details.column.envelope["bodies.envelope-wind"]` for the source,
+origin, units and limits. The group also preserves the layer, bulk radius,
+rotation, reference latitude, Coriolis gradient and jet spacing when
+supplied. A stated pressure radius stays in `details.column.fields`.
+If every envelope reading is inapplicable, the reasons remain in JSON
+and the terminal skips the section. Older samplers can omit the group.
+
 **Dry gas molar mass** gives the mass of one mole of the dry gas in g/mol.
 Compare these readings in the terminal or Navigator's Session pane. The
 first uses the initial mixture at the ground reference. The second uses

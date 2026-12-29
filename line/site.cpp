@@ -440,6 +440,64 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
     return result;
 }
 
+// The global envelope estimate and a pressure column can be present
+// independently. Keep their radii, validity and refusal reasons separate.
+QString envelopeDescription(const QJsonObject& point, QJsonObject& envelope, QString& text) {
+    enum Shape { Level, Positive, Latitude, Speed };
+    struct Field { QString name, label, unit; Shape shape = Positive; };
+    const Field readings[] = {
+        {"level", "Layer", "", Level}, {"radius", "Bulk radius", "m"},
+        {"rotation", "Rotation", "rad/s"}, {"latitude", "Reference latitude", "degree", Latitude},
+        {"beta", "Coriolis gradient", "1/(m*s)"}, {"wind", "RMS eddy speed", "m/s", Speed},
+        {"jet-spacing", "Jet spacing", "m"}
+    };
+    QStringList lines, limits;
+    bool relevant = false;
+    for (const auto& field : readings) {
+        const auto key = "bodies.envelope-" + field.name;
+        if (!point.contains(key)) continue; // Optional, including on older samplers.
+        const auto fact = point[key].toObject();
+        const auto error = "Invalid envelope observation or unit for " + key + ".";
+        if (!fact["unit"].isString() || fact["unit"] != field.unit) return error;
+        const auto validity = fact["validity"].toString().simplified();
+        const auto status = fact["status"].toString();
+        QString label;
+        if (unavailable(fact)) {
+            const auto reason = fact["none"].toString().simplified();
+            if (reason.isEmpty() || fact.contains("origin")) return error;
+            label = status + " · " + reason;
+        } else {
+            const auto origin = fact["origin"].toString();
+            const auto value = fact["value"];
+            if (status != "available" || fact.contains("none") || origin.trimmed().isEmpty() || validity.isEmpty()) return error;
+            if (field.shape == Level) {
+                if (value.toString().trimmed().isEmpty()) return error;
+            } else {
+                const double n = value.toDouble();
+                if (!value.isDouble() || !std::isfinite(n) || (field.shape == Latitude && std::abs(n) > 90) ||
+                    (field.shape == Speed && n < 0) || (field.shape == Positive && n <= 0))
+                    return error;
+            }
+            label = reading(fact) + " · " + origin;
+            const auto note = fact["note"].toString().simplified();
+            if (!note.isEmpty()) label += " · " + note;
+        }
+        envelope[key] = fact;
+        relevant |= status != "inapplicable";
+        // Summarise the global scale and keep the inputs in the record.
+        if (status != "available" || field.name == "wind" || field.name == "jet-spacing")
+            lines << field.label + " · " + label;
+        if (!validity.isEmpty() && !limits.contains(validity)) limits << validity;
+    }
+    if (relevant) {
+        text += "\nGlobal envelope";
+        const auto radius = envelope.value("bodies.envelope-radius").toObject();
+        if (radius["status"] == "available") text += " at the bulk radius · " + reading(radius);
+        text += '\n' + (limits + lines).join('\n');
+    }
+    return {};
+}
+
 // A spherical atmospheric reference belongs to the body frame. No
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, const Coordinates& direction, bool directed,
@@ -903,6 +961,10 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
         }
         if (directed)
             result["direction"] = QJsonObject{{"latitudeDeg",direction->latitude},{"longitudeDeg",direction->longitude}};
+        QJsonObject envelope;
+        if (auto error = envelopeDescription(record, envelope, text); !error.isEmpty()) return error;
+        result.remove("envelope");
+        if (!envelope.isEmpty()) result["envelope"] = envelope;
         result["fields"] = fields;
         result.remove("targets");
         result["system"] = QFileInfo(state.seed).fileName();
