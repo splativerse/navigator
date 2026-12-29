@@ -386,7 +386,8 @@ with TemporaryDirectory() as directory:
     probe = dict(latitudeDeg=0, longitudeDeg=0, opticalDepth=0.25)
     sheet = dict(clear, value=0.5, radiusRatio=1.01, driftRadPerSec=-0.01, phaseRad=-3.14,
                  width=512, height=256, rgbaSha256="A3fe" * 16, probe=probe)
-    good = [unknown, None, unknown, clear, sheet, dict(sheet, probe=dict(probe, opticalDepth=0))]
+    good = [unknown, None, unknown, clear, sheet, dict(sheet, probe=dict(probe, opticalDepth=0)),
+            dict(sheet, precision=16)]
     thick = dict(sheet, thicknessRatio=0.001)
     good.append(thick)
     tile = dict(width=512, height=512, rgbaSha256="abcd"*16, repeats=128)
@@ -410,6 +411,8 @@ with TemporaryDirectory() as directory:
                  dict(split, height=1024, band=band, momentum=dict(momentum, slip=.5, profiles=12))])
     good.append(dict(unknown, status="unsupported", none="Choose one wind model"))
     bad = [dict(unknown, probe=probe), dict(clear, width=512), dict(clear, value=-1),
+           dict(unknown, precision=16), dict(clear, precision=16),
+           dict(sheet, precision=8), dict(sheet, precision="16"), dict(sheet, precision=None),
            dict(clear, thicknessRatio=0.001), dict(sheet, thicknessRatio=0),
            dict(sheet, thicknessRatio=-0.01), dict(sheet, thicknessRatio=0.03),
            dict(sheet, radiusRatio=2, thicknessRatio=0.01), dict(resolved, probe=probe),
@@ -471,8 +474,54 @@ with TemporaryDirectory() as directory:
     assert "source band -80° latitude · step 10/24 · 0.331 kg/m²" in results.pop()["text"]
     assert "with local detail 0.4" in results[-1]["text"]
     assert results[-2]["text"].endswith("thickness 0.001 body radii")
-    for result, depth in zip(results[1:-2], [0.25, 0], strict=True):
+    assert results[-3]["text"].endswith("probe at 0°N 0°E 0.25 · 16-bit optical map")
+    for result, depth in zip(results[1:-3], [0.25, 0], strict=True):
         assert result["text"].splitlines() == base + [f"{label} · 0.5 · probe at 0°N 0°E {depth}"]
+
+    # Regional supply describes the supported area, without a single parcel.
+    regional = dict(available=12, areaFraction=.42, step=9, centroidM=800)
+    source = dict(status="available", unit="kg/m2", value=.02, referenceM=6100000,
+                  source="bodies.column-regional-ice", regional=regional)
+    absent = dict(unknown, unit="kg/m2")
+    dry = dict(source, value=0, regional=dict(available=19, areaFraction=1, step=23, centroidM=0))
+    good = [source, None, absent, source, dry]
+    bad = [dict(source, parcel=parcel), dict(source, band=band), dict(source, otherIceKgM2=.01),
+           dict(source, referenceM=0), dict(source, value=-1), dict(supply, regional=regional),
+           dict(absent, regional=regional), dict(source, regional=None)]
+    for k in regional:
+        bad.append(dict(source, regional={name: v for name, v in regional.items() if name != k}))
+    for change in (dict(step=-1), dict(step=24), dict(step=1.5), dict(available=0), dict(available=20),
+                   dict(available=1.5), dict(areaFraction=0), dict(areaFraction=1.1), dict(centroidM=-1)):
+        bad.append(dict(source, regional=dict(regional, **change)))
+    label = "Modelled ice supply"
+    base, results = column_cases(directory, "bodies.column-ice-supply", label, good, bad, {0: " 0 0"})
+    for result, ice, support in zip(results, [0.02, 0], [
+            "12/19 zones · 42% of surface · step 10/24 · centroid 800 m",
+            "19/19 zones · 100% of surface · step 24/24 · centroid 0 m"], strict=True):
+        assert result["text"].splitlines() == base + [
+            f"{label} · {ice} kg/m2 · regional mean over supported area · {support}"]
+
+    # The default equatorial probe can have no physical estimate even
+    # with a positive map peak. A supported zero is a separate result.
+    missing = dict(probe, supplyStatus="unsupported", none="Lift exceeds limit", opticalDepth=0, resolvedDepth=0)
+    layer = dict(resolved, width=1024, height=512, regional=regional, probe=missing)
+    known = dict(probe, supplyStatus="available", resolvedDepth=.4)
+    coarse = dict(sheet, width=1024, height=512, regional=regional,
+                  probe=dict(probe, supplyStatus="available", opticalDepth=0))
+    good = [layer, None, unknown, layer, coarse, dict(layer, precision=16, probe=dict(known, latitudeDeg=80))]
+    bad = [dict(unknown, regional=regional), dict(clear, regional=regional), dict(resolved, probe=known),
+           dict(layer, width=512), dict(layer, height=1024), dict(layer, band=band), dict(layer, profile=profile),
+           dict(layer, regional=dict(regional, step=24)), dict(layer, probe=resolved["probe"]),
+           dict(layer, probe=dict(known, none="Rejected")), dict(layer, probe=dict(missing, none=" ")),
+           dict(layer, probe=dict(missing, supplyStatus="unknown")), dict(layer, probe=dict(missing, opticalDepth=.1)),
+           dict(layer, probe=dict(missing, resolvedDepth=.1))]
+    label = "Ice sheet peak optical depth"
+    base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad, {0: " 0 0", 5: " 80 0"})
+    assert ("probe at 0°N 0°E 0 · regional layer · local supply unsupported · Lift exceeds limit"
+            " · with local detail 0") in results[0]["text"]
+    assert results[1]["text"].endswith("probe at 0°N 0°E 0 · regional layer · local supply available")
+    assert "local supply available · with local detail 0.4" in results[2]["text"]
+    assert results[2]["text"].endswith("16-bit optical map")
 
 with TemporaryDirectory() as directory:
     # The seasonal source may have pressure even when the column does not.
@@ -587,6 +636,25 @@ with TemporaryDirectory() as directory:
     assert report[-1].strip() == "90° · inapplicable · No air"
     assert "0/19 zones available" in results[1]["text"] and results[1]["text"].count("Carrier freezes") == 19
     assert results[2]["text"].endswith("Regional ice · inapplicable · No atmosphere")
+
+# The text property reaches the real sampler through the ordinary column
+# request. Only an explicit zones query adds the full latitude table.
+events = script("seed 704\nclock set 36000\nstate p2.level-ice-source regional\n"
+                "state p2.level-east-wind 25 m/s\nstate p2.level-ice-extinction 0.25 m2/kg\n"
+                "site p2 column 80 0\nsite p2 column\nsite p2 column zones\n"
+                "state p2.level-ice-extinction 0 m2/kg\nsite p2 column\n")
+north, default, zones, clear = [d["column"]["fields"] for e in all_of(events, "entry")
+                               if "column" in (d := e.get("details", {}))]
+source = north["bodies.column-ice-supply"]
+assert source["source"] == "bodies.column-regional-ice"
+assert source == default["bodies.column-ice-supply"] == clear["bodies.column-ice-supply"]
+assert source["source"] not in north and source["source"] not in default
+assert zones[source["source"]]["value"] == source["regional"]["available"]
+assert zones["bodies.column-ice-sheet"] == default["bodies.column-ice-sheet"]
+assert north["bodies.column-ice-sheet"]["probe"]["supplyStatus"] == "available"
+probe = default["bodies.column-ice-sheet"]["probe"]
+assert probe["supplyStatus"] == "unsupported" and probe["none"] and probe["opticalDepth"] == 0
+assert clear["bodies.column-ice-sheet"]["value"] == clear["bodies.column-ice-optics"]["value"] == 0
 
 # A cloud direction requires no solid surface or landing scene.
 events = script("seed 278\nclock set 0\nsite p7 column 30 S 90 E\n")

@@ -121,13 +121,31 @@ QString sourceBandDescription(const QJsonObject& band) {
     return QString(" · source band %1° latitude · step %2/24").arg(latitude).arg(step + 1);
 }
 
+bool validRegionalSource(const QJsonObject& regional) {
+    const int step = regional["step"].toInt(-1);
+    const int available = regional["available"].toInt();
+    const double area = regional["areaFraction"].toDouble();
+    const double centroid = regional["centroidM"].toDouble(-1);
+    return step >= 0 && step < 24 && available >= 1 && available <= 19
+        && area > 0 && area <= 1 && std::isfinite(centroid) && centroid >= 0;
+}
+
 QString iceSupplyDescription(const QJsonObject& fact) {
-    const auto parcel = fact["parcel"].toObject();
     const double ice = fact["value"].toDouble(-1);
     const double reference = fact["referenceM"].toDouble();
+    if (!std::isfinite(ice) || ice < 0 || !std::isfinite(reference) || reference <= 0) return {};
+    if (fact["source"] == "bodies.column-regional-ice") {
+        const auto regional = fact["regional"].toObject();
+        if (!validRegionalSource(regional) || fact.contains("parcel") || fact.contains("band")
+            || fact.contains("otherIceKgM2")) return {};
+        return reading(fact) + QString(" · regional mean over supported area · %1/19 zones · %2% of surface · step %3/24 · centroid %4 m")
+            .arg(regional["available"].toInt()).arg(100 * regional["areaFraction"].toDouble(),0,'g',6)
+            .arg(regional["step"].toInt() + 1).arg(regional["centroidM"].toDouble(),0,'g',6);
+    }
+    const auto parcel = fact["parcel"].toObject();
     const double centroid = parcel["centroidM"].toDouble(-1);
-    if (!std::isfinite(ice) || ice < 0 || !std::isfinite(reference) || reference <= 0
-        || !std::isfinite(centroid) || centroid < 0 || !validIceParcel(parcel, ice, true)) return {};
+    if (fact.contains("regional") || !std::isfinite(centroid) || centroid < 0
+        || !validIceParcel(parcel, ice, true)) return {};
     if (fact["source"] == "bodies.column-ice-stock") {
         const double other = fact["otherIceKgM2"].toDouble(-1);
         if (fact.contains("band") || !std::isfinite(other) || other < ice) return {};
@@ -287,8 +305,8 @@ QString regionalIceDescription(const QJsonObject& fact) {
 }
 
 bool hasSheetData(const QJsonObject& fact) {
-    for (const auto key : {"band","radiusRatio","thicknessRatio","profile","detail","driftRadPerSec","phaseRad",
-                           "upperDriftRadPerSec","upperPhaseRad","momentum","flow","width","height","rgbaSha256","probe"})
+    for (const auto key : {"band","regional","radiusRatio","thicknessRatio","profile","detail","driftRadPerSec","phaseRad",
+                           "upperDriftRadPerSec","upperPhaseRad","momentum","flow","width","height","precision","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
 }
@@ -342,7 +360,11 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         return {};
     const auto probe = fact["probe"].toObject();
     const int width = fact["width"].toInt(), height = fact["height"].toInt();
-    if (fact.contains("band")) {
+    if (fact.contains("regional") != probe.contains("supplyStatus")) return {};
+    if (fact.contains("regional")) {
+        if (!validRegionalSource(fact["regional"].toObject()) || fact.contains("band")
+            || fact.contains("profile") || width != 1024 || height != 512) return {};
+    } else if (fact.contains("band")) {
         if (height != 1024 || (width != 512 && width != 1024 && width != 2048)) return {};
     } else if (width != 512 || height != 256) return {};
     if (!inRange(fact["radiusRatio"], 1, 2) || !validMotion(fact["driftRadPerSec"], fact["phaseRad"])
@@ -353,7 +375,15 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         || !inRange(probe["opticalDepth"], 0, peak)) return {};
     const QString where = at.latitude || at.longitude ? at.text() : QString("0°N 0°E");
     auto result = reading(fact) + QString(" · probe at %1 %2").arg(where).arg(probe["opticalDepth"].toDouble(),0,'g',6);
-    if (fact.contains("band")) {
+    if (fact.contains("regional")) {
+        const auto status = probe["supplyStatus"].toString();
+        result += " · regional layer · local supply " + status;
+        if (status == "unsupported") {
+            const auto reason = probe["none"].toString().simplified();
+            if (reason.isEmpty() || probe["opticalDepth"] != 0) return {};
+            result += " · " + reason;
+        } else if (status != "available" || probe.contains("none")) return {};
+    } else if (fact.contains("band")) {
         const auto band = fact["band"].toObject();
         const auto source = sourceBandDescription(band);
         const double stock = band["iceKgM2"].toDouble();
@@ -403,6 +433,10 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         if (!validSheetSpan(fact)) return {};
         result += QString(" · thickness %1 body radii").arg(fact["thicknessRatio"].toDouble(),0,'g',6);
     }
+    if (fact.contains("precision")) {
+        if (fact["precision"] != 16) return {};
+        result += " · 16-bit optical map";
+    }
     return result;
 }
 
@@ -433,6 +467,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
     };
     QStringList lines;
     const bool noPressure = unavailable(point["bodies.column-pressure"].toObject());
+    const auto supply = point["bodies.column-ice-supply"].toObject();
     for (const auto& field : readings) {
         const auto key = "bodies.column-" + field.name;
         if (!point.contains(key)) {
@@ -454,7 +489,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             if ((suspended || field.shape == Sheet) && fact["none"].toString().trimmed().isEmpty()) return error;
             if (field.shape == Haze && fact.contains("haze")) return error;
             if (field.shape == Supply) {
-                for (const auto name : {"source","referenceM","parcel","band","otherIceKgM2"})
+                for (const auto name : {"source","referenceM","parcel","band","regional","otherIceKgM2"})
                     if (fact.contains(name)) return error;
             }
             if (field.shape == Optics && fact.contains("optics")) return error;
@@ -496,6 +531,8 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         } else if (field.shape == Lift || field.shape == Sheet) {
             label = field.shape == Lift ? iceLiftDescription(fact) : iceSheetDescription(fact, direction);
             if (label.isEmpty()) return error;
+            if (field.shape == Sheet && value.toDouble() > 0 && point.contains("bodies.column-ice-supply")
+                && fact["regional"] != supply["regional"]) return error;
         } else if (field.shape == Interval || field.shape == Stock) {
             const auto bounds = value.toArray();
             if (!validInterval(bounds)) return error;
@@ -521,7 +558,8 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         // Seasonal supply and optics can use the climate trials' own pressure.
         if (noPressure && field.name != "pressure" && field.shape != MolarMass &&
             !((climate || suspended) && (directed || !unavailable(fact)))
-            && !(field.shape == Sheet && fact.contains("band"))) continue;
+            && !(field.shape == Sheet && (fact.contains("band") || fact.contains("regional")
+                                          || supply.contains("regional")))) continue;
         lines << field.label + " · " + label;
     }
     text = lines.join('\n');

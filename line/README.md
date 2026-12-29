@@ -192,8 +192,9 @@ can still supply just the totals.
 
 **Modelled ice supply** reports the ice mass per square metre before
 particle loss. In `bodies.column-ice-supply`, `source` identifies the
-lower of two trials (`bodies.column-ice-stock`) or the selected seasonal
-band (`bodies.column-band-ice`). Both include the reference radius
+lower of two trials (`bodies.column-ice-stock`), a selected seasonal
+band (`bodies.column-band-ice`) or the regional field
+(`bodies.column-regional-ice`). The first two include the reference radius
 `referenceM` and the chosen `parcel` with its nine levels and ice
 centroid height `centroidM`. For two trials, `otherIceKgM2` gives the
 other estimate. For a seasonal source, `band` records the latitude,
@@ -217,7 +218,8 @@ which assumptions it used in `validity`.
 coarse map. With a positive peak the probe reports the local vertical
 depth, which can still be zero. It defaults to 0°N 0°E. Read
 `bodies.column-ice-sheet` for the map size, RGBA digest, radius ratio,
-angular drift, phase and probe. An optional `thicknessRatio` is the
+angular drift, phase and probe. A 16-bit optical map includes
+`"precision": 16`. Older records omit this field. An optional `thicknessRatio` is the
 full radial width in body radii. When present, `probe.resolvedDepth`
 includes the finer pattern identified by `detail`. The displayed contrast
 also depends on illumination, viewing angle and filtering.
@@ -322,6 +324,35 @@ pressure, resolution and model limits. Only `column zones` requests
 `--with=regional-ice` from the sampler. It uses the body centre and
 leaves the last geographical site and Ray observer unchanged. With an
 older sampler, use `site p2 column` or a directed reading.
+
+To use the regional estimates for a drifting layer, start with a fresh
+seed and supply the east wind and extinction coefficient.
+
+```text
+seed 704
+clock set 36000
+state p2.level-ice-source regional
+state p2.level-east-wind 25 m/s
+state p2.level-ice-extinction 0.25 m2/kg
+site p2 column 80 0
+site p2 column
+site p2 column zones
+```
+
+**Modelled ice supply** now shows an area-weighted mean in kg/m² over
+the supported part of the surface. The reference depth uses that same
+area. The `regional` object records the zero-based `step`, the count of
+available zones in `available`, their fraction of the whole surface in
+`areaFraction` and the ice centroid height in `centroidM` above
+`referenceM`. A regional mean has no single source parcel or band.
+
+Compare the 80° north probe with the default probe at 0°N 0°E.
+A positive sheet repeats the `regional` summary and uses one drift rate
+across its 1024 × 512 map. At the equator in this example the provider
+cannot estimate the supply. Read `probe.supplyStatus` and `probe.none`
+for the refusal. The map renders zero depth there. A supported probe
+can also have zero depth and reports `available`. To clear the whole
+layer while keeping the supply, set `state p2.level-ice-extinction 0 m2/kg`.
 
 An unavailable observation explains why in `none`. When pressure itself
 is unavailable, the line shows that shared reason once. A directed
