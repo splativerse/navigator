@@ -853,6 +853,22 @@ the survey boundary. Spill depth gives the rise needed to fill a depression
 at the centre to its outlet. These estimates alone cannot establish
 whether any liquid is present.
 
+When the sampler includes `bodies.regolith-depth`, read **Loose layer
+depth** for its estimate and absolute uncertainty, both in metres.
+An explicit `uncertainty 0 m` differs from `uncertainty unknown`, which
+means the bound was null or omitted. An unavailable estimate shows its
+status alone. A sampler without this observation adds no line. Check
+`sample.targets[0]["bodies.regolith-depth"]` for the provider, method,
+validity and any reason for absence. The provider defines which changes
+the bound covers. Try these two survey radii at the same point in
+system 17305 with the terrain probe available.
+
+```text
+clock set 36000
+site p2 39.283839900789 -70.953190735745 within 32 filter 2 landscape
+site p2 39.283839900789 -70.953190735745 within 64 filter 2 landscape
+```
+
 Run `tool site-report` for the north-up height map and horizon profile.
 The gold marker follows the primary at the sampled clock time. A chevron
 points above or below the chart when the star is outside its range.

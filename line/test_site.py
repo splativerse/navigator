@@ -343,7 +343,7 @@ if landscape and cell != 13:
     if cell == 16: target["bodies.sky-view"]["value"] = 1.01
     if cell == 17:
         target["bodies.slope-incidence"].update(status="unsupported", value=None, none="Missing primary offset")
-    if cell >= 19:
+    if 19 <= cell <= 27 or cell == 29:
         field("liquid-depth", "m", 12.5)
         field("bed-grade", "1", 1.25)
         if cell == 20:
@@ -356,6 +356,21 @@ if landscape and cell != 13:
         if cell == 24: field("bed-grade", "1", "0.1")
         if cell == 25: field("bed-grade", "m", .1)
         if cell in (26, 27): target["gridData"] = "a" * (80000 if cell == 26 else 131072)
+    if cell >= 28:
+        field("regolith-depth", "m", .5)
+        layer = target["bodies.regolith-depth"]
+        layer.update(provider="test.layer", validity="Scenario only")
+        if cell == 28: layer["uncertainty"] = .02
+        if cell == 29: layer.update(value=0, uncertainty=None)
+        if cell == 30: layer["uncertainty"] = 0
+        # An older provider omits uncertainty at 31.
+        if 32 <= cell <= 35:
+            state = ("inapplicable", "unknown", "unsupported", "missing")[int(cell)-32]
+            layer.update(status=state, value=None, none="No estimate", uncertainty=None)
+        if 36 <= cell <= 39: layer["uncertainty"] = (-.2, ".02", False, [0, .02])[int(cell)-36]
+        if cell == 40: layer.update(status="unknown", value=None, none="No estimate", uncertainty=0)
+        if cell == 41: layer["value"] = -.1
+        if cell == 42: layer["unit"] = "km"
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
@@ -393,6 +408,7 @@ print(json.dumps(reply))
         if "site" in (d := e.get("details", {}))]
     assert "Landscape" not in plain
     assert "grid 20 m · sky view 0.81 · primary incidence 0" in coast_text
+    assert "Loose layer depth" not in coast_text and "bodies.regolith-depth" not in point(coast_grid)
     assert "Potential drainage · catchment 800 m2 (interior) · outlet sea · spill depth 0 m" in coast_text
     assert "(truncated) · outlet boundary · spill depth 1.5 m" in edge_text
     assert "primary incidence 0 (blocked by terrain)" in edge_text
@@ -424,6 +440,28 @@ else:
     assert "sky view 0.81" in dry and "Potential drainage" in dry
     for why, part in zip(all_of(events, "refused"), ["liquid-depth"] * 2 + ["bed-grade"] * 2, strict=True):
         assert "bodies." + part in why, why
+
+    events = script("".join(f"site p12 1 2 within 100 filter {n} landscape\n" for n in range(28,43)),
+                    "--sampler", provider, code=1)
+    descriptions = [line for e in all_of(events, "entry")
+                    for line in e.get("details", {}).get("text", "").splitlines()
+                    if line.startswith("Loose layer depth")]
+    assert descriptions == [
+        "Loose layer depth · 0.5 m · uncertainty 0.02 m",
+        "Loose layer depth · 0 m · uncertainty unknown",
+        "Loose layer depth · 0.5 m · uncertainty 0 m",
+        "Loose layer depth · 0.5 m · uncertainty unknown",
+        "Loose layer depth · inapplicable", "Loose layer depth · unknown",
+        "Loose layer depth · unsupported", "Loose layer depth · missing"]
+    layers = [point(site)["bodies.regolith-depth"] for site in sites(events)]
+    assert len(layers) == 8
+    assert layers[0] == dict(status="available", value=.5, unit="m", uncertainty=.02,
+                             provider="test.layer", validity="Scenario only")
+    assert layers[1]["uncertainty"] is None and layers[2]["uncertainty"] == 0
+    assert "uncertainty" not in layers[3] and layers[4]["none"] == "No estimate"
+    refused = all_of(events, "refused")
+    assert len(refused) == 7 and all("bodies.regolith-depth" in why for why in refused)
+    assert all("uncertainty" in why for why in refused[:5])
     cases = ("landscape", "within 0 landscape", "within 100 landscape filter 12", "within 100 filter 13 landscape",
              "within 100 filter 15 landscape", "within 100 filter 16 landscape", "within 100 filter 18 landscape")
     bad = script("".join("site p12 1 2 " + tail + "\n" for tail in cases), "--sampler", provider, code=1)

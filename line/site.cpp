@@ -301,6 +301,27 @@ QString landscapeDescription(const QJsonObject& point, QString& text) {
     return error;
 }
 
+QString regolithDescription(const QJsonObject& point, QString& text) {
+    const auto observation = point.value("bodies.regolith-depth");
+    if (observation.isUndefined()) return {}; // Optional landscape provider.
+    const auto fact = observation.toObject();
+    const auto uncertainty = fact.value("uncertainty");
+    const bool known = !uncertainty.isUndefined() && !uncertainty.isNull();
+    if (known && (fact["status"] != "available" || !uncertainty.isDouble() ||
+                  !std::isfinite(uncertainty.toDouble()) || uncertainty.toDouble() < 0))
+        return "Invalid uncertainty for bodies.regolith-depth.";
+    if (unavailable(fact)) {
+        text += "\nLoose layer depth · " + fact["status"].toString();
+        return {};
+    }
+    const auto depth = fact["value"].toDouble(-1);
+    if (fact["status"] != "available" || fact["unit"] != "m" || !std::isfinite(depth) || depth < 0)
+        return "Invalid landscape estimate or unit for bodies.regolith-depth.";
+    text += "\nLoose layer depth · " + reading(fact) + " · uncertainty ";
+    text += known ? QString::number(uncertainty.toDouble(),'g',6) + " " + fact["unit"].toString() : "unknown";
+    return {};
+}
+
 // The optional land provider ranks projected cover within each stratum.
 // A growth shape is a separate estimate. Some members have no passing stage.
 QString seasonalCover(const QJsonObject& point) {
@@ -463,6 +484,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     QString terrain;
     if (landscape) {
         if (const auto why = landscapeDescription(point,terrain); !why.isEmpty()) return why;
+        if (const auto why = regolithDescription(point,terrain); !why.isEmpty()) return why;
     }
     result["targets"] = QJsonArray{point};
     if (discover) {
