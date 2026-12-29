@@ -199,6 +199,18 @@ if landscape and cell != 13:
     if cell == 16: target["bodies.sky-view"]["value"] = 1.01
     if cell == 17:
         target["bodies.slope-incidence"].update(status="unsupported", value=None, none="Missing primary offset")
+    if cell >= 19:
+        field("liquid-depth", "m", 12.5)
+        field("bed-grade", "1", 1.25)
+        if cell == 20:
+            field("liquid-depth", "m", 0)
+            target["bodies.bed-grade"].update(status="inapplicable", value=None, none="Zero liquid thickness")
+        if cell == 21:
+            target["bodies.liquid-depth"].update(status="inapplicable", value=None, none="Dry centre")
+        if cell == 22: field("liquid-depth", "m", -1)
+        if cell == 23: field("liquid-depth", "km", 1)
+        if cell == 24: field("bed-grade", "1", "0.1")
+        if cell == 25: field("bed-grade", "m", .1)
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
@@ -241,6 +253,16 @@ print(json.dumps(reply))
     assert "primary incidence 0 (blocked by terrain)" in edge_text
     assert "Landscape · unsupported · Grid too small" in unsupported_text
     assert "primary incidence unsupported" in partial and "catchment 800 m2" in partial
+    events = script("".join(f"site p12 1 2 within 100 filter {n} landscape\n" for n in range(19,26)),
+                    "--sampler", provider, code=1)
+    shelf, shore, dry = [d["text"] for e in all_of(events, "entry") if "site" in (d := e.get("details", {}))]
+    assert "Landscape · grid 20 m · liquid depth 12.5 m · bed grade 1.25" in shelf
+    assert "liquid depth 0 m · bed grade inapplicable" in shore
+    assert all("sky view" not in text and "Potential drainage" not in text for text in (shelf, shore))
+    assert point(sites(events)[1])["bodies.bed-grade"]["none"] == "Zero liquid thickness"
+    assert "sky view 0.81" in dry and "Potential drainage" in dry
+    for why, part in zip(all_of(events, "refused"), ["liquid-depth"] * 2 + ["bed-grade"] * 2, strict=True):
+        assert "bodies." + part in why, why
     cases = ("landscape", "within 0 landscape", "within 100 landscape filter 12", "within 100 filter 13 landscape",
              "within 100 filter 15 landscape", "within 100 filter 16 landscape", "within 100 filter 18 landscape")
     bad = script("".join("site p12 1 2 " + tail + "\n" for tail in cases), "--sampler", provider, code=1)

@@ -787,7 +787,14 @@ site p3 22.6957669 -151.4135428 within 960 landscape
 site p3 22.6957669 -151.4135428 within 960 filter 8 landscape
 ```
 
-Read the grid spacing separately from the filter width. Sky view is the
+Read the grid spacing separately from the filter width. When the sampler
+reports liquid depth at the centre, the landscape line shows depth and
+bed grade in place of sky and drainage estimates. Depth is measured from
+mean sea level to the surveyed bed and excludes waves and tides. Bed grade
+is rise divided by horizontal distance, so it can exceed 1. At the
+shoreline, a measured depth of 0 m makes submerged bed grade inapplicable.
+
+On land, sky view is the
 fraction of upper sky visible to a horizontal receiver, weighted by the
 cosine of incidence. Primary incidence is the projected fraction of direct
 light from the main star at the session epoch, accounting for slope and

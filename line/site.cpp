@@ -118,15 +118,20 @@ QString landscapeDescription(const QJsonObject& point, QString& text) {
                 if (name == "catchment-edge") {
                     if (v == 1) return "truncated";
                     if (v == 0) return "interior";
-                } else if (unit == "1" && v <= 1) return QString::number(v,'g',4);
-                else if ((unit == "m" || unit == "m2") && (v > 0 || name == "spill-depth")) return reading(fact);
+                } else if (unit == "1" && (v <= 1 || name == "bed-grade")) return QString::number(v,'g',4);
+                else if ((unit == "m" || unit == "m2") && (v > 0 || name == "spill-depth" || name == "liquid-depth"))
+                    return reading(fact);
             }
         }
         error = "Invalid landscape estimate or unit for " + key + ".";
         return {};
     };
-    text = QString("Landscape · grid %1 · sky view %2 · primary incidence %3")
-        .arg(show("landscape-spacing","m"),show("sky-view","1"),show("slope-incidence","1"));
+    text = "Landscape · grid " + show("landscape-spacing","m");
+    if (point["bodies.liquid-depth"].toObject()["status"] == "available") {
+        text += QString(" · liquid depth %1 · bed grade %2").arg(show("liquid-depth","m"),show("bed-grade","1"));
+        return error;
+    }
+    text += QString(" · sky view %1 · primary incidence %2").arg(show("sky-view","1"),show("slope-incidence","1"));
     const auto incidence = point["bodies.slope-incidence"].toObject();
     if (incidence["status"] == "available" && incidence["value"] == 0) {
         const auto reason = incidence["primary"].toObject()["visibility"].toString();
