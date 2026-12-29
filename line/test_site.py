@@ -334,6 +334,11 @@ with TemporaryDirectory() as directory:
     halves = dict(resolved["probe"], lowerOpticalDepth=.42, upperOpticalDepth=.22,
                   lowerResolvedDepth=.57, upperResolvedDepth=.37)
     good.extend([dict(split, probe=halves), dict(split, upperDriftRadPerSec=0, upperPhaseRad=0)])
+    momentum = dict(slip=1, spinRadPerSec=.0002, lowerRadiusM=6100000, upperRadiusM=6110000, profiles=1)
+    good.extend([dict(split, momentum=momentum),
+                 dict(split, momentum=dict(momentum, slip=0), upperDriftRadPerSec=-.01, upperPhaseRad=-3.14),
+                 dict(split, height=1024, band=band, momentum=dict(momentum, slip=.5, profiles=12))])
+    good.append(dict(unknown, status="unsupported", none="Choose one wind model"))
     bad = [dict(unknown, probe=probe), dict(clear, width=512), dict(clear, value=-1),
            dict(clear, thicknessRatio=0.001), dict(sheet, thicknessRatio=0),
            dict(sheet, thicknessRatio=-0.01), dict(sheet, thicknessRatio=0.03),
@@ -353,6 +358,14 @@ with TemporaryDirectory() as directory:
         bad.append({k: v for k, v in split.items() if k != key})
         bad.append(dict(split, **{key: "0"}))
     bad.extend([dict(split, upperDriftRadPerSec=1.1), dict(split, upperPhaseRad=-3.15)])
+    bad.extend(dict(fact, momentum=momentum) for fact in (unknown, clear, dict(thick, profile=profile)))
+    bad.extend([dict(split, momentum=None), dict(unknown, none=" ")])
+    for key in momentum:
+        bad.append(dict(split, momentum={k: v for k, v in momentum.items() if k != key}))
+    for change in (dict(slip=-.1), dict(slip=1.1), dict(slip="0"), dict(spinRadPerSec=0),
+                   dict(lowerRadiusM=0), dict(upperRadiusM=6100000), dict(upperRadiusM=6000000),
+                   dict(profiles=0), dict(profiles=1.5)):
+        bad.append(dict(split, momentum=dict(momentum, **change)))
     bad.append(dict(resolved, profile=profile, probe=halves))
     for key in ("lowerOpticalDepth", "upperOpticalDepth", "lowerResolvedDepth", "upperResolvedDepth"):
         bad.append(dict(split, probe={k: v for k, v in halves.items() if k != key}))
@@ -372,7 +385,10 @@ with TemporaryDirectory() as directory:
                    dict(step=1.5), dict(iceKgM2=-1), dict(iceKgM2="0")]:
         bad.append(dict(sheet, height=1024, band=dict(band, **change)))
     label = "Ice sheet peak optical depth"
-    base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
+    base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad, {len(good)-1: " 80 0"})
+    assert results.pop()["text"].endswith("unsupported · Choose one wind model")
+    for model in ["0.5 · annual mean radii (12 profiles)", "0 (rigid)", "1 (torque-free)"]:
+        assert results.pop()["text"].endswith("modelled upper wind · slip " + model)
     for drift, phase in [(0, 0), (0.02, 1.25)]:
         assert results.pop()["text"].endswith(
             f"lower drift -0.01 rad/s, phase -3.14 rad · upper drift {drift} rad/s, phase {phase} rad")

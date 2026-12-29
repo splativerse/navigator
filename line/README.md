@@ -194,6 +194,18 @@ When present, `probe.lowerOpticalDepth` and `probe.upperOpticalDepth`
 give the two map readings before weighting by the profile fractions.
 `lowerResolvedDepth` and `upperResolvedDepth` include local detail.
 
+To model the upper wind from the lower wind and the rise of the ice,
+set `level-ice-slip` instead of `level-upper-east-wind`. Zero keeps both
+halves moving together. One represents a torque-free ascent. Values in
+between interpolate the two rates. The column labels a modelled upper
+wind and shows the slip fraction. The sheet's `momentum` record includes
+`slip`, the body's `spinRadPerSec`, the two representative radii
+(`lowerRadiusM`, `upperRadiusM`) and the number of contributing
+`profiles`. Seasonal bands use annual mean radii so the phase stays
+continuous across model steps.
+If you set both wind options, `site BODY column LAT LON` shows the
+provider's reason for rejecting the combination.
+
 With a seasonal sheet, **source band** shows the latitude, current step
 and retained ice supplying the whole layer. **Probe** measures the depth
 at your selected point. For instance, on seed 704 set

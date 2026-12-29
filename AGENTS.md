@@ -40,6 +40,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   Keep supply and optical evidence optional for older providers. Verify
   zero depth, missing inputs and both methods with the site test and the
   application’s `./splat journey particles`.
+  For wind evidence, check the directed column's refusal, rigid and
+  torque-free limits, seasonal profile count and missing momentum fields.
+  Run the application's `tests/ice_slip.py` with the matching sampler.
 - Keep the session clock independent of Ray tracks and flight duration.
   Preserve explicit zero and authored lighting as distinct states. Run
   `ctest --test-dir build -R '^clock$'` with matching Bodies tools after

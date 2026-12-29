@@ -216,7 +216,7 @@ QString epochIceDescription(const QJsonObject& fact, double latitude) {
 
 bool hasSheetData(const QJsonObject& fact) {
     for (const auto key : {"band","radiusRatio","thicknessRatio","profile","detail","driftRadPerSec","phaseRad",
-                           "upperDriftRadPerSec","upperPhaseRad","width","height","rgbaSha256","probe"})
+                           "upperDriftRadPerSec","upperPhaseRad","momentum","width","height","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
 }
@@ -238,6 +238,20 @@ bool validSheetProfile(const QJsonObject& profile) {
     return std::abs(total - 1) <= 1e-10;
 }
 
+QString momentumDescription(const QJsonObject& model, bool seasonal) {
+    const double slip = model["slip"].toDouble(-1);
+    const double spin = model["spinRadPerSec"].toDouble();
+    const double lower = model["lowerRadiusM"].toDouble(), upper = model["upperRadiusM"].toDouble();
+    const int count = model["profiles"].toInt();
+    if (!(slip >= 0 && slip <= 1 && spin > 0 && std::isfinite(spin)
+          && lower > 0 && upper > lower && std::isfinite(upper) && count > 0)) return {};
+    auto text = QString(" · modelled upper wind · slip %1").arg(slip,0,'g',6);
+    if (slip == 0) text += " (rigid)";
+    else if (slip == 1) text += " (torque-free)";
+    if (seasonal) text += QString(" · annual mean radii (%1 %2)").arg(count).arg(count == 1 ? "profile" : "profiles");
+    return text;
+}
+
 QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
     const double peak = fact["value"].toDouble(-1);
     if (!std::isfinite(peak) || peak < 0) return {};
@@ -250,7 +264,8 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
     const auto validMotion = [&](const QJsonValue& drift, const QJsonValue& phase) {
         return inRange(drift, -1, 1) && inRange(phase, -std::numbers::pi, std::numbers::pi);
     };
-    const bool split = fact.contains("upperDriftRadPerSec") || fact.contains("upperPhaseRad");
+    const bool split = fact.contains("upperDriftRadPerSec") || fact.contains("upperPhaseRad")
+                       || fact.contains("momentum");
     if (split && (!fact.contains("profile") || !validMotion(fact["upperDriftRadPerSec"], fact["upperPhaseRad"])))
         return {};
     const auto probe = fact["probe"].toObject();
@@ -300,6 +315,11 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
             result += QString(" · lower drift %1 rad/s, phase %2 rad · upper drift %3 rad/s, phase %4 rad")
                 .arg(fact["driftRadPerSec"].toDouble(),0,'g',6).arg(fact["phaseRad"].toDouble(),0,'g',6)
                 .arg(fact["upperDriftRadPerSec"].toDouble(),0,'g',6).arg(fact["upperPhaseRad"].toDouble(),0,'g',6);
+            if (fact.contains("momentum")) {
+                const auto model = momentumDescription(fact["momentum"].toObject(), fact.contains("band"));
+                if (model.isEmpty()) return {};
+                result += model;
+            }
         }
     } else if (fact.contains("thicknessRatio")) {
         if (!validSheetSpan(fact)) return {};
@@ -349,7 +369,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         if (unavailable(fact)) {
             if (field.shape == Lift && fact.contains("levels")) return error;
             if (field.shape == Stock && fact.contains("cases")) return error;
-            if (supplyOrOptics && fact["none"].toString().trimmed().isEmpty()) return error;
+            if ((supplyOrOptics || field.shape == Sheet) && fact["none"].toString().trimmed().isEmpty()) return error;
             if (field.shape == Supply) {
                 for (const auto name : {"source","referenceM","parcel","band","otherIceKgM2"})
                     if (fact.contains(name)) return error;
@@ -366,7 +386,8 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             }
             label = fact["status"].toString();
             if (field.name == "pressure") label += " · " + fact["none"].toString();
-            if ((climate || supplyOrOptics) && directed) label += " · " + fact["none"].toString().simplified();
+            if ((climate || supplyOrOptics || field.shape == Sheet) && directed)
+                label += " · " + fact["none"].toString().simplified();
         } else if (fact["status"] != "available") return error;
         else if (supplyOrOptics) {
             if (fact.contains("none")) return error;
