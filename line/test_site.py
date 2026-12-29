@@ -126,6 +126,32 @@ os.execv({str(BODIES / "build/bin/regions")!r}, sys.argv)
             assert raster["classes"][index] == {key: cell[key] for key in ("letters", "words", "color")}
         assert (cell["column"], cell["row"]) == (719, 359)
 
+# A global datum can be inspected without creating a geographic sample.
+events = script("seed 278\nclock set 36000\nsite p7 column\n"
+                "state p7.level-pressure 100000 Pa\nsite p7 column\n"
+                "state p7.level-radius 64000000 m\nsite p7 column\n"
+                "state p7.level-temperature-min 240 K\nstate p7.level-temperature-max 250 K\n"
+                "state p7.level-water-fraction-min 0\nstate p7.level-water-fraction-max 0.002\n"
+                "site p7 column\n")
+columns = [e["details"]["column"] for e in all_of(events, "entry")
+           if "column" in e.get("details", {})]
+assert len(columns) == 4 and not sites(events)
+assert len({c["revision"] for c in columns}) == 4
+assert len({c["reality"] for c in columns}) == 1
+for column in columns:
+    assert column["frame"] == "p7" and column["seconds"] == 36000
+    assert "anchor" not in column and "mapCell" not in column
+for column in columns[:2]:
+    assert column["fields"]["bodies.column-pressure"]["status"] == "unknown"
+assert columns[2]["fields"]["bodies.column-temperature"]["status"] == "unknown"
+fields = columns[-1]["fields"]
+assert fields["bodies.column-pressure"]["value"] == 100000
+assert fields["bodies.column-temperature"]["value"] == [240, 250]
+assert fields["bodies.column-water-fraction"]["value"] == [0, 0.002]
+assert fields["bodies.column-water-pressure"]["value"] == [0, 200]
+bad = script("site p4 column within 100\n", code=1)
+assert "site BODY column" in next(iter(all_of(bad, "refused")))
+
 bad = script("site p4 3 2\nsite p12 91 2\nsite p12 1 2\n", "--sampler", "/nowhere/sample", code=1)
 assert not sites(bad)
 for why, part in zip(all_of(bad, "refused"), ("ground", "LAT", "unavailable"), strict=True):

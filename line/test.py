@@ -837,6 +837,7 @@ def completes(folder):
         there = tab("go ")[1]
         assert "p12" in there and not {"star", "p4"} & set(there) and set(there) == set(worlds), there
         assert tab("go p12 c") == ("go p12 coast", []) and tab("go sta") == ("go sta", [])
+        assert tab("site p4 col") == ("site p4 column", [])
         assert tab("site p12 1 2 ") == ("site p12 1 2 within ", [])
         assert tab("site p12 1 2 within 100 ")[1] == ["filter ", "landscape"]
         assert tab("site p12 1 N 2 W within 100 filter 4 l") == ("site p12 1 N 2 W within 100 filter 4 landscape", [])

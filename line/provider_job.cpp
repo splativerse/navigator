@@ -210,7 +210,8 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
         if (line.tell) line.tell({{"changed","pinnedOrbit"},{"to",line.pinnedOrbit}});
         return {};
     }
-    if (verb == "site") line.lastSite = staged.answer.details.value("site").toObject();
+    if (verb == "site" && staged.answer.details.contains("site"))
+        line.lastSite = staged.answer.details.value("site").toObject();
     line.answer = std::move(staged.answer);
     line.news << staged.news;
     if (verb == "find") line.nextPage = std::move(staged.nextPage);

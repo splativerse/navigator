@@ -106,6 +106,14 @@ properties. Hover over a row to read the full value and provider notes.
 The visible layer of a gas envelope is an estimate at the body's
 reference radius. It supplies no local weather or surface pressure.
 
+Use `site p3 column` to inspect the current atmospheric reference.
+This works even without solid ground. The reference is spherical and
+has no selected latitude or longitude. A missing pressure or radius
+on a deep envelope leaves it unknown. The structured reply includes
+`details.column.fields` with units, availability and provider evidence.
+Inspecting the column preserves the last geographical site used by
+analysis tools. See the [bounded scenario](https://github.com/splativerse/splativerse/blob/main/programs/README.md#inspect-a-gas-envelope).
+
 In the session, try `values p3 gas-scatter` after `seed 16` to see all
 three optical depths. Read a selected body's property with
 `cat $selection.gas-scatter`. A complete query preserves every component

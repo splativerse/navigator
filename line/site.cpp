@@ -28,6 +28,52 @@ bool unavailable(const QJsonObject& fact) {
     return absent.contains(fact["status"].toString()) && fact["value"].isNull() && !fact["none"].toString().isEmpty();
 }
 
+// A spherical atmospheric reference belongs to the body frame. No
+// geographic anchor, landing site or map cell is implied by its radius.
+QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString& text) {
+    struct Field { QString name, label, unit; bool interval = false; };
+    const Field readings[] = {
+        {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
+        {"gravity", "Gravity", "m/s2"}, {"mass", "Mass above", "kg/m2"},
+        {"temperature", "Temperature", "K", true},
+        {"water-fraction", "Water vapour mole fraction", "", true},
+        {"water-pressure", "Water vapour partial pressure", "Pa", true}
+    };
+    QStringList lines;
+    for (const auto& field : readings) {
+        const auto key = "bodies.column-" + field.name;
+        if (!point.contains(key)) {
+            if (field.interval) continue; // Earlier providers only measured the reference.
+            return "This sample provider does not supply " + key + ".";
+        }
+        const auto fact = point[key].toObject();
+        const auto value = fact["value"];
+        const auto error = "Invalid atmospheric observation or unit for " + key + ".";
+        if (!fact["unit"].isString() || fact["unit"] != field.unit) return error;
+        QString label;
+        if (unavailable(fact)) {
+            label = fact["status"].toString();
+            if (field.name == "pressure") label += " · " + fact["none"].toString();
+        } else if (fact["status"] != "available") return error;
+        else if (field.interval) {
+            const auto bounds = value.toArray();
+            if (bounds.size() != 2 || !bounds[0].isDouble() || !bounds[1].isDouble()
+                || bounds[0].toDouble() > bounds[1].toDouble()) return error;
+            label = QString("%1 to %2 %3").arg(bounds[0].toDouble(),0,'g',6)
+                .arg(bounds[1].toDouble(),0,'g',6).arg(field.unit).trimmed();
+        } else {
+            if (!value.isDouble()) return error;
+            label = reading(fact);
+        }
+        fields[key] = fact;
+        lines << field.label + " · " + label;
+    }
+    // If the reference itself is missing, report the shared cause once.
+    const auto pressure = fields["bodies.column-pressure"].toObject();
+    text = unavailable(pressure) ? lines.first() : lines.join('\n');
+    return {};
+}
+
 bool validFlux(const QJsonObject& fact) {
     if (fact["unit"] != "W/m2") return false;
     if (fact["status"] == "available")
@@ -187,13 +233,15 @@ QString seasonalCover(const QJsonObject& point) {
 QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QString& said) {
     const auto* target = body(words.value(1));
     if (!target) return "Select a body in this system first.";
-    if (target->data["ground"].toObject()["value"] != "yes")
-        return target->id + " has no known ground for a site inspection.";
+    const bool column = words.value(2) == "column";
+    if (column && words.size() != 3) return "Use site BODY column for the atmospheric reference.";
+    if (!column && target->data["ground"].toObject()["value"] != "yes")
+        return target->id + " has no known ground for a site inspection. Try site " + target->id + " column.";
     const auto within = words.indexOf("within",2);
     const bool landscape = words.last() == "landscape";
     if (landscape && within < 0) return "Landscape requires a positive radius. Use within METRES [filter METRES] landscape.";
-    const auto at = Coordinates::read(words.mid(2,within < 0 ? -1 : within - 2).join(' '));
-    if (!at || at->orbit) return "Use site BODY LAT LON, optionally followed by within METRES [filter METRES] [landscape].";
+    const auto at = column ? std::nullopt : Coordinates::read(words.mid(2,within < 0 ? -1 : within - 2).join(' '));
+    if (!column && (!at || at->orbit)) return "Use site BODY column or site BODY LAT LON, optionally followed by within METRES [filter METRES] [landscape].";
     double radius = 0, filter = 2;
     if (within >= 0) {
         auto tail = words.mid(within + 1);
@@ -208,7 +256,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
 
     // The browser can be in a different system from Ray. Use the resolved
     // rows of this job, including edits, without the UI neighborhood metadata.
-    const QJsonObject anchor{{"id","site.point"}, {"kind","scene"}, {"asset","survey/reference"},
+    const QJsonObject anchor = column ? QJsonObject{} : QJsonObject{{"id","site.point"}, {"kind","scene"}, {"asset","survey/reference"},
                              {"parent",target->id}, {"latitude",at->latitude}, {"longitude",at->longitude}, {"height",0}};
     QByteArray input;
     const auto append = [&](const QJsonObject& row) { input += QJsonDocument(row).toJson(QJsonDocument::Compact) + '\n'; };
@@ -217,21 +265,22 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const auto& home = state.home ? *state.home : state;
     const auto reality = session_storage::sourceId(home.file, home.seed, systemParts);
     const auto revision = session_storage::digest(input);
-    append(anchor);
+    if (!column) append(anchor);
+    const auto frame = column ? target->id : anchor["id"].toString();
     const double seconds = clock["seconds"].toDouble();
     // Discover sources in the physical sample. An older sampler can still
     // resolve the explicit targets named in a multi-light preview.
-    const auto extensions = sampleExtensions(sample);
+    const auto extensions = column ? QSet<QString>{} : sampleExtensions(sample);
     const bool discover = !radius && extensions.contains("bodies.sample.irradiance");
     QStringList requested{target->id};
     const auto lights = illumination[target->id].toArray();
-    if (!radius && !discover && lights.size() > 1) {
+    if (!column && !radius && !discover && lights.size() > 1) {
         for (const auto& light : lights) {
             const auto id = light.toObject()["id"].toString();
             if (body(id) && !requested.contains(id)) requested << id;
         }
     }
-    QStringList arguments{anchor["id"].toString(), "0", "0", "0", QString::number(seconds,'g',17),
+    QStringList arguments{frame, "0", "0", "0", QString::number(seconds,'g',17),
                           QString::number(radius,'g',17), "--reality=" + reality, "--revision=" + revision};
     if (discover) arguments << "--sources=irradiance";
     if (landscape) arguments.prepend("--with=landscape");
@@ -250,11 +299,30 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     auto targets = result["targets"].toArray();
     if (result["reality"] != reality || result["revision"] != revision)
         return "The provider did not confirm this catalogue. Check sample support for --reality and --revision.";
-    if (result["frame"] != anchor["id"] || result["parent"] != target->id ||
+    if (result["frame"] != frame || (!column && result["parent"] != target->id) ||
         result["seconds"] != seconds || result["radius"] != radius || result["metres"].toArray() != QJsonArray{0,0,0} ||
         (radius ? result["resolutionM"] != filter : !result["resolutionM"].isNull()) ||
         targets.size() != requested.size())
         return "The provider did not confirm the requested site, time, radius and filter.";
+    if (column) {
+        const auto record = targets.first().toObject();
+        if (record["id"] != target->id || result.contains("anchor"))
+            return "The provider did not confirm the atmospheric host.";
+        QJsonObject fields;
+        QString text;
+        if (auto error = columnDescription(record, fields, text); !error.isEmpty()) return error;
+        result["fields"] = fields;
+        result.remove("targets");
+        result["system"] = QFileInfo(state.seed).fileName();
+        result["host"] = state.nearby.isEmpty() ? QString("home") : state.nearby;
+        answer.summary = QString("%1 / %2 / %3 · Atmospheric reference · %4 s")
+            .arg(result["host"].toString(), result["system"].toString(), frame).arg(seconds);
+        answer.details["column"] = result;
+        answer.details["text"] = text;
+        answer.open = true;
+        said = answer.summary + '\n' + text;
+        return {};
+    }
     // The same scene ID and catalogue revision can describe another selection.
     // Validate the origin before attaching this sample to a map or tool snapshot.
     const auto origin = result.value("anchor").toObject();
