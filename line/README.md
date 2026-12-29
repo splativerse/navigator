@@ -1,7 +1,10 @@
 # A command line over a generated system
 
-[WALK.md](WALK.md) leads through it in seven steps.
-See [selection, surface lighting and shared shortcuts](navigation.md#inspect-a-surface-in-both-windows).
+Start with [a session through the application launcher](../README.md#try-a-session)
+or the [seven-step walkthrough](WALK.md). Jump to [commands](#words),
+[observations](#choose-an-observation), [regional ice](#inspect-regional-ice),
+[the clock](#inspect-a-physical-instant) or
+[selection and shared shortcuts](navigation.md#inspect-a-surface-in-both-windows).
 
 `ray_line` is the program. It holds a system that [`system`](https://github.com/splativerse/bodies/blob/main/system/README.md) has generated, and everybody talks to it in lines of text: somebody at a terminal, a script, the navigator's window, another program.
 
@@ -98,6 +101,28 @@ and external scene paths cannot be reconstructed.
 
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
+### Choose an observation
+
+The terminal and Navigator's **Session** pane show the same results.
+Try these in `./splat 190 --browse --no-session` from the application
+checkout. The first four rows work before opening Ray.
+
+| Command | What it uses |
+| --- | --- |
+| `why p12.water` | The rule and inputs behind a whole-body property. |
+| [`site p12 31.5 N 14 W`](#inspect-a-selected-site) | A specific point in the browsed system. Add `within 100` to inspect a footprint. |
+| [`site p12 column`](#inspect-an-atmospheric-column) | The atmospheric reference. Add coordinates to probe the optical depth or `zones` for the [regional table](#inspect-regional-ice). |
+| `tool site-report` | The last successful geographical point or footprint at its recorded time, exported as HTML and JSON. |
+| [`survey`](#survey-the-terrain) | Rendered ground below Ray's current camera. Try `go p12 coast` and wait for the view to load first. |
+| [`tool wind-fetch 6 90 12`](#registered-diagnostics) | The current Ray pose at a shoreline, with the wind tool installed. |
+
+Selecting another point moves the map crosshair. Choose **Inspect site**
+to get a new observation. A column reading, a refused request or a
+clock change leaves the last geographical observation available for
+export. Repeat the site query at the new time to take a fresh reading.
+With `--json`, look for `entry.details.site` or `entry.details.column`.
+The [live survey](#survey-the-terrain) has its own `survey` event.
+
 ### Read a property
 
 Choose **Inspect** and click a property to see its source. When the
@@ -105,6 +130,14 @@ provider supplies `envelope-*` fields, they appear with the other body
 properties. Hover over a row to read the full value and provider notes.
 The visible layer of a gas envelope is an estimate at the body's
 reference radius. It supplies no local weather or surface pressure.
+
+Try `values p3 gas-scatter` after `seed 16` to see all three optical
+depths. Read a selected body's property with `cat $selection.gas-scatter`.
+A complete query preserves every component of long vectors that are
+shortened in tables. An explicit null reads as `unknown`. Zero and
+false remain values.
+
+### Inspect an atmospheric column
 
 Use `site p3 column` to inspect the current atmospheric reference.
 This works even without solid ground. To inspect optical depth along
@@ -298,11 +331,13 @@ year length in `yearSeconds`, the elapsed fraction `yearFraction` and
 the zero-based `step`. The display counts from 1 to 24. The same record
 includes the starting temperature, water supply and climate pressure.
 
+### Inspect regional ice
+
 Use **Regional ice** to compare the same model step across a planet.
-Try the following in Session or the terminal.
+Start `./splat 704 --terminal --no-session` from the application checkout
+or use `seed 704` in a paused session without a viewer.
 
 ```text
-seed 704
 clock set 36000
 site p2 column zones
 site p2 column 80 0
@@ -325,12 +360,12 @@ pressure, resolution and model limits. Only `column zones` requests
 leaves the last geographical site and Ray observer unchanged. With an
 older sampler, use `site p2 column` or a directed reading.
 
-To use the regional estimates for a drifting layer, start with a fresh
-seed and supply the east wind and extinction coefficient.
+To use these estimates for a drifting layer, continue in the same
+session. The regional source takes a single east wind and a stated
+extinction coefficient. Use a separate trial for a fixed source
+latitude, a supplied parcel, a particle model or an upper wind.
 
 ```text
-seed 704
-clock set 36000
 state p2.level-ice-source regional
 state p2.level-east-wind 25 m/s
 state p2.level-ice-extinction 0.25 m2/kg
@@ -340,9 +375,12 @@ site p2 column zones
 ```
 
 **Modelled ice supply** now shows an area-weighted mean in kg/m² over
-the supported part of the surface. The reference depth uses that same
-area. The `regional` object records the zero-based `step`, the count of
-available zones in `available`, their fraction of the whole surface in
+the supported part of the surface. At 36,000 s the 12 supported zones
+span about 42.64% of this planet and average 3.713 kg/m². The percentage
+measures where the model can estimate supply. Actual cloud cover remains
+unknown. The reference depth uses that same area. The `regional` object
+records the zero-based `step`, the count of zones in `available`,
+their fraction of the whole surface in
 `areaFraction` and the ice centroid height in `centroidM` above
 `referenceM`. A regional mean has no single source parcel or band.
 
@@ -351,24 +389,25 @@ A positive sheet repeats the `regional` summary and uses one drift rate
 across its 1024 × 512 map. At the equator in this example the provider
 cannot estimate the supply. Read `probe.supplyStatus` and `probe.none`
 for the refusal. The map renders zero depth there. A supported probe
-can also have zero depth and reports `available`. To clear the whole
-layer while keeping the supply, set `state p2.level-ice-extinction 0 m2/kg`.
+can also have zero depth and reports `available`.
+
+To see the layer in Ray, enter `go p2 globe`. Compare `site p2 column 80 0`
+after `clock set 12957624` and again after `clock set 36000`. Wait for
+each scene change if Ray is open. To clear the whole layer while keeping
+the supply, set `state p2.level-ice-extinction 0 m2/kg`. See the
+[application example and recorded comparison](https://github.com/splativerse/splativerse/blob/main/programs/README.md#render-regional-ice)
+and [how Bodies accounts for the supported area](https://github.com/splativerse/bodies/blob/main/sample/README.md#regional-ice-layer).
 
 An unavailable observation explains why in `none`. When pressure itself
 is unavailable, the line shows that shared reason once. A directed
 seasonal query can still report its own result or reason. Older providers
 can omit these observations.
 
-In the session, try `values p3 gas-scatter` after `seed 16` to see all
-three optical depths. Read a selected body's property with
-`cat $selection.gas-scatter`. A complete query preserves every component
-of long vectors that are shortened in tables. An explicit null reads
-as `unknown`. Zero and false remain values.
-
 ### Inspect a physical instant
 
-`clock` reports the latest completed sample. Use a body with a known day and
-compare two times from the same place.
+`clock` reports the session time. Start `./splat 190 --terminal --no-session`
+from the application checkout to compare two times at the same place
+without opening Ray.
 
 ```text
 clock set 0
@@ -390,6 +429,18 @@ To move relative to a paused instant, try `clock step +10m` and
 From authored lighting, the first step counts from physical zero.
 Returning to zero preserves physical lighting. Use `clock reset` to
 restore the authored view. Wait for a scene change to finish between steps.
+
+| Task | Clock controls |
+| --- | --- |
+| Compare exact instants | Use `clock set SECONDS` or `clock step DELTA` while paused. With a generated view open, wait for [the full scene](#change-the-physical-time-in-ray) before measuring it. |
+| [Watch orbits in Spatial](#play-time-while-browsing) | With Ray closed, try `clock speed 600`, then `clock play`. Use `clock speed -600` to reverse. |
+| [Preview a moving sun](#preview-surface-illumination-in-ray) | Set an explicit epoch and open a supported ground scene. Use `clock play` after Ray has loaded it. |
+| [Follow a rotating globe](#preview-rotation-while-following-the-focus) | At an explicit epoch attach with `clock frame focus`. Wait for confirmation before playing. Translating and inertial modes support paused steps. |
+| Return to a full scene | Run `clock pause` and wait for the camera to be restored before a survey, edit or trip. Return to `clock frame world` before `clock reset`. |
+
+Reversing the clock samples earlier physical times. It leaves camera
+movements, graph edits and Ray's local simulation intact.
+See [step through a sunset or reverse time](https://github.com/splativerse/splativerse/blob/main/programs/README.md#step-through-a-sunset-or-reverse-time).
 
 For a groundless Cartesian view such as a debris belt, the session's
 `body` identifies the navigation anchor. Inside `pose`, `body` identifies
@@ -452,10 +503,17 @@ Let the body rotate for a few seconds before pausing. Ray follows the
 rotating surface with the camera. The focus sphere's own direct light
 follows the same coordinate frame as its pole and meridian. The centre,
 scale, other geometry and other light sources in Ray stay at their loaded
-values. Navigator samples
-the moving system at each confirmed instant. A motion event pairs the
-provider's `focusFrame` with Ray's `applied` frame and reports
+values. Navigator samples the moving system at each confirmed instant.
+A motion event pairs the provider's `focusFrame` with Ray's `applied`
+frame and reports
 `clock.scope` as `focus-rotation-preview`.
+
+**Seasonal ice during playback.** Ray advances drift across the loaded
+ice map. Its mass distribution, height and peak depth stay fixed.
+A `site BODY column` query samples the provider at the confirmed session
+time, so its readings can diverge from the displayed layer when the
+[seasonal step](#inspect-regional-ice) changes. Use `clock pause` to
+rebuild the layer or compare dates with paused `clock set` commands.
 
 The provider's quick `previewFocus` must initially match the loaded
 `focusFrame`. Ray must advertise `epoch-focus` as a command and a
@@ -476,9 +534,8 @@ or scene cannot preview rotation, step with `clock set SECONDS`.
 
 ### Play time while browsing
 
-Open Spatial in a session without a running Ray window. For example,
-start `./build/bin/ray_line 3 --navigator`, select the second debris belt
-and try these commands.
+Start `./splat 3 --browse` in the application checkout. Open Spatial
+and try these commands to watch the second debris belt with Ray closed.
 
 ```text
 at b2
@@ -608,7 +665,8 @@ flight. The session host knows nothing about the movie format.
 
 Run `tool` to list available diagnostics. Use Tab after `tool ` or
 `help tool ` to complete a name. For example, a launcher with the
-shoreline tool installed can compare two wind speeds at the current site.
+shoreline tool installed can compare two wind speeds at Ray's current
+shoreline position. Wait for the live camera after travel or a clock change.
 
 ```text
 help tool wind-fetch
@@ -709,6 +767,11 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 | `clock`, `clock set SECONDS`, `clock reset` | Read the clock, evaluate a physical instant or restore authored lighting. |
 | `clock step DELTA` | Move a paused clock by a signed duration, for example `-30m`. |
 | `clock speed RATE`, `clock play`, `clock pause` | Preview time in either direction. Pause to resolve the full scene before travel. |
+| `clock frame MODE` | Choose [focus, translating, inertial or world](#follow-a-rotating-body-across-time-steps) while paused. |
+| `site BODY LAT LON` | [Inspect a point](#inspect-a-selected-site). Add `within METRES`, optionally followed by `filter METRES` and `landscape`. |
+| `site BODY column` | [Read the atmospheric reference](#inspect-an-atmospheric-column). Append `LAT LON` for a probe or `zones` for all latitudes. |
+| `survey` | [Measure terrain below the live camera](#survey-the-terrain). |
+| `tool`, `tool NAME [ARGS]` | List or run [registered diagnostics](#registered-diagnostics). |
 | `state BODY.PROPERTY VALUE` | Set a property and recalculate values that depend on it. |
 | `why BODY.PROPERTY` | Explain how a property was calculated. Use `why star.map`, `why p4.map` or `why p12.map` to inspect the Standpoint profile, layers and model limits. |
 | `snapshot [BODY] [> FILE]` | Add the current diagram to the history. Use `> FILE` to save a PNG. |
@@ -1190,7 +1253,7 @@ For a saved copy, run `tool site-report` after the inspection.
 
 ## Survey the terrain
 
-On a body visible in Ray, choose **Explore → Survey ground below Ray**
+With a supported ground scene open in Ray, choose **Explore → Survey ground below Ray**
 in System or Spatial. The menu names Ray's body even when another body
 is selected. Use **Open report in browser** in Session to read the report.
 The same action is available as `survey` in a session client or a

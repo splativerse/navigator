@@ -7,10 +7,14 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   an object, Spatial shows relationships, Light edits spectral profiles.
   Preserve focus across views. Up opens the parent. Back restores history.
   Check the return trip, with Follow Ray off and on, after navigation changes.
-- Run diagnostics through SessionTools and ProviderJob. The wind study
-  starts at the live Ray pose. A site query uses the selected map point.
-  Keep projected wetness separate from the provider's physical estimate. Test script ordering, cancellation, report
-  links and missing providers. Keep physical calculations in providers.
+- Run diagnostics through SessionTools and ProviderJob. Wind fetch and
+  survey use Ray's live observer. A geographical `site` query samples
+  explicit coordinates or the point chosen on the map. Test `tool site-report`
+  after a column query, a refusal and a clock change. It should still
+  export the last successful geographical site at its recorded time.
+  Keep projected wetness separate from the provider's physical estimate.
+  Test script ordering, cancellation, report links and missing providers.
+  Keep physical calculations in providers.
 - Terminal, Navigator and Ray's palette share commands. Automation owns
   ordering, waits and cleanup. SessionPrograms connects completions to it.
   Add commands through the dispatcher and update help, completion, tests
@@ -44,8 +48,11 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   zero depth, missing inputs and both methods with the site test and the
   application’s `./splat journey particles`.
   For `site BODY column zones`, run the `site` test and the application’s
-  `tests/regional_ice.py` with the matching Bodies sampler. Preserve the
-  selected site and the separate meanings of zero and missing supply.
+  `tests/regional_ice.py` with the matching Bodies sampler. Compare the
+  [regional layer](line/README.md#inspect-regional-ice) with the ordinary
+  column at 80° north and the equator. Check supported area, local supply
+  status and reason, optional 16-bit precision, zero extinction and rewind.
+  For a rendered comparison use the application’s `tests/region_flight.py`.
   For wind evidence, check the directed column's refusal, rigid and
   torque-free limits, seasonal profile count and missing momentum fields.
   Run the application's `tests/ice_slip.py` with the matching sampler.
@@ -54,10 +61,13 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   explicit zero, missing inventory and omitted legacy field in `site`.
 - Keep the session clock independent of Ray tracks and flight duration.
   Preserve explicit zero and authored lighting as distinct states. Run
-  `ctest --test-dir build -R '^clock$'` with matching Bodies tools after
+  `ctest --test-dir build -R '^(clock|clock-playback)$'` with matching Bodies tools after
   changing epoch handling, scene preparation or recovery. Require a
   matching completed frame for a live preview tick. Keep the previous
   checkpoint until full scene and camera restoration succeed.
+  A focus preview advances ice drift on the loaded map. Compare a
+  seasonal step change with the rebuilt scene after `clock pause` before
+  claiming the displayed layer agrees with a fresh column query.
   For interpolated sphere updates, exercise interruption between endpoints.
   Transfer only a camera from the same interval, request and scene serial.
   For attachment changes run the focus-frame test and the application's
@@ -65,10 +75,13 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   until subtraction and check both camera direction and position on return.
 - Preview drafts in Light. Publish only saved, validated profiles to the
   viewer. Expose the difference between requested and rendered mappings.
-- Build with cmake --build build --target ray_line after configuring as in
-  README.md. Choose focused CTest names such as line, service, light,
-  mapping, globe, orbits or scale. Use the sibling Bodies build for session
-  checks. For a UI change inspect the actual interaction on a display.
+- Build with `cmake --build build --target ray_line` after configuring as in
+  [README.md](README.md#building-the-line-window-and-figures). Build the
+  relevant C++ test targets too. Check `ctest --test-dir build -N` for
+  `site` and `clock` after configuring with the sibling Bodies sampler.
+  Keep the [CI Bodies revision](.github/workflows/tests.yml) compatible
+  with the generator properties and sample fields used in those tests.
+  For a UI change inspect the actual interaction on a display.
 
 Check crossing and survey changes in line/test.py, then use the application
 journey exploration for a live restart. Allow browsing independently of

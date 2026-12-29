@@ -349,6 +349,12 @@ Right-click the session history and choose **List diagnostics**. Each
 registered tool shows its arguments and purpose. **Insert** puts its name
 in an empty prompt. Supply the arguments and press Enter to run it.
 
+For a [report from the map](README.md#choose-an-observation), choose
+**Inspect site** and run `tool site-report`. This exports the point or
+footprint as it was when you inspected it. Moving the crosshair or
+reading an atmospheric column leaves the export unchanged. Choose
+**Inspect site** again to update it.
+
 For a shoreline study, first move Ray to a coast. Insert `tool wind-fetch`
 and add `9 65 4.5` to compare winds of 9 and 4.5 m/s blowing toward 65°
 at the same site. The tool samples the ground below Ray’s camera. Selecting
