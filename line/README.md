@@ -114,6 +114,20 @@ on a deep envelope leaves it unknown. The structured reply includes
 Inspecting the column preserves the last geographical site used by
 analysis tools. See the [bounded scenario](https://github.com/splativerse/splativerse/blob/main/programs/README.md#inspect-a-gas-envelope).
 
+When the provider tests a rising parcel, **Ice saturation on lift** gives
+its assessment across nine pressure levels and the rise above the reference
+at the lowest pressure. `dry` means the stated water supply is zero.
+`below` means all sampled levels stay below saturation. `possible` means
+an interval spans saturation. `above` means at least one sampled level
+lies entirely above saturation. These estimates alone cannot establish
+cloud or precipitation.
+
+For the full profile, read `bodies.column-ice-lift` in `details.column.fields`.
+Each entry in `levels` has a pressure in `pressurePa` and lower and upper
+bounds in `riseM`, `temperatureK` and `iceRatio`. An unavailable observation
+explains why in `none`. If pressure itself is unavailable, the text shows
+only the pressure status and reason. Older providers can omit the lift field.
+
 In the session, try `values p3 gas-scatter` after `seed 16` to see all
 three optical depths. Read a selected body's property with
 `cat $selection.gas-scatter`. A complete query preserves every component

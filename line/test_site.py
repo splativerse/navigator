@@ -154,6 +154,54 @@ assert ratio[0] == 0 and 7.33 < ratio[1] < 7.34
 bad = script("site p4 column within 100\n", code=1)
 assert "site BODY column" in next(iter(all_of(bad, "refused")))
 
+# Vary just the optional lift observation. Navigator preserves the provider's
+# classification and evidence, even with only one line of human-readable text.
+with TemporaryDirectory() as directory:
+    key = "bodies.column-ice-lift"
+    levels = [dict(pressurePa=100000 - 6250*i, riseM=[90*i, 100*i],
+                   temperatureK=[240-i, 250-i], iceRatio=[0, 2]) for i in range(9)]
+    lift = dict(status="available", unit="", value="possible", levels=levels, validity="Trial")
+    unknown = dict(status="unknown", unit="", value=None, none="Need a reference")
+    states = ["dry", "below", "possible", "above"]
+    ratios = [[0, 0], [0, 0.5], [0, 2], [1.1, 2]]
+    good = [unknown, None, unknown] + [
+        dict(lift, value=state, levels=[dict(row, iceRatio=ratio) for row in levels])
+        for state, ratio in zip(states, ratios, strict=True)]
+    bad = [dict(lift, unit="Pa"), dict(lift, value="cloud"), dict(unknown, none=""), dict(unknown, levels=levels),
+           dict(lift, levels=levels[:-1]), dict(lift, levels=levels + [levels[-1]])]
+    bad.append(dict(lift, levels=[dict(levels[0], riseM=[0, 1])] + levels[1:]))
+    for change in (dict(riseM=[1, 2]), dict(pressurePa=0), dict(pressurePa=levels[3]["pressurePa"]),
+                   dict(riseM=[-1, 50]), dict(riseM=[50]), dict(temperatureK=[0, 200]),
+                   dict(temperatureK=[200, 199]), dict(iceRatio=[-1, 1]), dict(iceRatio=[0, "1"])):
+        bad.append(dict(lift, levels=levels[:4] + [dict(levels[4], **change)] + levels[5:]))
+    provider = Path(directory) / "sample"
+    provider.with_suffix(".json").write_text(json.dumps(good + bad))
+    provider.write_text(f"""#!/usr/bin/env python3
+import json, subprocess, sys
+from pathlib import Path
+reply = json.loads(subprocess.check_output([{str(BODIES / "build/bin/sample")!r}, *sys.argv[1:]]))
+fact = json.loads(Path(__file__).with_suffix(".json").read_text())[int(reply["seconds"])]
+target = reply["targets"][0]
+target.pop({key!r}, None)
+if fact is not None: target[{key!r}] = fact
+print(json.dumps(reply))
+""")
+    provider.chmod(0o700)
+    events = script("seed 278\nclock set 0\nsite p7 column\n"
+                    "state p7.level-pressure 100000 Pa\nstate p7.level-radius 64000000 m\n"
+                    + "".join(f"clock set {i}\nsite p7 column\n" for i in range(1, len(good + bad))),
+                    "--sampler", provider, code=1)
+    results = [d for e in all_of(events, "entry") if "column" in (d := e.get("details", {}))]
+    assert [d["column"]["fields"].get(key) for d in results] == good
+    assert len(results[0]["text"].splitlines()) == 1
+    assert key not in results[1]["column"]["fields"] and "Ice saturation on lift" not in results[1]["text"]
+    assert results[2]["text"].endswith("Ice saturation on lift · unknown")
+    for result, state in zip(results[3:], states, strict=True):
+        assert result["text"].splitlines() == results[1]["text"].splitlines() + [
+            f"Ice saturation on lift · {state} · top 720 to 800 m above reference at 50000 Pa"]
+    refused = all_of(events, "refused")
+    assert len(refused) == len(bad) and all(key in why for why in refused)
+
 bad = script("site p4 3 2\nsite p12 91 2\nsite p12 1 2\n", "--sampler", "/nowhere/sample", code=1)
 assert not sites(bad)
 for why, part in zip(all_of(bad, "refused"), ("ground", "LAT", "unavailable"), strict=True):

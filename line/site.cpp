@@ -28,24 +28,60 @@ bool unavailable(const QJsonObject& fact) {
     return absent.contains(fact["status"].toString()) && fact["value"].isNull() && !fact["none"].toString().isEmpty();
 }
 
+bool validInterval(const QJsonArray& bounds) {
+    return bounds.size() == 2 && bounds[0].isDouble() && bounds[1].isDouble()
+        && std::isfinite(bounds[0].toDouble()) && std::isfinite(bounds[1].toDouble())
+        && bounds[0].toDouble() <= bounds[1].toDouble();
+}
+
+QString iceLiftDescription(const QJsonObject& fact) {
+    static const QStringList states{"dry","below","possible","above"};
+    const auto state = fact["value"].toString();
+    const auto levels = fact["levels"].toArray();
+    if (!states.contains(state) || levels.size() != 9) return {};
+    double previous = 0, low = 0, high = 0;
+    for (const auto item : levels) {
+        const auto level = item.toObject();
+        const double pressure = level["pressurePa"].toDouble();
+        const auto rise = level["riseM"].toArray();
+        const auto temperature = level["temperatureK"].toArray();
+        const auto ratio = level["iceRatio"].toArray();
+        if (!std::isfinite(pressure) || pressure <= 0 || (previous > 0 && pressure >= previous)
+            || !validInterval(rise) || rise[0].toDouble() < 0
+            || !validInterval(temperature) || temperature[0].toDouble() <= 0
+            || !validInterval(ratio) || ratio[0].toDouble() < 0) return {};
+        if (previous == 0 ? (rise[0].toDouble() != 0 || rise[1].toDouble() != 0)
+                          : (rise[0].toDouble() <= low || rise[1].toDouble() <= high)) return {};
+        previous = pressure;
+        low = rise[0].toDouble();
+        high = rise[1].toDouble();
+    }
+    const auto top = levels.last().toObject();
+    const auto rise = top["riseM"].toArray();
+    return QString("%1 · top %2 to %3 m above reference at %4 Pa").arg(state)
+        .arg(rise[0].toDouble(),0,'g',6).arg(rise[1].toDouble(),0,'g',6).arg(top["pressurePa"].toDouble(),0,'g',6);
+}
+
 // A spherical atmospheric reference belongs to the body frame. No
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString& text) {
-    struct Field { QString name, label, unit; bool interval = false; };
+    enum Shape { Scalar, Interval, Lift };
+    struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
         {"gravity", "Gravity", "m/s2"}, {"mass", "Mass above", "kg/m2"},
-        {"temperature", "Temperature", "K", true},
-        {"water-fraction", "Water vapour mole fraction", "", true},
-        {"water-pressure", "Water vapour partial pressure", "Pa", true},
-        {"ice-equilibrium", "Equilibrium pressure over ice", "Pa", true},
-        {"ice-ratio", "Ice saturation ratio", "", true}
+        {"temperature", "Temperature", "K", Interval},
+        {"water-fraction", "Water vapour mole fraction", "", Interval},
+        {"water-pressure", "Water vapour partial pressure", "Pa", Interval},
+        {"ice-equilibrium", "Equilibrium pressure over ice", "Pa", Interval},
+        {"ice-ratio", "Ice saturation ratio", "", Interval},
+        {"ice-lift", "Ice saturation on lift", "", Lift}
     };
     QStringList lines;
     for (const auto& field : readings) {
         const auto key = "bodies.column-" + field.name;
         if (!point.contains(key)) {
-            if (field.interval) continue; // Older providers can omit interval measurements.
+            if (field.shape != Scalar) continue; // Older providers supply only the four scalars.
             return "This sample provider does not supply " + key + ".";
         }
         const auto fact = point[key].toObject();
@@ -54,13 +90,16 @@ QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString
         if (!fact["unit"].isString() || fact["unit"] != field.unit) return error;
         QString label;
         if (unavailable(fact)) {
+            if (field.shape == Lift && fact.contains("levels")) return error;
             label = fact["status"].toString();
             if (field.name == "pressure") label += " · " + fact["none"].toString();
         } else if (fact["status"] != "available") return error;
-        else if (field.interval) {
+        else if (field.shape == Lift) {
+            label = iceLiftDescription(fact);
+            if (label.isEmpty()) return error;
+        } else if (field.shape == Interval) {
             const auto bounds = value.toArray();
-            if (bounds.size() != 2 || !bounds[0].isDouble() || !bounds[1].isDouble()
-                || bounds[0].toDouble() > bounds[1].toDouble()) return error;
+            if (!validInterval(bounds)) return error;
             label = QString("%1 to %2 %3").arg(bounds[0].toDouble(),0,'g',6)
                 .arg(bounds[1].toDouble(),0,'g',6).arg(field.unit).trimmed();
         } else {
