@@ -393,8 +393,8 @@ runner is trusted code with the user's filesystem access. It must
 validate its arguments and confine report writes.
 
 Discovery has a 3 second limit. A run has a 60 second limit and accepts
-up to 32 arguments totaling 4,096 UTF-8 bytes. Requests and replies each
-fit within 64 KiB. Use Esc to interrupt a command or `run stop` to stop
+up to 32 arguments totaling 4,096 UTF-8 bytes. Requests include the last site and can use
+up to 128 KiB. Replies can use up to 64 KiB. Use Esc to interrupt a command or `run stop` to stop
 a program. On Unix, cancellation also ends samplers that share the
 runner's process group. Keep secrets out of command arguments because
 the history and event log record commands.

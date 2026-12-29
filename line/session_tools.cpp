@@ -112,7 +112,7 @@ QString SessionTools::run(const QStringList& words, const QJsonObject& session, 
     if (args.size() > 32 || args.join(QString()).toUtf8().size() > 4096) return "Use at most 32 tool arguments and 4096 bytes.";
     const QJsonObject request{{"name",name}, {"args",QJsonArray::fromStringList(args)}, {"session",session}};
     const auto input = QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n";
-    if (input.size() > 65536) return "Tool request exceeds 64 KiB.";
+    if (input.size() > 128 * 1024) return "Tool request exceeds 128 KiB.";
     QJsonObject result;
     if (const auto why = exchangeJson(runner, input, result); !why.isEmpty()) return why;
     const auto summary = result["summary"].toString().simplified();

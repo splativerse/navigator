@@ -239,6 +239,7 @@ if landscape and cell != 13:
         if cell == 23: field("liquid-depth", "km", 1)
         if cell == 24: field("bed-grade", "1", "0.1")
         if cell == 25: field("bed-grade", "m", .1)
+        if cell in (26, 27): target["gridData"] = "a" * (80000 if cell == 26 else 131072)
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
@@ -281,6 +282,22 @@ print(json.dumps(reply))
     assert "primary incidence 0 (blocked by terrain)" in edge_text
     assert "Landscape · unsupported · Grid too small" in unsupported_text
     assert "primary incidence unsupported" in partial and "catchment 800 m2" in partial
+    # A full landscape with Life can exceed the reply limit. Return only
+    # the received size to prove the larger request arrived intact.
+    runner = folder / "measure.py"
+    runner.write_text("""import json, sys
+if "--list" in sys.argv:
+    print(json.dumps({"tools":[dict(name="measure",usage="measure",summary="Measure a grid")]}))
+else:
+    grid = json.load(sys.stdin)["session"]["site"]["sample"]["targets"][0]["gridData"]
+    print(json.dumps(dict(summary="Measured",details=dict(received=len(grid)))))
+""")
+    large = script("site p12 1 2 within 100 filter 26 landscape\ntool measure\n"
+                   "site p12 1 2 within 100 filter 27 landscape\ntool measure\n",
+                   "--sampler", provider, "--tools", runner, code=1)
+    assert all_of(large, "refused") == ["Tool request exceeds 128 KiB."]
+    assert any(e.get("details", {}).get("received") == 80000 for e in all_of(large, "entry"))
+
     events = script("".join(f"site p12 1 2 within 100 filter {n} landscape\n" for n in range(19,26)),
                     "--sampler", provider, code=1)
     shelf, shore, dry = [d["text"] for e in all_of(events, "entry") if "site" in (d := e.get("details", {}))]
