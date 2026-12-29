@@ -1,5 +1,6 @@
 #include "line.h"
 #include <QJsonDocument>
+#include <QFileInfo>
 
 void Line::attach(QString id, FocusFrame::Mode mode) {
     if (attached == id && attachmentMode == mode) return;
@@ -44,6 +45,11 @@ QString Line::stepFrame(Line& staged, QString& said) {
         (preview && (staged.clock != clock || staged.world.focus.data != current.data)))
         return "No matching focus frame at that time and scale. Ray kept the current scene and clock.";
 
+    if (preview && previewBindings.layer.requested() &&
+        (!staged.world.layer.available(clock) || staged.world.layer.update() != previewBindings.layer.update() ||
+         staged.world.layer.veilOptics() != previewBindings.layer.veilOptics()))
+        return "The resolved atmosphere differs from the confirmed frame. Ray kept the preview.";
+
     // Hold the resolved graph until Ray confirms the camera and geometry
     // in the replacement scene. A refusal discards the whole pending step.
     commitFocus = [this, scene=staged.world, time=staged.clock,
@@ -71,7 +77,17 @@ QString Line::stepFrame(Line& staged, QString& said) {
     return why;
 }
 
+QString Line::sheetFolder() const {
+    return followingPreview() && world.layer.requested() ? QFileInfo(world.file).absolutePath() : QString{};
+}
+
 FocusFrame Line::previewFocus(const Line& sample) const {
+    const auto& layer = sample.previewBindings.layer;
+    if (world.layer.requested()) {
+        const auto& previous = previewBindings.layer.requested() ? previewBindings.layer : world.layer;
+        if (!layer.available(sample.clock) || layer.veilOptics() != world.layer.veilOptics() ||
+            (previous.sheet.contains("detail") && layer.sheet.contains("detailReason"))) return {};
+    }
     const FocusFrame frame{sample.previewBindings.focus[shown].toObject()};
     if (attached != shown || !ray || !ray->shows(world.file) || !frame.valid(shown,sample.clock) || !frame.hasLight() ||
         !world.focus.compatible(frame) || frame.data["center"] != world.focus.data["center"]) return {};
@@ -82,6 +98,8 @@ QString Line::playFrame(QString& said) {
     if (!ray || !ray->shows(world.file) || attached != shown || !ray->canRotate() ||
         !world.focus.valid(attached,clock) || !world.focus.hasLight() || previewBindings.focus[attached] != world.focus.data)
         return "This view lacks a matching rotation preview. Use clock set for full steps.";
+    if (world.layer.requested() && (!ray->canUpdateSheet() || !world.layer.available(clock)))
+        return "No live optical layer for this view. Use clock set for full steps.";
     // Capture the current camera again. It may have moved since attachment.
     // This is also the recovery point if the very first receipt is lost.
     commitFocus = [this] {
@@ -100,7 +118,7 @@ bool Ray::canRotate() const {
     return focusEpoch && knows("epoch-focus") && knows("restore-view") && knows("view-sample");
 }
 
-bool Ray::rotateFocus(qint64 ticket, SessionClock before, const FocusFrame& frame) {
+bool Ray::rotateFocus(qint64 ticket, SessionClock before, const FocusFrame& frame, const QJsonObject& update) {
     if (!canRotate() || !running() || !ready || transferring() || since.isValid() || !next.file.isEmpty() ||
         !before.epoch || active != before || !requested.epoch || sceneSerial <= 0 ||
         focusView["sceneSerial"].toInteger() != sceneSerial || !before.matches(focusView)) return false;
@@ -113,6 +131,12 @@ bool Ray::rotateFocus(qint64 ticket, SessionClock before, const FocusFrame& fram
     command.append(data["turnDeg"]);
     for (const auto value : data["lightTowardWorld"].toArray()) command.append(value);
     command.append(data["lightStrength"]);
+    if (!update.isEmpty()) {
+        if (!canUpdateSheet()) return false;
+        const auto token = QJsonDocument(update).toJson(QJsonDocument::Compact)
+            .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        command.append(QString::fromLatin1(token));
+    }
     tell(command);
     return true;
 }

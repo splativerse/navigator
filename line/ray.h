@@ -60,7 +60,8 @@ class Ray {
     static QString previewScope(bool pair) { return pair ? "directional-light-preview" : "primary-light-preview"; }
     bool canPreview(bool pair) const;
     bool canRotate() const;
-    bool rotateFocus(qint64 ticket, SessionClock before, const FocusFrame& frame);
+    bool canUpdateSheet() const { return sheetEpoch; }
+    bool rotateFocus(qint64 ticket, SessionClock before, const FocusFrame& frame, const QJsonObject& update);
     bool confirmFocus(const QJsonObject& view, SessionClock after, const FocusFrame& frame);
     QString resolveFocus(const FocusFrame& current, const QString& file, SessionClock clock, FocusFrame destination);
     bool previewLights(qint64 id, SessionClock before, SessionClock after, const QJsonObject& binding);
@@ -117,7 +118,7 @@ class Ray {
     struct Receipt { QString file; SessionClock clock; };
     QList<Receipt> unanswered; // scene requests in probe order
     SessionClock requested, active;
-    std::atomic_bool pairedEpoch{false}, focusEpoch{false}, skyEpoch{false}, sphereEpoch{false};
+    std::atomic_bool pairedEpoch{false}, focusEpoch{false}, sheetEpoch{false}, skyEpoch{false}, sphereEpoch{false};
     QJsonObject focusView; // latest confirmed camera for a rotation, never an unsolicited live pose
     struct LightRequest { qint64 request; double seconds; QString scope; QJsonArray sky, spheres; };
     std::optional<LightRequest> pendingSun;

@@ -508,12 +508,17 @@ A motion event pairs the provider's `focusFrame` with Ray's `applied`
 frame and reports
 `clock.scope` as `focus-rotation-preview`.
 
-**Seasonal ice during playback.** Ray advances drift across the loaded
-ice map. Its mass distribution, height and peak depth stay fixed.
-A `site BODY column` query samples the provider at the confirmed session
-time, so its readings can diverge from the displayed layer when the
-[seasonal step](#inspect-regional-ice) changes. Use `clock pause` to
-rebuild the layer or compare dates with paused `clock set` commands.
+**Seasonal ice during playback.** When the mapped focus has an optical
+sheet contract, Navigator requests `--preview-sheet` for just that body
+and instant. With Ray's `epoch-sheet` capability the same `epoch-focus`
+request carries the new layer, light and rotation. The motion event
+includes the provider's `sheet` and Ray's completed `applied` view.
+Compare the two at a [seasonal step](#inspect-regional-ice). A clear
+observation removes the layer. Missing supply, changed veil support
+or an unmatched receipt stops playback at the last confirmed sample.
+Use `clock pause` to resolve it before travelling. Use paused `clock set`
+steps with older renderers. The base picture and neighbours stay fixed
+during a preview.
 
 The provider's quick `previewFocus` must initially match the loaded
 `focusFrame`. Ray must advertise `epoch-focus` as a command and a

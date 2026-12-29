@@ -122,6 +122,7 @@ void SessionPrograms::sampleClock(Line& line) {
     auto sample = std::make_shared<Line>();
     sample->clock.epoch = ticket->seconds;
     sample->previewOnly = line.preview ? line.shown : QStringLiteral("-");
+    sample->previewSheetFolder = line.sheetFolder();
     sample->places = line.places;
     auto failure = std::make_shared<QString>();
     cancelled = false;
@@ -141,6 +142,7 @@ void SessionPrograms::sampleClock(Line& line) {
                                        {"illumination",line.illumination}, {"debris",line.debris}};
                     if (!view.isEmpty()) motion["applied"] = view;
                     if (line.followingPreview()) motion["focusFrame"] = line.previewBindings.focus[line.shown];
+                    if (line.previewBindings.layer.requested()) motion["sheet"] = line.previewBindings.layer.sheet;
                     line.tell({{"changed","motion"},{"to",motion}});
                 }
                 runner.resume();
@@ -159,11 +161,13 @@ void SessionPrograms::sampleClock(Line& line) {
             frameRequest = qint64(ticket->id);
             if (line.followingPreview()) {
                 const auto frame = line.previewFocus(*sample);
-                if (frame.data.isEmpty() || !line.ray->rotateFocus(frameRequest,line.clock,frame))
-                    return publish("Cannot rotate this focus. Run clock pause to resolve the scene.");
+                const auto& layer = sample->previewBindings.layer;
+                if (frame.data.isEmpty() || !line.ray->rotateFocus(frameRequest,line.clock,frame,layer.update()))
+                    return publish("Cannot match the focus or its optical layer. Run clock pause to resolve the scene.");
                 awaitingFrame = [&line,sample,publish,frame](const QJsonObject& reply) {
                     const auto view = reply["view"].toObject();
                     if (!reply["ok"].toBool() || !line.followingPreview() ||
+                        !sample->previewBindings.layer.matches(view) ||
                         !line.ray->confirmFocus(view,sample->clock,frame))
                         return publish(reply["reason"].toString("No matching rendered focus.") +
                                        " Run clock pause to resolve the scene.");

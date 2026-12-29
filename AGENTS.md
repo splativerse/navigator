@@ -65,9 +65,11 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   changing epoch handling, scene preparation or recovery. Require a
   matching completed frame for a live preview tick. Keep the previous
   checkpoint until full scene and camera restoration succeed.
-  A focus preview advances ice drift on the loaded map. Compare a
-  seasonal step change with the rebuilt scene after `clock pause` before
-  claiming the displayed layer agrees with a fresh column query.
+  For a focus with an optical sheet, run the application’s
+  `tests/season_play.py` with matching Bodies and Ray. Check the
+  submitted mask, drift, light and attached pose through both crossings
+  and compare the rebuilt scene after `clock pause`. Keep missing inputs
+  distinct from measured zero. Leave unscoped previews inexpensive.
   For interpolated sphere updates, exercise interruption between endpoints.
   Transfer only a camera from the same interval, request and scene serial.
   For attachment changes run the focus-frame test and the application's

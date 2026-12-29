@@ -551,6 +551,7 @@ QString Ray::forms(const QString& program) {
     skyEpoch = false;
     sphereEpoch = false;
     focusEpoch = false;
+    sheetEpoch = false;
     QProcess ask;
     ask.start(program, {"--forms"});
     if (!ask.waitForStarted(2000)) return {};
@@ -564,6 +565,7 @@ QString Ray::forms(const QString& program) {
         if (words.first() == "far-lights" && words.contains("epoch-axes")) skyEpoch = true;
         if (words.first() == "distant" && words.contains("epoch-spheres")) sphereEpoch = true;
         if (words.first() == "distant" && words.contains("epoch-focus")) focusEpoch = true;
+        if (words.first() == "distant" && words.contains("epoch-sheet")) sheetEpoch = true;
         if (words.first() == "viewpoint" && words.contains("launch")) launchViewpoint = true;
         if (words.first() == "camera" && words.contains("launch-restore")) launchRestore = true;
     }

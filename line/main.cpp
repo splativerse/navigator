@@ -354,7 +354,10 @@ int main(int argc, char** argv) {
         return ran(provider, QStringList{"--scenes", scenes} + *capabilities + asked, lines);
     };
     const auto places = [looks](Line& session, const QJsonArray& bodies) -> QString {
-        const auto reply = looks(bodies, QStringList{"--quick"} + session.clock.arguments(), session.previewOnly);
+        auto args = QStringList{"--quick"} + session.clock.arguments();
+        if (!session.previewSheetFolder.isEmpty()) args << "--preview-sheet" << session.previewSheetFolder;
+        const auto reply = looks(bodies, args, session.previewOnly);
+        FocusSheet layer;
         const auto unavailable = QString("This provider could not resolve the selected epoch.");
         if (reply.code && session.clock.epoch) return unavailable;
         QJsonObject worlds, notes, lights, positions, debris, offers, focus;
@@ -366,6 +369,8 @@ int main(int argc, char** argv) {
             if (!o["places"].toArray().isEmpty()) worlds[id] = o["places"];
             if (o.contains("placeNotes")) notes[id] = o["placeNotes"];
             const bool bindings = session.previewOnly.isEmpty() || id == session.previewOnly;
+            if (!session.previewSheetFolder.isEmpty() && id == session.previewOnly)
+                layer = {o["previewSheet"].toObject(),o["previewVeil"].toObject()};
             if (bindings && o["previewFocus"].isObject()) focus[id] = o["previewFocus"];
             if (o.contains("illumination")) {
                 auto sources = o["illumination"].toArray();
@@ -392,7 +397,7 @@ int main(int argc, char** argv) {
         if (session.clock.epoch && reply.out.trimmed().isEmpty()) return unavailable;
         session.worlds = worlds;
         session.illumination = lights;
-        session.previewBindings = {offers,focus};
+        session.previewBindings = {offers,focus,layer};
         session.placeNotes = notes;
         session.debris = debris;
         session.positions = positions;
@@ -477,8 +482,11 @@ int main(int argc, char** argv) {
             out.previewLights = o["previewLights"].toObject();
             out.directionalLights = o["directionalLights"].toArray();
         }
-        if (!ground && clock.epoch)
-            out.focus.data = o["render"].toObject()[of].toObject()["focusFrame"].toObject();
+        if (!ground && clock.epoch) {
+            const auto render = o["render"].toObject()[of].toObject();
+            out.focus.data = render["focusFrame"].toObject();
+            out.layer = {render["sheet"].toObject(),render["veil"].toObject()};
+        }
         if (const auto s = o["stand"].toObject(); !s.isEmpty())
             out.spot = Ray::Goal{"there", Ray::Goal::Spot{s["planet"].toString(), s["latitude"].toDouble(), s["longitude"].toDouble(), s["heading"].toDouble(), s["pitch"].toDouble(), s.contains("height") ? std::optional(s["height"].toDouble()) : std::nullopt}};
         return out;

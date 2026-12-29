@@ -5,6 +5,7 @@
 #include "mapping.h"
 #include "passage.h"
 #include "ray.h"
+#include "focus_sheet.h"
 #include "settings.h"
 #include "search_log.h"
 #include "session_controls.h"
@@ -39,12 +40,14 @@ class Line {
     SessionClock clock;
     ClockPlayback playback;
     bool preview = false; // incomplete scene until clock pause resolves the full snapshot
+    QString previewSheetFolder; // only during a scoped focus observation
     QString previewOnly; // detached playback query only. Empty for discovery, "-" for browsing
     void previewLoaded(const QString& status);
     bool confirmPreview(const QJsonObject& view, SessionClock target);
     QJsonObject previewLights(const Line& sample) const;
-    struct { QJsonObject lights, focus; } previewBindings; // quick offers, separate from physical data
+    struct { QJsonObject lights, focus; FocusSheet layer = {}; } previewBindings; // quick offers, separate from physical data
     std::function<void()> startClockTicks;
+    QString sheetFolder() const;
     bool followingPreview() const { return preview && !attached.isEmpty(); }
     FocusFrame previewFocus(const Line& sample) const;
     QJsonObject clockState() const;
@@ -108,6 +111,7 @@ class Line {
         std::optional<Ray::Goal> spot = {}; // if the place is not one of these
         SurfaceDatum datum = {};
         FocusFrame focus = {};
+        FocusSheet layer = {};
         QJsonObject previewLights = {}; // full scene's numeric offer
         QJsonArray directionalLights = {}; // slots present in the loaded scene
     };

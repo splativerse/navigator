@@ -1,4 +1,5 @@
 #include "focus_frame.h"
+#include "focus_sheet.h"
 #include <QJsonArray>
 #include <cstdio>
 
@@ -7,6 +8,37 @@ int main() {
     const auto check = [&](bool ok, const char* message) {
         if (!ok) ++bad, printf("%s\n",message);
     };
+    {
+        const SessionClock time{2.5};
+        FocusSheet layer;
+        check(!layer.requested() && layer.update().isEmpty(), "ordinary preview asked for a sheet");
+        layer.sheet = {{"epochSeconds",2.5},{"status","available"},{"actual","omitted"},{"depth",0}};
+        check(layer.available(time) && layer.update()["sheet"].isNull(), "zero depth did not remove the sheet");
+        check(!layer.available(SessionClock{2}), "wrong optical epoch");
+        layer.sheet["status"] = "unknown";
+        check(!layer.available(time), "unknown treated as clear");
+        layer.sheet["status"] = "available";
+        layer.sheet["depth"] = .1;
+        check(!layer.available(time), "failed map treated as clear");
+        layer.sheet["actual"] = "sheet";
+        layer.sheet["phaseRad"] = .01;
+        layer.sheet["rgbaSha256"] = "base";
+        layer.sheet["detail"] = QJsonObject{{"rgbaSha256","tile"},{"repeats",8}};
+        const auto optics = layer.update()["sheet"].toObject();
+        check(!optics.contains("status") && !optics.contains("epochSeconds") &&
+              !optics.contains("phaseRad"), "provider state leaked into command");
+        const auto receipt = [&](QString digest) {
+            auto shown = optics;
+            shown["status"] = "loaded";
+            shown["phaseRad"] = .01;
+            shown["detail"] = QJsonObject{{"status","loaded"},{"rgbaSha256",digest},{"repeats",8}};
+            QJsonObject body{{"id","a"},{"sheet",shown}};
+            return QJsonObject{{"epochSeconds",2.5},{"distant",QJsonObject{{"focusId","a"},{"spheres",QJsonArray{body}}}}};
+        };
+        check(layer.matches(receipt("tile")) && !layer.matches(receipt("old")), "detail check");
+        layer.sheet["rgbaSha256"] = "new";
+        check(!layer.matches(receipt("tile")), "old base map accepted");
+    }
     const QJsonArray x{1,0,0}, y{0,1,0}, z{0,0,1}, west{-1,0,0};
     const QJsonObject sky{{"body","focus"},{"catalogue",QJsonObject{{"host",7}}},{"axes",QJsonArray{x,y,z}}};
     auto turned = sky;
