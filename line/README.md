@@ -907,6 +907,37 @@ site p2 39.283839900789 -70.953190735745 within 32 filter 2 landscape
 site p2 39.283839900789 -70.953190735745 within 64 filter 2 landscape
 ```
 
+To test whether loose material could start sliding under stated conditions,
+declare a circular survey on a planet or moon. Here is a trial in system
+5158 with the terrain probe available.
+
+```text
+seed 5158
+state p3.loose-latitude 22.7011208 degree
+state p3.loose-longitude -151.4149915 degree
+state p3.loose-radius 125 m
+state p3.loose-depth 0.25 m
+state p3.loose-friction 0.15
+state p3.loose-resistance 0.02 m/s2
+site p3 22.7011208 -151.4149915 within 32 filter 2 landscape
+```
+
+**Stated material** shows the assumed depth, the downslope acceleration
+remaining after friction and resistance, and whether motion could begin.
+This static test leaves the terrain unchanged. The declared disk stays
+fixed on the body. The whole footprint must fit inside it. Each material
+assumption is optional. An unknown depth leaves onset unknown, while a
+stated zero depth rules out loose material moving even if friction is
+unknown. The separate **Loose layer depth** estimate supplies no defaults.
+Read `bodies.loose-depth`, `bodies.loose-friction`, `bodies.loose-resistance`,
+`bodies.slope-excess` and `bodies.loose-active` in `sample.targets[0]` for
+the survey evidence and any reasons for unavailable results.
+
+For comparison, set `state p3.loose-friction 0` and
+`state p3.loose-resistance 0 m/s2`, then repeat the same `site` command.
+At this slope the excess acceleration rises from zero to about 0.396 m/s²
+and the result changes from `onset not indicated` to `onset possible`.
+
 Run `tool site-report` for the north-up height map and horizon profile.
 The gold marker follows the primary at the sampled clock time. A chevron
 points above or below the chart when the star is outside its range.

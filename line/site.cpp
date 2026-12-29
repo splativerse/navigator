@@ -420,6 +420,37 @@ QString regolithDescription(const QJsonObject& point, QString& text) {
     return {};
 }
 
+QString mobilityDescription(const QJsonObject& point, const QJsonObject& body, QString& text) {
+    if (!point.contains("bodies.loose-depth")) return {}; // Optional provider.
+    // A declared disk can yield only unavailable observations, for example
+    // when the footprint crosses its edge. Keep those states visible.
+    for (auto key : {"loose-latitude","loose-longitude","loose-radius"}) {
+        const auto input = body[key].toObject();
+        if (input["origin"] != "stated" || !input["value"].isDouble()) return {};
+    }
+    QStringList labels{"Stated material"};
+    struct Field { QString key, unit, label; };
+    for (const auto& field : {Field{"bodies.loose-depth","m","depth"},
+                              Field{"bodies.slope-excess","m/s2","excess acceleration"},
+                              Field{"bodies.loose-active","1","onset"}}) {
+        const auto fact = point[field.key].toObject();
+        QString value;
+        if (!point.contains(field.key)) value = "missing";
+        else if (unavailable(fact)) value = fact["status"].toString();
+        else {
+            const double v = fact["value"].toDouble(-1);
+            const bool flag = field.key == "bodies.loose-active";
+            if (fact["status"] != "available" || fact["unit"] != field.unit || !std::isfinite(v) ||
+                v < 0 || (flag && v != 0 && v != 1))
+                return "Invalid landscape estimate or unit for " + field.key + ".";
+            value = flag ? (v == 1 ? "possible" : "not indicated") : reading(fact);
+        }
+        labels << field.label + " " + value;
+    }
+    text += '\n' + labels.join(" · ");
+    return {};
+}
+
 // The optional land provider ranks projected cover within each stratum.
 // A growth shape is a separate estimate. Some members have no passing stage.
 QString seasonalCover(const QJsonObject& point) {
@@ -583,6 +614,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     if (landscape) {
         if (const auto why = landscapeDescription(point,terrain); !why.isEmpty()) return why;
         if (const auto why = regolithDescription(point,terrain); !why.isEmpty()) return why;
+        if (const auto why = mobilityDescription(point,target->data,terrain); !why.isEmpty()) return why;
     }
     result["targets"] = QJsonArray{point};
     if (discover) {

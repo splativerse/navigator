@@ -459,6 +459,21 @@ if landscape and cell != 13:
         if cell == 40: layer.update(status="unknown", value=None, none="No estimate", uncertainty=0)
         if cell == 41: layer["value"] = -.1
         if cell == 42: layer["unit"] = "km"
+    if cell >= 43:
+        field("loose-depth", "m", .25)
+        field("slope-excess", "m/s2", .1)
+        field("loose-active", "1", 1)
+        if cell in (43, 46):
+            for name in ("loose-depth", "slope-excess", "loose-active"):
+                target["bodies." + name].update(status="unknown" if cell == 43 else "unsupported",
+                    value=None, none="Undeclared" if cell == 43 else "Outside survey")
+        if cell == 45:
+            field("loose-depth", "m", 0)
+            field("loose-active", "1", 0)
+            target["bodies.slope-excess"].update(status="unknown", value=None, none="No friction")
+        if cell == 47: field("loose-active", "1", 2)
+        if cell == 48: field("slope-excess", "m/s", .1)
+        if cell == 49: field("loose-depth", "m", -.25)
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
@@ -550,6 +565,22 @@ else:
     refused = all_of(events, "refused")
     assert len(refused) == 7 and all("bodies.regolith-depth" in why for why in refused)
     assert all("uncertainty" in why for why in refused[:5])
+    events = script("site p12 1 2 within 100 filter 43 landscape\n"
+                    "state p12.loose-latitude 1 degree\nstate p12.loose-longitude 2 degree\n"
+                    "state p12.loose-radius 125 m\n" +
+                    "".join(f"site p12 1 2 within 100 filter {n} landscape\n" for n in range(44,50)),
+                    "--sampler", provider, code=1)
+    ordinary, mobile, empty, outside = [d["text"] for e in all_of(events, "entry")
+                                        if "site" in (d := e.get("details", {}))]
+    assert "Stated material" not in ordinary
+    assert "Stated material · depth 0.25 m · excess acceleration 0.1 m/s2 · onset possible" in mobile
+    assert "Stated material · depth 0 m · excess acceleration unknown · onset not indicated" in empty
+    assert "Stated material · depth unsupported · excess acceleration unsupported · onset unsupported" in outside
+    assert point(sites(events)[0])["bodies.loose-depth"]["status"] == "unknown"
+    assert point(sites(events)[3])["bodies.loose-active"]["none"] == "Outside survey"
+    for why, part in zip(all_of(events, "refused"), ["loose-active", "slope-excess", "loose-depth"], strict=True):
+        assert "bodies." + part in why, why
+
     cases = ("landscape", "within 0 landscape", "within 100 landscape filter 12", "within 100 filter 13 landscape",
              "within 100 filter 15 landscape", "within 100 filter 16 landscape", "within 100 filter 18 landscape")
     bad = script("".join("site p12 1 2 " + tail + "\n" for tail in cases), "--sampler", provider, code=1)
