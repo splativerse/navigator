@@ -237,8 +237,19 @@ with TemporaryDirectory() as directory:
                    dict(vapourKgM2=-1), dict(iceKgM2=None), dict(waterKgM2=0.03000000001),
                    dict(iceKgM2=0.02000000001, waterKgM2=0.03000000001)):
         bad.append(dict(stock, cases=[dry, dict(wet, **change)]))
+    profile = [dict(pressurePa=100000-6250*i, riseM=100*i, temperatureK=245-5*i,
+                    iceMassFraction=0, iceKgM2=0) for i in range(9)]
+    cold = dict(wet, levels=profile[:-1]+[dict(profile[-1], temperatureK=202, iceMassFraction=.001, iceKgM2=.02)])
+    warm = dict(dry, levels=profile)
+    good.append(dict(stock, revision="2", cases=[warm, cold]))
+    bad += [dict(stock, revision="2"), dict(stock, cases=[dry, cold]),
+            dict(stock, cases=[warm, dict(cold, levels=profile)])]
+    for change in (dict(pressurePa=60000), dict(riseM=700), dict(temperatureK=210),
+                   dict(iceMassFraction=1.2), dict(iceMassFraction=0), dict(iceKgM2=.01)):
+        altered = cold["levels"][:-1]+[dict(cold["levels"][-1], **change)]
+        bad.append(dict(stock, cases=[warm, dict(cold, levels=altered)]))
     base, results = column_cases(directory, "bodies.column-ice-stock", "Suspended ice estimate", good, bad)
-    for result, high in zip(results, [0.02, 0, 0.02], strict=True):
+    for result, high in zip(results, [0.02, 0, 0.02, 0.02], strict=True):
         assert result["text"].splitlines() == base + [f"Suspended ice estimate · 0 to {high} kg/m2"]
 
 with TemporaryDirectory() as directory:

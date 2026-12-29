@@ -137,6 +137,12 @@ top, and the split of total water between vapour and ice. Both trials
 assume that all ice stays in the rising parcel. The range shows how
 those two trials differ.
 
+Revision 2 includes nine adjusted samples in each case's `levels`.
+Check `pressurePa`, `riseM`, `temperatureK`, local `iceMassFraction` and
+the contribution `iceKgM2` to the column. Navigator checks the order,
+mass sum and final temperature before accepting the column. Revision 1
+can still supply just the totals.
+
 **Ice sheet peak optical depth** gives the maximum across the provider's
 coarse map. With a positive peak the probe reports the local vertical
 depth, which can still be zero. It defaults to 0°N 0°E. Read
@@ -1247,3 +1253,16 @@ at the settings root when the home and provider match and there is no
 file for this key. The session leaves that older file untouched.
 An incompatible, unreadable or completed save at the new location
 blocks fallback to the older file.
+
+
+### Replacing the shoreline sampler
+
+A replacement may declare its own revision. A shoreline reading with
+a declaration must match that provider, revision and unit. The depth
+and wetness evidence must describe the same body, location, time and
+filter. A point must agree with the covered flag. A footprint must
+agree with all five probes. Missing optional readings and explained
+unknowns stay distinct from a measured zero. Navigator retains the
+previous valid site on a conflicting response. The `site` CTest includes
+legacy providers. The application's `tests/physical_contracts.py`
+also exercises replacement through the ordinary terminal.

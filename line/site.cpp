@@ -18,13 +18,15 @@ QString reading(const QJsonObject& fact) {
     return (QString::number(v.toDouble(), 'g', 6) + " " + fact["unit"].toString()).trimmed();
 }
 
-QSet<QString> sampleExtensions(const decltype(Line::sample)& sample) {
-    const auto schema = sample({"--schema"},{});
-    QSet<QString> found;
-    if (!schema.code)
-        for (const auto item : QJsonDocument::fromJson(schema.out).object()["extensions"].toArray())
-            found.insert(item.toObject()["name"].toString());
-    return found;
+QJsonObject sampleSchema(const decltype(Line::sample)& sample) {
+    const auto reply = sample({"--schema"},{});
+    return reply.code ? QJsonObject{} : QJsonDocument::fromJson(reply.out).object();
+}
+
+QJsonObject named(const QJsonArray& entries, const QString& name) {
+    for (const auto entry : entries)
+        if (entry.toObject()["name"] == name) return entry.toObject();
+    return {};
 }
 
 bool unavailable(const QJsonObject& fact) {
@@ -66,7 +68,8 @@ QString iceLiftDescription(const QJsonObject& fact) {
         .arg(rise[0].toDouble(),0,'g',6).arg(rise[1].toDouble(),0,'g',6).arg(top["pressurePa"].toDouble(),0,'g',6);
 }
 
-bool validIceStock(const QJsonArray& bounds, const QJsonArray& cases) {
+bool validIceStock(const QJsonArray& bounds, const QJsonObject& fact) {
+    const auto cases = fact["cases"].toArray();
     if (bounds[0].toDouble() < 0 || cases.size() != 2) return false;
     const auto agrees = [](double actual, double expected) {
         return std::isfinite(actual) && std::abs(actual - expected) <= 1e-10 * expected;
@@ -82,6 +85,27 @@ bool validIceStock(const QJsonArray& bounds, const QJsonArray& cases) {
             || record["startMoleFraction"].toDouble() > 1
             || !agrees(ice, bounds[i].toDouble())
             || !agrees(ice + record["vapourKgM2"].toDouble(), record["waterKgM2"].toDouble())) return false;
+        // Revision 1 has only the inventory. Never accept half a profile.
+        if (fact["revision"] != "2" && !cases.first().toObject().contains("levels")
+            && !cases.last().toObject().contains("levels")) continue;
+        const auto levels = record["levels"].toArray();
+        if (levels.size() != 9) return false;
+        double total = 0, previous = 0, height = 0;
+        for (qsizetype j = 0; j < levels.size(); ++j) {
+            const auto level = levels[j].toObject();
+            const double pressure = level["pressurePa"].toDouble();
+            const double rise = level["riseM"].toDouble(-1);
+            const double fraction = level["iceMassFraction"].toDouble(-1);
+            const double contribution = level["iceKgM2"].toDouble(-1);
+            if (!(pressure > 0 && level["temperatureK"].toDouble() > 0) ||
+                (j ? pressure >= previous || rise <= height : rise != 0) ||
+                !(fraction >= 0 && fraction <= 1 && contribution >= 0) ||
+                (fraction == 0) != (contribution == 0)) return false;
+            previous = pressure;
+            height = rise;
+            total += contribution;
+        }
+        if (!agrees(total, ice) || levels.last().toObject()["temperatureK"] != record["topK"]) return false;
     }
     return true;
 }
@@ -257,7 +281,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         } else if (field.shape == Interval || field.shape == Stock) {
             const auto bounds = value.toArray();
             if (!validInterval(bounds)) return error;
-            if (field.shape == Stock && !validIceStock(bounds, fact["cases"].toArray())) return error;
+            if (field.shape == Stock && !validIceStock(bounds, fact)) return error;
             label = QString("%1 to %2 %3").arg(bounds[0].toDouble(),0,'g',6)
                 .arg(bounds[1].toDouble(),0,'g',6).arg(field.unit).trimmed();
         } else {
@@ -322,13 +346,30 @@ QString pointDescription(const QJsonObject& point, const QJsonObject& evidence) 
     return local;
 }
 
+// Older samplers may omit the schema or the optional survey entirely.
+// When supplied, the reading must match the selected provider's declaration.
+QString checkShoreline(const QJsonObject& point, const QJsonObject& schema, const QString& key) {
+    if (!point.contains(key)) return {};
+    const auto fact = point[key].toObject();
+    const auto offer = named(schema["providers"].toArray(), key);
+    if (((fact.contains("provider") || !offer.isEmpty()) && fact["provider"] != key) ||
+        (offer.contains("revision") && fact["revision"] != offer["revision"]) ||
+        (offer.contains("unit") && fact["unit"] != offer["unit"]) ||
+        (fact.contains("unit") && fact["unit"] != ""))
+        return "The shoreline reading disagrees with its provider, revision or unit.";
+    if (fact["status"] == "available") {
+        if (fact["value"].isDouble() && !fact.contains("none")) return {};
+    } else if (unavailable(fact) && !fact["none"].toString().trimmed().isEmpty()) return {};
+    return "The shoreline reading has an inconsistent status, value or absence reason.";
+}
+
 QString footprint(const QJsonObject& fact, const QJsonObject& evidence, double radius, double filter, QString& text) {
     if (fact.isEmpty()) {
         text = "No shoreline provider for this footprint. Check the terrain probe and sample version.";
         return {};
     }
-    if (fact["status"] != "available" && fact["value"].isNull()) {
-        text = "Footprint · " + fact["status"].toString("unavailable") + " · " + reading(fact);
+    if (unavailable(fact)) {
+        text = "Footprint · " + fact["status"].toString() + " · " + reading(fact);
         return {};
     }
     const auto points = evidence["points"].toArray();
@@ -534,8 +575,9 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const double seconds = clock["seconds"].toDouble();
     // Discover sources in the physical sample. An older sampler can still
     // resolve the explicit targets named in a multi-light preview.
-    const auto extensions = column ? QSet<QString>{} : sampleExtensions(sample);
-    const bool discover = !radius && extensions.contains("bodies.sample.irradiance");
+    const auto schema = column ? QJsonObject{} : sampleSchema(sample);
+    const auto extensions = schema["extensions"].toArray();
+    const bool discover = !radius && !named(extensions, "bodies.sample.irradiance").isEmpty();
     QStringList requested{target->id};
     const auto lights = illumination[target->id].toArray();
     if (!column && !radius && !discover && lights.size() > 1) {
@@ -603,7 +645,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     // Validate the origin before attaching this sample to a map or tool snapshot.
     const auto origin = result.value("anchor").toObject();
     const bool confirmed = result.contains("anchor");
-    if ((confirmed || extensions.contains("bodies.sample.geographic-anchor")) &&
+    if ((confirmed || !named(extensions, "bodies.sample.geographic-anchor").isEmpty()) &&
         (origin["latitudeDeg"] != anchor["latitude"] || origin["longitudeDeg"] != anchor["longitude"] ||
          origin["heightM"] != anchor["height"]))
         return "The sample provider did not confirm the selected geographic anchor.";
@@ -631,13 +673,19 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     }
     // A point-only sampler may still have useful graph facts. Do not export
     // an incidental point as measured coverage of the requested footprint.
-    const auto share = point["ray.terrain.wet-share"].toObject();
-    if (radius && share["status"] != "available") result.remove("shoreline");
+    const QString key = radius ? "ray.terrain.wet-share" : "ray.terrain.sea-covered";
+    if (const auto why = checkShoreline(point,schema,key); !why.isEmpty()) return why;
+    const auto survey = point[key].toObject();
+    if (survey["status"] != "available") result.remove("shoreline");
     const auto evidence = result.value("shoreline").toObject();
     if (!evidence.isEmpty() && (evidence["body"] != target->id || evidence["seconds"] != seconds ||
         evidence["latitudeDeg"] != at->latitude || evidence["longitudeDeg"] != at->longitude ||
         evidence["radiusM"] != radius))
         return "The shoreline evidence belongs to another site, time or radius.";
+    if (!radius && survey["status"] == "available" &&
+        (!evidence["seaCovered"].isBool() || survey["value"] != int(evidence["seaCovered"].toBool()) ||
+         !(survey["resolutionM"].toDouble() > 0) || evidence["cellM"] != survey["resolutionM"]))
+        return "The shoreline point disagrees with its coverage or terrain filter.";
 
     QJsonObject properties;
     for (auto key : {"ground","air","pressure","water","biosphere","biosphere-reason","sea","sea-of","sea-phase","sea-density","sea-solid-density","sea-index","sea-tension","sea-rms-slope"})
@@ -656,7 +704,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     if (!confirmed) answer.summary += "   Provider did not confirm the geographic anchor.";
     QString local;
     if (radius) {
-        if (const auto why = footprint(share, evidence, radius, filter, local);
+        if (const auto why = footprint(survey, evidence, radius, filter, local);
             !why.isEmpty()) return why;
         answer.summary += QString("   %1 m radius").arg(radius);
     } else {
