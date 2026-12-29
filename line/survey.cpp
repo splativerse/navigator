@@ -97,8 +97,8 @@ RegionalObservation observeRegion(const QJsonObject& stream) {
         const auto required = nearby["required"].toInt();
         const auto omitted = nearby["groupsOmitted"].toInt();
         const bool vertex = nearby["cubeVertex"].toBool();
-        const bool complete = nearby["complete"].toBool() && required>0 && searched==required
-                              && radius>0 && !vertex && !omitted;
+        const bool covered = required>0 && searched==required && (!vertex || required==3);
+        const bool complete = nearby["complete"].toBool() && covered && radius>0 && !omitted;
         const auto scope = radius>0 ? " within " + metres(radius) + " on the chart" : QString();
         if (!id.isEmpty()) {
             result.summary = complete ? "Nearest" : "Closest found";
@@ -110,9 +110,9 @@ RegionalObservation observeRegion(const QJsonObject& stream) {
         }
         if (!complete) result.summary += " · Incomplete search";
         auto coverage = QString("Ray searched %1 of %2 level-zero regions%3.").arg(searched).arg(required).arg(scope);
-        if (vertex) coverage += " The search crosses a cube corner.";
+        if (vertex) coverage += " The search includes a cube corner.";
         if (omitted>0) coverage += QString(" %1 additional groups omitted.").arg(omitted);
-        if (searched<required || vertex) coverage += " The closest placement may be missing.";
+        if (!covered || (vertex && !complete && !omitted)) coverage += " The closest placement may be missing.";
         result.entities = "<p>" + coverage + " Distance is measured from the camera footprint in nominal chart "
                           "coordinates. It excludes height. Accepted placements may be hidden from view.</p>";
         if (!id.isEmpty()) result.entities += placementRows(nearest);

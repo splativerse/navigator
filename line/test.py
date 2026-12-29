@@ -1646,6 +1646,20 @@ def survey(folder):
         assert "No accepted placements within 16.00 m" in summary and "shoot-1" not in html
         summary, html = inspect_region(accepted=1, nearest=plant, nearby=dict(empty, cubeVertex=True))
         assert "Incomplete search" in summary and "cube corner" in html and "shoot-1" not in html
+        # Three pages meet at a corner. Earlier Ray versions could visit
+        # all three without certifying the distance through the third face.
+        corner = dict(query, cubeVertex=True, required=3, searched=3)
+        summary, html = inspect_region(nearby=corner)
+        assert "Nearest" in summary and "chip-2" in summary and "Incomplete search" not in summary
+        assert "3 of 3" in html and "cube corner" in html and "may be missing" not in html
+        summary, html = inspect_region(nearby=dict(corner, groups=[], nearest=None))
+        assert "No accepted placements within 16.00 m" in summary and "may be missing" not in html
+        for change in (dict(complete=False), dict(searched=2), dict(required=4, searched=4)):
+            summary, html = inspect_region(nearby={**corner, **change})
+            assert "Closest found" in summary and "Incomplete search" in summary
+            assert "cube corner" in html and "may be missing" in html
+        summary, html = inspect_region(nearby=dict(corner, complete=False, groupsOmitted=2))
+        assert "Incomplete search" in summary and "2 additional groups omitted" in html
         assert "No supported entities" in inspect_region(support="ground", accepted=0, supplied=4)[0]
         assert "details unavailable" in inspect_region(support="ground", accepted=2)[0]
         assert "Current region unavailable" in inspect_region(support="rooted", failures=1)[0]

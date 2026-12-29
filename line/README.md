@@ -1077,11 +1077,15 @@ distances. Each result identifies the region that owns its coordinates.
 `groups` holds the closest accepted entity per provider label and
 revision. `nearest` is the first of those results.
 
-Check `complete` before concluding that a group is absent. A missing
-page, unavailable measurements, a cube corner or more than 16 groups
-can leave the search incomplete. The report shows how many regions Ray
-could inspect. The search never starts a generation job. Even a complete
-search describes only accepted placements within the disk.
+Check `complete` before concluding that a group is absent. At a cube
+corner (`cubeVertex`), three regions meet. Ray compares the direct route
+to each neighbouring face with the route across the third face. The
+report can show a complete search when Ray checks all three regions.
+Older versions may report incomplete coverage even with three pages
+searched. A missing page, unavailable measurements or more than 16
+groups can also leave the search incomplete. The search never starts a
+generation job. Even a complete search describes only accepted placements
+within the disk.
 
 **Camera region** shows counts and a digest for the single region below
 the camera. Its own `surfaceStream.nearest` can differ from the closest
