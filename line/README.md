@@ -152,6 +152,14 @@ full radial width in body radii. When present, `probe.resolvedDepth`
 includes the finer pattern identified by `detail`. The displayed contrast
 also depends on illumination, viewing angle and filtering.
 
+When the sheet includes a `profile`, its own `radiusRatio` and
+`thicknessRatio` give the centre and full width of the sampled layer
+in body radii. The four `fractions` divide the vertical optical depth
+among equal radial intervals from bottom to top. They sum to one.
+The sheet's top-level ratios describe the uniform fallback, which can
+span a different range. A clear probe can still report a profile for
+the layer elsewhere on the globe.
+
 With a seasonal sheet, **source band** shows the latitude, current step
 and retained ice supplying the whole layer. **Probe** measures the depth
 at your selected point. For instance, on seed 704 set

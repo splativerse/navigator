@@ -161,9 +161,26 @@ QString epochIceDescription(const QJsonObject& fact, double latitude) {
 }
 
 bool hasSheetData(const QJsonObject& fact) {
-    for (const auto key : {"band","radiusRatio","thicknessRatio","detail","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
+    for (const auto key : {"band","radiusRatio","thicknessRatio","profile","detail","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
+}
+
+bool validSheetSpan(const QJsonObject& layer) {
+    const double radius = layer["radiusRatio"].toDouble(), width = layer["thicknessRatio"].toDouble();
+    return width > 0 && radius-width/2 > 1 && radius+width/2 <= 2;
+}
+
+bool validSheetProfile(const QJsonObject& profile) {
+    const auto fractions = profile["fractions"].toArray();
+    if (!validSheetSpan(profile) || fractions.size() != 4) return false;
+    double total = 0;
+    for (const auto item : fractions) {
+        const double share = item.toDouble(-1);
+        if (!(share >= 0 && share <= 1)) return false;
+        total += share;
+    }
+    return std::abs(total - 1) <= 1e-10;
 }
 
 QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
@@ -209,10 +226,13 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
             || !inRange(probe["resolvedDepth"], 0, 2*probe["opticalDepth"].toDouble())) return {};
         result += QString(" · with local detail %1").arg(probe["resolvedDepth"].toDouble(),0,'g',6);
     }
-    if (fact.contains("thicknessRatio")) {
-        const double radius = fact["radiusRatio"].toDouble(), width = fact["thicknessRatio"].toDouble();
-        if (!(width > 0 && radius-width/2 > 1 && radius+width/2 <= 2)) return {};
-        result += QString(" · thickness %1 body radii").arg(width,0,'g',6);
+    if (fact.contains("profile")) {
+        const auto profile = fact["profile"].toObject();
+        if (!validSheetSpan(fact) || !validSheetProfile(profile)) return {};
+        result += QString(" · profile thickness %1 body radii").arg(profile["thicknessRatio"].toDouble(),0,'g',6);
+    } else if (fact.contains("thicknessRatio")) {
+        if (!validSheetSpan(fact)) return {};
+        result += QString(" · thickness %1 body radii").arg(fact["thicknessRatio"].toDouble(),0,'g',6);
     }
     return result;
 }

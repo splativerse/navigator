@@ -259,11 +259,17 @@ with TemporaryDirectory() as directory:
     sheet = dict(clear, value=0.5, radiusRatio=1.01, driftRadPerSec=-0.01, phaseRad=-3.14,
                  width=512, height=256, rgbaSha256="A3fe" * 16, probe=probe)
     good = [unknown, None, unknown, clear, sheet, dict(sheet, probe=dict(probe, opticalDepth=0))]
-    good.append(dict(sheet, thicknessRatio=0.001))
+    thick = dict(sheet, thicknessRatio=0.001)
+    good.append(thick)
     tile = dict(width=512, height=512, rgbaSha256="abcd"*16, repeats=128)
-    resolved = dict(good[-1], detail=tile, probe=dict(probe, resolvedDepth=0.4))
+    resolved = dict(thick, detail=tile, probe=dict(probe, resolvedDepth=0.4))
     band = dict(latitudeDeg=-80, step=9, iceKgM2=.331)
     good.extend([resolved, dict(resolved, band=band, height=1024)])
+    # The four equal-height bins can occupy a different span from the
+    # uniform fallback. A clear probe still has a whole-layer profile.
+    profile = dict(radiusRatio=1.012, thicknessRatio=0.003, fractions=[0, 0.15, 0.65, 0.2])
+    good.extend([dict(thick, profile=profile, probe=dict(probe, opticalDepth=0)),
+                 dict(good[-1], profile=dict(profile, radiusRatio=1.75, thicknessRatio=0.5))])
     bad = [dict(unknown, probe=probe), dict(clear, width=512), dict(clear, value=-1),
            dict(clear, thicknessRatio=0.001), dict(sheet, thicknessRatio=0),
            dict(sheet, thicknessRatio=-0.01), dict(sheet, thicknessRatio=0.03),
@@ -277,11 +283,23 @@ with TemporaryDirectory() as directory:
                    dict(probe=dict(probe, opticalDepth=-0.1)), dict(probe=dict(probe, opticalDepth=0.51))):
         bad.append(dict(sheet, **change))
     bad.extend([dict(unknown, band=band), dict(clear, band=band), dict(sheet, band=None)])
+    bad.extend(dict(fact, profile=profile) for fact in (unknown, clear, sheet))
+    bad.extend([dict(thick, profile=None), dict(thick, profile=[]),
+                dict(thick, profile=dict(radiusRatio=1.012, thicknessRatio=0.003))])
+    for change in (dict(radiusRatio=None), dict(radiusRatio="1.012"), dict(thicknessRatio=0),
+                   dict(thicknessRatio=-0.001), dict(radiusRatio=1.25, thicknessRatio=0.5),
+                   dict(radiusRatio=1.76, thicknessRatio=0.5)):
+        bad.append(dict(thick, profile=dict(profile, **change)))
+    for fractions in ([1, 0, 0], [1, 0, 0, 0, 0], [0, 0, 0, 0], [0.5, 0.5, 0, 0.1],
+                      [-0.1, 0.3, 0.4, 0.4], [None, 1, 0, 0], ["0", 1, 0, 0], [True, 0, 0, 0]):
+        bad.append(dict(thick, profile=dict(profile, fractions=fractions)))
     for change in [dict(latitudeDeg=110), dict(latitudeDeg=65), dict(step=24),
                    dict(step=1.5), dict(iceKgM2=-1), dict(iceKgM2="0")]:
         bad.append(dict(sheet, height=1024, band=dict(band, **change)))
     label = "Ice sheet peak optical depth"
     base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
+    assert results.pop()["text"].endswith("profile thickness 0.5 body radii")
+    assert results.pop()["text"].endswith("profile thickness 0.003 body radii")
     assert results[0]["text"].splitlines() == base + [label + " · 0"]
     assert "source band -80° latitude · step 10/24 · 0.331 kg/m²" in results.pop()["text"]
     assert "with local detail 0.4" in results[-1]["text"]
@@ -629,8 +647,21 @@ else:
     session = json.load(sys.stdin)["session"]
     print(json.dumps(dict(summary="Inspected",details=dict(snapshot=session))))
 ''')
-    events = script("tool inspect\nsite p12 15 -20\nsite absent 10 30\nclock set 50\ntool inspect\n",
-                    "--tools", runner, code=1)
+    provider = Path(tmp) / "sample"
+    provider.write_text(f"""#!/usr/bin/env python3
+import json, os, subprocess, sys
+sampler = {str(BODIES / "build/bin/sample")!r}
+if sys.argv[1] != "p4": os.execv(sampler, sys.argv)
+reply = json.loads(subprocess.check_output([sampler, *sys.argv[1:]]))
+reply["targets"][0]["bodies.column-ice-sheet"] = dict(
+    status="missing", value=None, unit="", none="No observation",
+    profile=dict(radiusRatio=1.01, thicknessRatio=0.001, fractions=[0, 1, 0, 0]))
+print(json.dumps(reply))
+""")
+    provider.chmod(0o700)
+    events = script("tool inspect\nsite p12 15 -20\nsite absent 10 30\nclock set 50\nsite p4 column\ntool inspect\n",
+                    "--sampler", provider, "--tools", runner, code=1)
+    assert "bodies.column-ice-sheet" in all_of(events, "refused")[-1]
     before, after = [d["snapshot"] for e in all_of(events, "entry") if "snapshot" in (d := e.get("details", {}))]
     assert "site" not in before and "pose" not in after
     assert after["site"] == sites(events)[0] and after["site"]["clock"]["seconds"] == 0
