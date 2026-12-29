@@ -364,6 +364,8 @@ with TemporaryDirectory() as directory:
     halves = dict(resolved["probe"], lowerOpticalDepth=.42, upperOpticalDepth=.22,
                   lowerResolvedDepth=.57, upperResolvedDepth=.37)
     good.extend([dict(split, probe=halves), dict(split, upperDriftRadPerSec=0, upperPhaseRad=0)])
+    flow = dict(phaseRad=-.25, sineRad=.01, cosineRad=-.005)
+    good.append(dict(split, flow=flow))
     momentum = dict(slip=1, spinRadPerSec=.0002, lowerRadiusM=6100000, upperRadiusM=6110000, profiles=1)
     good.extend([dict(split, momentum=momentum),
                  dict(split, momentum=dict(momentum, slip=0), upperDriftRadPerSec=-.01, upperPhaseRad=-3.14),
@@ -414,11 +416,14 @@ with TemporaryDirectory() as directory:
     for change in [dict(latitudeDeg=110), dict(latitudeDeg=65), dict(step=24),
                    dict(step=1.5), dict(iceKgM2=-1), dict(iceKgM2="0")]:
         bad.append(dict(sheet, height=1024, band=dict(band, **change)))
+    bad.extend([dict(clear, flow=flow), dict(resolved, flow=flow), dict(split, flow=None),
+                dict(split, flow=dict(flow, phaseRad=4)), dict(split, flow=dict(flow, sineRad="0"))])
     label = "Ice sheet peak optical depth"
     base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad, {len(good)-1: " 80 0"})
     assert results.pop()["text"].endswith("unsupported · Choose one wind model")
     for model in ["0.5 · annual mean radii (12 profiles)", "0 (rigid)", "1 (torque-free)"]:
         assert results.pop()["text"].endswith("modelled upper wind · slip " + model)
+    assert results.pop()["text"].endswith("shared outline, phase -0.25 rad")
     for drift, phase in [(0, 0), (0.02, 1.25)]:
         assert results.pop()["text"].endswith(
             f"lower drift -0.01 rad/s, phase -3.14 rad · upper drift {drift} rad/s, phase {phase} rad")

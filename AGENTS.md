@@ -43,6 +43,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   For wind evidence, check the directed column's refusal, rigid and
   torque-free limits, seasonal profile count and missing momentum fields.
   Run the application's `tests/ice_slip.py` with the matching sampler.
+  For shared flow compare directed depths to the applied sphere in
+  `./splat journey flow`. Keep haze independent of ice and check the
+  explicit zero, missing inventory and omitted legacy field in `site`.
 - Keep the session clock independent of Ray tracks and flight duration.
   Preserve explicit zero and authored lighting as distinct states. Run
   `ctest --test-dir build -R '^clock$'` with matching Bodies tools after

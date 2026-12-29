@@ -237,7 +237,7 @@ QString epochIceDescription(const QJsonObject& fact, double latitude) {
 
 bool hasSheetData(const QJsonObject& fact) {
     for (const auto key : {"band","radiusRatio","thicknessRatio","profile","detail","driftRadPerSec","phaseRad",
-                           "upperDriftRadPerSec","upperPhaseRad","momentum","width","height","rgbaSha256","probe"})
+                           "upperDriftRadPerSec","upperPhaseRad","momentum","flow","width","height","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
 }
@@ -286,7 +286,7 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         return inRange(drift, -1, 1) && inRange(phase, -std::numbers::pi, std::numbers::pi);
     };
     const bool split = fact.contains("upperDriftRadPerSec") || fact.contains("upperPhaseRad")
-                       || fact.contains("momentum");
+                       || fact.contains("momentum") || fact.contains("flow");
     if (split && (!fact.contains("profile") || !validMotion(fact["upperDriftRadPerSec"], fact["upperPhaseRad"])))
         return {};
     const auto probe = fact["probe"].toObject();
@@ -336,6 +336,12 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
             result += QString(" · lower drift %1 rad/s, phase %2 rad · upper drift %3 rad/s, phase %4 rad")
                 .arg(fact["driftRadPerSec"].toDouble(),0,'g',6).arg(fact["phaseRad"].toDouble(),0,'g',6)
                 .arg(fact["upperDriftRadPerSec"].toDouble(),0,'g',6).arg(fact["upperPhaseRad"].toDouble(),0,'g',6);
+            if (fact.contains("flow")) {
+                const auto flow = fact["flow"].toObject();
+                if (!inRange(flow["phaseRad"], -std::numbers::pi, std::numbers::pi) ||
+                    !inRange(flow["sineRad"], -.1, .1) || !inRange(flow["cosineRad"], -.1, .1)) return {};
+                result += QString(" · shared outline, phase %1 rad").arg(flow["phaseRad"].toDouble(),0,'g',6);
+            }
             if (fact.contains("momentum")) {
                 const auto model = momentumDescription(fact["momentum"].toObject(), fact.contains("band"));
                 if (model.isEmpty()) return {};

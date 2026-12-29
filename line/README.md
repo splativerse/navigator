@@ -222,6 +222,12 @@ When present, `probe.lowerOpticalDepth` and `probe.upperOpticalDepth`
 give the two map readings before weighting by the profile fractions.
 `lowerResolvedDepth` and `upperResolvedDepth` include local detail.
 
+To move the two layers inside one outline, set `level-ice-deformation`
+after specifying both winds. Zero keeps a rigid outline and one gives
+the full latitude-dependent bend. A directed query labels the shared
+outline. The two coarse depths agree while local detail can differ.
+Omitting the setting retains the two translated copies.
+
 To model the upper wind from the lower wind and the rise of the ice,
 set `level-ice-slip` instead of `level-upper-east-wind`. Zero keeps both
 halves moving together. One represents a torque-free ascent. Values in
