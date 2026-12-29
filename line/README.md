@@ -143,6 +143,29 @@ the contribution `iceKgM2` to the column. Navigator checks the order,
 mass sum and final temperature before accepting the column. Revision 1
 can still supply just the totals.
 
+**Modelled ice supply** reports the ice mass per square metre before
+particle loss. In `bodies.column-ice-supply`, `source` identifies the
+lower of two trials (`bodies.column-ice-stock`) or the selected seasonal
+band (`bodies.column-band-ice`). Both include the reference radius
+`referenceM` and the chosen `parcel` with its nine levels and ice
+centroid height `centroidM`. For two trials, `otherIceKgM2` gives the
+other estimate. For a seasonal source, `band` records the latitude,
+step and mass even when the probe is elsewhere.
+
+**Reference vertical optical depth** gives the mean visible optical depth
+before the map redistributes ice. In `bodies.column-ice-optics`, the `optics`
+object records `retainedKgM2`, `lostKgM2` and `extinctionM2Kg`. Its
+`method` is `stated` for a supplied extinction coefficient or `spheres`
+for a particle estimate with `radiusM` and `particlesPerM2`. Zero supply
+or complete loss gives depth zero without an `optics` object. A stated
+coefficient of zero keeps the evidence. An unknown depth has a null
+value and a reason in `none`. Older samplers can omit either field.
+
+Use `level-ice-extinction` alone to state the coefficient. For a particle
+estimate, supply the fraction `level-ice-retained` and the count per
+square metre after loss in `level-ice-particles`. The provider reports
+which assumptions it used in `validity`.
+
 **Ice sheet peak optical depth** gives the maximum across the provider's
 coarse map. With a positive peak the probe reports the local vertical
 depth, which can still be zero. It defaults to 0°N 0°E. Read

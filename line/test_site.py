@@ -168,6 +168,8 @@ fact = json.loads(Path(__file__).with_suffix(".json").read_text())[int(reply["se
 target = reply["targets"][0]
 target.pop("bodies.column-ice-lift", None)
 target.pop("bodies.column-ice-stock", None)
+target.pop("bodies.column-ice-supply", None)
+target.pop("bodies.column-ice-optics", None)
 target.pop("bodies.column-ice-sheet", None)
 target.pop("bodies.column-seasonal-ice", None)
 target.pop("bodies.column-epoch-ice", None)
@@ -251,6 +253,64 @@ with TemporaryDirectory() as directory:
     base, results = column_cases(directory, "bodies.column-ice-stock", "Suspended ice estimate", good, bad)
     for result, high in zip(results, [0.02, 0, 0.02, 0.02], strict=True):
         assert result["text"].splitlines() == base + [f"Suspended ice estimate · 0 to {high} kg/m2"]
+
+    # A selected seasonal band can supply the layer even without a main
+    # pressure reference. Both sources keep the complete adjusted parcel.
+    parcel = dict(cold, centroidM=800)
+    common = dict(status="available", unit="kg/m2", value=.02, referenceM=6100000, parcel=parcel)
+    supply = dict(common, source="bodies.column-ice-stock", otherIceKgM2=.03)
+    band = dict(latitudeDeg=80, step=9, iceKgM2=.02)
+    seasonal = dict(common, source="bodies.column-band-ice", band=band)
+    clear = dict(supply, value=0, parcel=dict(warm, centroidM=0), otherIceKgM2=0)
+    good = [seasonal, None, unknown, seasonal, supply, clear,
+            dict(unknown, status="unsupported", none="Missing inventory")]
+    bad = [dict(supply, unit="kg"), dict(supply, value=-1), dict(supply, value=True),
+           dict(supply, value=.03), dict(supply, none="Rejected"), dict(supply, referenceM=0),
+           dict(supply, source="unknown"), dict(supply, otherIceKgM2=.01), dict(supply, band=band),
+           dict(seasonal, otherIceKgM2=0), dict(unknown, none=" ")]
+    for key in ("source", "referenceM", "parcel", "otherIceKgM2"):
+        bad.extend([{k: v for k, v in supply.items() if k != key}, {**unknown, key: supply[key]}])
+    bad.append(dict(unknown, band=band))
+    for change in (dict(centroidM=-1), dict(centroidM=None), dict(levels=[]), dict(waterKgM2=.01)):
+        bad.append(dict(supply, parcel=dict(parcel, **change)))
+    for change in (dict(latitudeDeg=95), dict(latitudeDeg=45), dict(step=24), dict(iceKgM2=0)):
+        bad.append(dict(seasonal, band=dict(band, **change)))
+    label = "Modelled ice supply"
+    base, results = column_cases(directory, "bodies.column-ice-supply", label, good, bad,
+                                 {0: " 0 0", 3: " 0 0", 6: " 80 0"})
+    for result, value in zip(results, ["0.02 kg/m2 · source band 80° latitude · step 10/24",
+                                       "0.02 kg/m2 · lower of two trials", "0 kg/m2 · lower of two trials",
+                                       "unsupported · Missing inventory"], strict=True):
+        assert result["text"].splitlines() == base + [label + " · " + value]
+
+with TemporaryDirectory() as directory:
+    unknown = dict(status="unknown", unit="", value=None, none="Need particle count", revision="1")
+    clear = dict(status="available", unit="", value=0, validity="Complete loss")
+    stated = dict(method="stated", retainedKgM2=.02, lostKgM2=0, extinctionM2Kg=2)
+    spheres = dict(method="spheres", retainedKgM2=.01, lostKgM2=.01, extinctionM2Kg=16,
+                   radiusM=.0001, particlesPerM2=2500000)
+    trial = dict(status="available", unit="", value=.16, optics=spheres)
+    good = [trial, None, unknown, trial, clear, dict(trial, value=.04, optics=stated),
+            dict(trial, value=0, optics=dict(stated, extinctionM2Kg=0)),
+            dict(unknown, status="inapplicable")]
+    bad = [dict(trial, unit="m2/kg"), dict(trial, value=-1), dict(trial, value="0"),
+           dict(trial, none="Rejected"), dict(clear, value=.1), dict(clear, optics=None),
+           dict(unknown, optics=stated), dict(unknown, none=" "), dict(unknown, value=0),
+           dict(trial, optics=dict(stated, radiusM=.1)), dict(trial, optics=dict(stated, particlesPerM2=1))]
+    for key in spheres:
+        bad.append(dict(trial, optics={k: v for k, v in spheres.items() if k != key}))
+    for change in (dict(method="other"), dict(retainedKgM2=0), dict(lostKgM2=-.1),
+                   dict(extinctionM2Kg=-1), dict(radiusM=0), dict(particlesPerM2="10")):
+        bad.append(dict(trial, optics=dict(spheres, **change)))
+    label = "Reference vertical optical depth"
+    base, results = column_cases(directory, "bodies.column-ice-optics", label, good, bad,
+                                 {0: " 0 0", 3: " 0 0", 7: " 80 0"})
+    for result, value in zip(results, [
+            "0.16 · spheres · 0.01 kg/m² retained · 0.01 kg/m² lost · 16 m²/kg · radius 0.0001 m · 2.5e+06 particles/m²",
+            "0", "0.04 · stated · 0.02 kg/m² retained · 0 kg/m² lost · 2 m²/kg",
+            "0 · stated · 0.02 kg/m² retained · 0 kg/m² lost · 0 m²/kg",
+            "inapplicable · Need particle count"], strict=True):
+        assert result["text"].splitlines() == base + [label + " · " + value]
 
 with TemporaryDirectory() as directory:
     unknown = dict(status="unknown", unit="", value=None, none="Need a reference")

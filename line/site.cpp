@@ -68,46 +68,100 @@ QString iceLiftDescription(const QJsonObject& fact) {
         .arg(rise[0].toDouble(),0,'g',6).arg(rise[1].toDouble(),0,'g',6).arg(top["pressurePa"].toDouble(),0,'g',6);
 }
 
-bool validIceStock(const QJsonArray& bounds, const QJsonObject& fact) {
-    const auto cases = fact["cases"].toArray();
-    if (bounds[0].toDouble() < 0 || cases.size() != 2) return false;
+bool validIceParcel(const QJsonObject& record, double expected, bool profile) {
     const auto agrees = [](double actual, double expected) {
         return std::isfinite(actual) && std::abs(actual - expected) <= 1e-10 * expected;
     };
-    for (qsizetype i = 0; i < cases.size(); ++i) {
-        const auto record = cases[i].toObject();
-        for (const auto key : {"waterKgM2","vapourKgM2","iceKgM2","topK","startK","startMoleFraction"}) {
-            const double value = record[key].toDouble(-1);
-            if (!std::isfinite(value) || value < 0) return false;
-        }
-        const double ice = record["iceKgM2"].toDouble();
-        if (record["topK"].toDouble() <= 0 || record["startK"].toDouble() <= 0
-            || record["startMoleFraction"].toDouble() > 1
-            || !agrees(ice, bounds[i].toDouble())
-            || !agrees(ice + record["vapourKgM2"].toDouble(), record["waterKgM2"].toDouble())) return false;
-        // Revision 1 has only the inventory. Never accept half a profile.
-        if (fact["revision"] != "2" && !cases.first().toObject().contains("levels")
-            && !cases.last().toObject().contains("levels")) continue;
-        const auto levels = record["levels"].toArray();
-        if (levels.size() != 9) return false;
-        double total = 0, previous = 0, height = 0;
-        for (qsizetype j = 0; j < levels.size(); ++j) {
-            const auto level = levels[j].toObject();
-            const double pressure = level["pressurePa"].toDouble();
-            const double rise = level["riseM"].toDouble(-1);
-            const double fraction = level["iceMassFraction"].toDouble(-1);
-            const double contribution = level["iceKgM2"].toDouble(-1);
-            if (!(pressure > 0 && level["temperatureK"].toDouble() > 0) ||
-                (j ? pressure >= previous || rise <= height : rise != 0) ||
-                !(fraction >= 0 && fraction <= 1 && contribution >= 0) ||
-                (fraction == 0) != (contribution == 0)) return false;
-            previous = pressure;
-            height = rise;
-            total += contribution;
-        }
-        if (!agrees(total, ice) || levels.last().toObject()["temperatureK"] != record["topK"]) return false;
+    for (const auto key : {"waterKgM2","vapourKgM2","iceKgM2","topK","startK","startMoleFraction"}) {
+        const double value = record[key].toDouble(-1);
+        if (!std::isfinite(value) || value < 0) return false;
     }
+    const double ice = record["iceKgM2"].toDouble();
+    if (record["topK"].toDouble() <= 0 || record["startK"].toDouble() <= 0
+        || record["startMoleFraction"].toDouble() > 1
+        || !agrees(ice, expected)
+        || !agrees(ice + record["vapourKgM2"].toDouble(), record["waterKgM2"].toDouble())) return false;
+    if (!profile) return true;
+    const auto levels = record["levels"].toArray();
+    if (levels.size() != 9) return false;
+    double total = 0, previous = 0, height = 0;
+    for (qsizetype j = 0; j < levels.size(); ++j) {
+        const auto level = levels[j].toObject();
+        const double pressure = level["pressurePa"].toDouble();
+        const double rise = level["riseM"].toDouble(-1);
+        const double fraction = level["iceMassFraction"].toDouble(-1);
+        const double contribution = level["iceKgM2"].toDouble(-1);
+        if (!(pressure > 0 && level["temperatureK"].toDouble() > 0) ||
+            (j ? pressure >= previous || rise <= height : rise != 0) ||
+            !(fraction >= 0 && fraction <= 1 && contribution >= 0) ||
+            (fraction == 0) != (contribution == 0)) return false;
+        previous = pressure;
+        height = rise;
+        total += contribution;
+    }
+    return agrees(total, ice) && levels.last().toObject()["temperatureK"] == record["topK"];
+}
+
+bool validIceStock(const QJsonArray& bounds, const QJsonObject& fact) {
+    const auto cases = fact["cases"].toArray();
+    if (bounds[0].toDouble() < 0 || cases.size() != 2) return false;
+    // Revision 1 has only the inventory. Never accept half a profile.
+    const bool profile = fact["revision"] == "2" || cases.first().toObject().contains("levels")
+                         || cases.last().toObject().contains("levels");
+    for (qsizetype i = 0; i < cases.size(); ++i)
+        if (!validIceParcel(cases[i].toObject(), bounds[i].toDouble(), profile)) return false;
     return true;
+}
+
+QString sourceBandDescription(const QJsonObject& band) {
+    const int latitude = band["latitudeDeg"].toInt(91);
+    const int step = band["step"].toInt(-1);
+    if (latitude < -90 || latitude > 90 || latitude % 10 || step < 0 || step >= 24) return {};
+    return QString(" · source band %1° latitude · step %2/24").arg(latitude).arg(step + 1);
+}
+
+QString iceSupplyDescription(const QJsonObject& fact) {
+    const auto parcel = fact["parcel"].toObject();
+    const double ice = fact["value"].toDouble(-1);
+    const double reference = fact["referenceM"].toDouble();
+    const double centroid = parcel["centroidM"].toDouble(-1);
+    if (!std::isfinite(ice) || ice < 0 || !std::isfinite(reference) || reference <= 0
+        || !std::isfinite(centroid) || centroid < 0 || !validIceParcel(parcel, ice, true)) return {};
+    if (fact["source"] == "bodies.column-ice-stock") {
+        const double other = fact["otherIceKgM2"].toDouble(-1);
+        if (fact.contains("band") || !std::isfinite(other) || other < ice) return {};
+        return reading(fact) + " · lower of two trials";
+    }
+    if (fact["source"] != "bodies.column-band-ice" || fact.contains("otherIceKgM2")) return {};
+    const auto band = fact["band"].toObject();
+    const auto source = sourceBandDescription(band);
+    if (source.isEmpty() || band["iceKgM2"] != fact["value"]) return {};
+    return reading(fact) + source;
+}
+
+QString iceOpticsDescription(const QJsonObject& fact) {
+    const double depth = fact["value"].toDouble(-1);
+    if (!std::isfinite(depth) || depth < 0) return {};
+    if (!fact.contains("optics")) return depth == 0 ? reading(fact) : QString{};
+
+    const auto optics = fact["optics"].toObject();
+    const auto method = optics["method"].toString();
+    const double retained = optics["retainedKgM2"].toDouble();
+    const double lost = optics["lostKgM2"].toDouble(-1);
+    const double extinction = optics["extinctionM2Kg"].toDouble(-1);
+    if (!std::isfinite(retained) || retained <= 0 || !std::isfinite(lost) || lost < 0
+        || !std::isfinite(extinction) || extinction < 0) return {};
+    auto result = reading(fact) + QString(" · %1 · %2 kg/m² retained · %3 kg/m² lost · %4 m²/kg")
+        .arg(method).arg(retained,0,'g',6).arg(lost,0,'g',6).arg(extinction,0,'g',6);
+    if (method == "stated") {
+        if (optics.contains("radiusM") || optics.contains("particlesPerM2")) return {};
+    } else if (method == "spheres") {
+        const double radius = optics["radiusM"].toDouble();
+        const double count = optics["particlesPerM2"].toDouble();
+        if (!std::isfinite(radius) || radius <= 0 || !std::isfinite(count) || count <= 0 || extinction <= 0) return {};
+        result += QString(" · radius %1 m · %2 particles/m²").arg(radius,0,'g',6).arg(count,0,'g',6);
+    } else return {};
+    return result;
 }
 
 QString seasonalIceDescription(const QJsonObject& fact, const Coordinates& direction) {
@@ -208,13 +262,10 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
     auto result = reading(fact) + QString(" · probe at %1 %2").arg(where).arg(probe["opticalDepth"].toDouble(),0,'g',6);
     if (fact.contains("band")) {
         const auto band = fact["band"].toObject();
-        const int latitude = band["latitudeDeg"].toInt(91);
-        const int step = band["step"].toInt(-1);
+        const auto source = sourceBandDescription(band);
         const double stock = band["iceKgM2"].toDouble();
-        if (latitude < -90 || latitude > 90 || latitude % 10 || step < 0 || step >= 24 ||
-            !std::isfinite(stock) || stock <= 0) return {};
-        result += QString(" · source band %1° latitude · step %2/24 · %3 kg/m²")
-            .arg(latitude).arg(step + 1).arg(stock,0,'g',6);
+        if (source.isEmpty() || !std::isfinite(stock) || stock <= 0) return {};
+        result += source + QString(" · %1 kg/m²").arg(stock,0,'g',6);
     }
     if (fact.contains("detail") != probe.contains("resolvedDepth")) return {};
     if (fact.contains("detail")) {
@@ -241,7 +292,7 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, const Coordinates& direction, bool directed,
                           QJsonObject& fields, QString& text) {
-    enum Shape { Scalar, Interval, Lift, Stock, Sheet, Seasonal, Epoch, Band };
+    enum Shape { Scalar, Interval, Lift, Stock, Supply, Optics, Sheet, Seasonal, Epoch, Band };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
@@ -253,6 +304,8 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         {"ice-ratio", "Ice saturation ratio", "", Interval},
         {"ice-lift", "Ice saturation on lift", "", Lift},
         {"ice-stock", "Suspended ice estimate", "kg/m2", Stock},
+        {"ice-supply", "Modelled ice supply", "kg/m2", Supply},
+        {"ice-optics", "Reference vertical optical depth", "", Optics},
         {"ice-sheet", "Ice sheet peak optical depth", "", Sheet},
         {"seasonal-ice", "Seasonal ice trial", "kg/m2", Seasonal},
         {"epoch-ice", "Epoch ice", "kg/m2", Epoch},
@@ -269,12 +322,19 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         const auto fact = point[key].toObject();
         const auto value = fact["value"];
         const bool climate = field.shape == Seasonal || field.shape == Epoch;
+        const bool supplyOrOptics = field.shape == Supply || field.shape == Optics;
         const auto error = "Invalid atmospheric observation or unit for " + key + ".";
         if (!fact["unit"].isString() || fact["unit"] != field.unit) return error;
         QString label;
         if (unavailable(fact)) {
             if (field.shape == Lift && fact.contains("levels")) return error;
             if (field.shape == Stock && fact.contains("cases")) return error;
+            if (supplyOrOptics && fact["none"].toString().trimmed().isEmpty()) return error;
+            if (field.shape == Supply) {
+                for (const auto name : {"source","referenceM","parcel","band","otherIceKgM2"})
+                    if (fact.contains(name)) return error;
+            }
+            if (field.shape == Optics && fact.contains("optics")) return error;
             if (field.shape == Sheet && hasSheetData(fact)) return error;
             if (field.shape == Seasonal && (fact.contains("latitudeDeg") || fact.contains("pressurePa")
                                             || fact.contains("trials"))) return error;
@@ -286,9 +346,13 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             }
             label = fact["status"].toString();
             if (field.name == "pressure") label += " · " + fact["none"].toString();
-            if (climate && directed) label += " · " + fact["none"].toString().simplified();
+            if ((climate || supplyOrOptics) && directed) label += " · " + fact["none"].toString().simplified();
         } else if (fact["status"] != "available") return error;
-        else if (climate || field.shape == Band) {
+        else if (supplyOrOptics) {
+            if (fact.contains("none")) return error;
+            label = field.shape == Supply ? iceSupplyDescription(fact) : iceOpticsDescription(fact);
+            if (label.isEmpty()) return error;
+        } else if (climate || field.shape == Band) {
             // A host selects the source latitude independently of this probe.
             const double latitude = field.shape == Band ? fact["latitudeDeg"].toDouble(91)
                                                         : 10 * std::round(direction.latitude / 10);
@@ -312,15 +376,17 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         // Preserve the full inventory for clients. Its summary already
         // appears beside the optical probe when a band is present.
         if (field.shape == Band) {
-            const auto source = point["bodies.column-ice-sheet"].toObject()["band"].toObject();
-            if (!source.isEmpty() && (source["latitudeDeg"] != fact["latitudeDeg"] ||
-                source["step"] != fact["step"] || source["iceKgM2"] != value)) return error;
+            for (const auto name : {"bodies.column-ice-supply","bodies.column-ice-sheet"}) {
+                const auto source = point[name].toObject()["band"].toObject();
+                if (!source.isEmpty() && (source["latitudeDeg"] != fact["latitudeDeg"] ||
+                    source["step"] != fact["step"] || source["iceKgM2"] != value)) return error;
+            }
             continue;
         }
-        // The climate trials have their own pressure. Keep the result or the
-        // reason a selected latitude failed even if the main column is missing.
+        // Seasonal supply and optics can use the climate trials' own pressure.
         if (noPressure && field.name != "pressure" &&
-            !(climate && (directed || !unavailable(fact))) && !(field.shape == Sheet && fact.contains("band"))) continue;
+            !((climate || supplyOrOptics) && (directed || !unavailable(fact)))
+            && !(field.shape == Sheet && fact.contains("band"))) continue;
         lines << field.label + " · " + label;
     }
     text = lines.join('\n');

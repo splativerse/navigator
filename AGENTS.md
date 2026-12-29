@@ -37,6 +37,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   For shoreline evidence also run the application physical_contracts.py
   against the replacement sampler. Preserve the previous report on refusal.
   For suspended ice test both the inventory-only and adjusted levels formats.
+  Keep supply and optical evidence optional for older providers. Verify
+  zero depth, missing inputs and both methods with the site test and the
+  application’s `./splat journey particles`.
 - Keep the session clock independent of Ray tracks and flight duration.
   Preserve explicit zero and authored lighting as distinct states. Run
   `ctest --test-dir build -R '^clock$'` with matching Bodies tools after
