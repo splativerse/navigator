@@ -215,7 +215,8 @@ QString epochIceDescription(const QJsonObject& fact, double latitude) {
 }
 
 bool hasSheetData(const QJsonObject& fact) {
-    for (const auto key : {"band","radiusRatio","thicknessRatio","profile","detail","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
+    for (const auto key : {"band","radiusRatio","thicknessRatio","profile","detail","driftRadPerSec","phaseRad",
+                           "upperDriftRadPerSec","upperPhaseRad","width","height","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
 }
@@ -246,13 +247,18 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
     const auto inRange = [](const QJsonValue& value, double low, double high) {
         return value.isDouble() && value.toDouble() >= low && value.toDouble() <= high;
     };
+    const auto validMotion = [&](const QJsonValue& drift, const QJsonValue& phase) {
+        return inRange(drift, -1, 1) && inRange(phase, -std::numbers::pi, std::numbers::pi);
+    };
+    const bool split = fact.contains("upperDriftRadPerSec") || fact.contains("upperPhaseRad");
+    if (split && (!fact.contains("profile") || !validMotion(fact["upperDriftRadPerSec"], fact["upperPhaseRad"])))
+        return {};
     const auto probe = fact["probe"].toObject();
     const int width = fact["width"].toInt(), height = fact["height"].toInt();
     if (fact.contains("band")) {
         if (height != 1024 || (width != 512 && width != 1024 && width != 2048)) return {};
     } else if (width != 512 || height != 256) return {};
-    if (!inRange(fact["radiusRatio"], 1, 2) || !inRange(fact["driftRadPerSec"], -1, 1)
-        || !inRange(fact["phaseRad"], -std::numbers::pi, std::numbers::pi)
+    if (!inRange(fact["radiusRatio"], 1, 2) || !validMotion(fact["driftRadPerSec"], fact["phaseRad"])
         || !digest.match(fact["rgbaSha256"].toString()).hasMatch()
         || !inRange(probe["latitudeDeg"], -90, 90) || !inRange(probe["longitudeDeg"], -180, 180)
         || std::abs(probe["latitudeDeg"].toDouble()-at.latitude) > 1e-7
@@ -268,6 +274,15 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         result += source + QString(" · %1 kg/m²").arg(stock,0,'g',6);
     }
     if (fact.contains("detail") != probe.contains("resolvedDepth")) return {};
+    if (probe.contains("lowerOpticalDepth") || probe.contains("upperOpticalDepth")) {
+        if (!split || !inRange(probe["lowerOpticalDepth"], 0, peak)
+            || !inRange(probe["upperOpticalDepth"], 0, peak)) return {};
+    }
+    if (probe.contains("lowerResolvedDepth") || probe.contains("upperResolvedDepth")) {
+        if (!split || !fact.contains("detail")
+            || !inRange(probe["lowerResolvedDepth"], 0, 2*probe["lowerOpticalDepth"].toDouble(peak))
+            || !inRange(probe["upperResolvedDepth"], 0, 2*probe["upperOpticalDepth"].toDouble(peak))) return {};
+    }
     if (fact.contains("detail")) {
         const auto fine = fact["detail"].toObject();
         const int repeats = fine["repeats"].toInt();
@@ -281,6 +296,11 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         const auto profile = fact["profile"].toObject();
         if (!validSheetSpan(fact) || !validSheetProfile(profile)) return {};
         result += QString(" · profile thickness %1 body radii").arg(profile["thicknessRatio"].toDouble(),0,'g',6);
+        if (split) {
+            result += QString(" · lower drift %1 rad/s, phase %2 rad · upper drift %3 rad/s, phase %4 rad")
+                .arg(fact["driftRadPerSec"].toDouble(),0,'g',6).arg(fact["phaseRad"].toDouble(),0,'g',6)
+                .arg(fact["upperDriftRadPerSec"].toDouble(),0,'g',6).arg(fact["upperPhaseRad"].toDouble(),0,'g',6);
+        }
     } else if (fact.contains("thicknessRatio")) {
         if (!validSheetSpan(fact)) return {};
         result += QString(" · thickness %1 body radii").arg(fact["thicknessRatio"].toDouble(),0,'g',6);

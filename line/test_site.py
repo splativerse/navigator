@@ -330,6 +330,10 @@ with TemporaryDirectory() as directory:
     profile = dict(radiusRatio=1.012, thicknessRatio=0.003, fractions=[0, 0.15, 0.65, 0.2])
     good.extend([dict(thick, profile=profile, probe=dict(probe, opticalDepth=0)),
                  dict(good[-1], profile=dict(profile, radiusRatio=1.75, thicknessRatio=0.5))])
+    split = dict(resolved, profile=profile, upperDriftRadPerSec=0.02, upperPhaseRad=1.25)
+    halves = dict(resolved["probe"], lowerOpticalDepth=.42, upperOpticalDepth=.22,
+                  lowerResolvedDepth=.57, upperResolvedDepth=.37)
+    good.extend([dict(split, probe=halves), dict(split, upperDriftRadPerSec=0, upperPhaseRad=0)])
     bad = [dict(unknown, probe=probe), dict(clear, width=512), dict(clear, value=-1),
            dict(clear, thicknessRatio=0.001), dict(sheet, thicknessRatio=0),
            dict(sheet, thicknessRatio=-0.01), dict(sheet, thicknessRatio=0.03),
@@ -344,6 +348,17 @@ with TemporaryDirectory() as directory:
         bad.append(dict(sheet, **change))
     bad.extend([dict(unknown, band=band), dict(clear, band=band), dict(sheet, band=None)])
     bad.extend(dict(fact, profile=profile) for fact in (unknown, clear, sheet))
+    bad.extend(dict(fact, upperDriftRadPerSec=0, upperPhaseRad=0) for fact in (unknown, clear, thick))
+    for key in ("upperDriftRadPerSec", "upperPhaseRad"):
+        bad.append({k: v for k, v in split.items() if k != key})
+        bad.append(dict(split, **{key: "0"}))
+    bad.extend([dict(split, upperDriftRadPerSec=1.1), dict(split, upperPhaseRad=-3.15)])
+    bad.append(dict(resolved, profile=profile, probe=halves))
+    for key in ("lowerOpticalDepth", "upperOpticalDepth", "lowerResolvedDepth", "upperResolvedDepth"):
+        bad.append(dict(split, probe={k: v for k, v in halves.items() if k != key}))
+    for change in (dict(lowerOpticalDepth=.51), dict(upperOpticalDepth=-.01),
+                   dict(lowerResolvedDepth=None), dict(upperResolvedDepth=.45)):
+        bad.append(dict(split, probe=dict(halves, **change)))
     bad.extend([dict(thick, profile=None), dict(thick, profile=[]),
                 dict(thick, profile=dict(radiusRatio=1.012, thicknessRatio=0.003))])
     for change in (dict(radiusRatio=None), dict(radiusRatio="1.012"), dict(thicknessRatio=0),
@@ -358,6 +373,9 @@ with TemporaryDirectory() as directory:
         bad.append(dict(sheet, height=1024, band=dict(band, **change)))
     label = "Ice sheet peak optical depth"
     base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
+    for drift, phase in [(0, 0), (0.02, 1.25)]:
+        assert results.pop()["text"].endswith(
+            f"lower drift -0.01 rad/s, phase -3.14 rad · upper drift {drift} rad/s, phase {phase} rad")
     assert results.pop()["text"].endswith("profile thickness 0.5 body radii")
     assert results.pop()["text"].endswith("profile thickness 0.003 body radii")
     assert results[0]["text"].splitlines() == base + [label + " · 0"]

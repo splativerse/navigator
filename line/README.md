@@ -183,6 +183,17 @@ The sheet's top-level ratios describe the uniform fallback, which can
 span a different range. A clear probe can still report a profile for
 the layer elsewhere on the globe.
 
+By default all four intervals move together. If you also state
+`level-upper-east-wind` in m/s, the column shows the drift and phase of
+each half. In the sheet record, `driftRadPerSec` and `phaseRad` apply to
+the bottom two intervals and `upperDriftRadPerSec` and `upperPhaseRad`
+to the top two. A zero upper wind holds the top half still in the body
+frame. The probe combines both halves at their respective phases, so
+the coarse map peak is an upper bound on the combined coarse depth.
+When present, `probe.lowerOpticalDepth` and `probe.upperOpticalDepth`
+give the two map readings before weighting by the profile fractions.
+`lowerResolvedDepth` and `upperResolvedDepth` include local detail.
+
 With a seasonal sheet, **source band** shows the latitude, current step
 and retained ice supplying the whole layer. **Probe** measures the depth
 at your selected point. For instance, on seed 704 set
