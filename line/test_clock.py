@@ -32,7 +32,7 @@ legacy = script("clock set 123\n", "--looks", "/bin/false", code=1)
 assert all_of(legacy, "refused") and not changed(legacy, "session")
 
 
-def viewer(folder, *args, system=None, canonical=False, preview=False, sky_axes=False, spheres=False, pair=None, focus=False, wrong_turn=False, rotate=False, combined=False):
+def viewer(folder, *args, system=None, canonical=False, preview=False, sky_axes=False, spheres=False, pair=None, focus=False, wrong_turn=False, rotate=False, combined=False, ice=False):
     folder.mkdir()
     for name in ("sky", "epoch", "crossing", "tool-pose"):
         (folder / name).touch()
@@ -44,6 +44,8 @@ def viewer(folder, *args, system=None, canonical=False, preview=False, sky_axes=
         (folder / "focus").touch()
     if combined:
         (folder / "combined").touch()
+    if ice:
+        (folder / "ice-radius").touch()
     if rotate:
         (folder / "rotating").touch()
     if wrong_turn:
@@ -517,6 +519,98 @@ else:
             assert '["scene",' not in host.read("ray.in")
             finish(host, client, status=1)
         assert path.read_bytes() == saved
+
+with TemporaryDirectory() as tmp:
+    # A newer renderer can project the same terrain on a different sphere.
+    # The old recipe is still available when just that capability is absent.
+    root = Path(tmp)
+    adapter = root / "looks"
+    adapter.write_text("""#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+if '--help' in sys.argv:
+    print('--ray-forms')
+    sys.exit()
+forms = sys.argv[sys.argv.index('--ray-forms')+1].split()
+assert 'ice' in forms and 'toward' in forms
+if Path(__file__).with_name('upgraded').exists():
+    assert 'radius-sea-full' in forms
+physical = 'radius-sea-ice' in forms
+epoch = next((float(v.split('=')[1]) for v in sys.argv if v.startswith('--epoch=')), None)
+for body in ('p12','p4'):
+    if '--quick' not in sys.argv and body not in sys.argv:
+        continue
+    view = dict(id=body, places=['orbit'], ground='continuous sea')
+    if physical:
+        view.update(ground='1-plates-sea1-r3500000', terrain=dict(radiusExplicit=True, referenceRadiusM=3500000))
+    if epoch is not None:
+        view.update(epochBound=True, epochSeconds=epoch)
+    view['scene'] = body + ' ' + view['ground'] + ('' if epoch is None else f' (epoch {epoch})')
+    if Path(__file__).with_name('change').exists():
+        view['scene'] += ' changed'
+    print(json.dumps(view))
+""")
+    adapter.chmod(0o755)
+    options = ("--restore", "--looks", adapter)
+
+    def sea_camera(radius, explicit):
+        token = "1-plates-sea1" + (f"-r{radius}" if explicit else "")
+        return dict(address=token+"@0,0,100,0,0", heightM=100,
+                    position=[0,0,radius+100], target=[4,0,radius+100],
+                    terrain=dict(referenceRadiusM=radius, radiusExplicit=explicit))
+
+    old = sea_camera(6371000, False)
+    with viewer(root / "old", *options) as host:
+        client = Visitor(host.folder / "s", "old")
+        (host.folder / "view.json").write_text(json.dumps(old))
+        client.send("go p12 orbit")
+        loaded(client)
+        finish(host, client)
+    path, = (root / "profile").glob("sessions/*/session.json")
+    saved = path.read_bytes()
+    (root / "upgraded").touch()
+    (root / "change").touch()
+    with viewer(root / "reject", *options, ice=True) as host:
+        client = Visitor(host.folder / "s", "reject")
+        until(lambda: "Saved observer is incompatible" in host.read("log"), "changed recipe accepted")
+        assert not host.pids("ray")
+        finish(host, client)
+    assert path.read_bytes() == saved
+    (root / "change").unlink()
+    with viewer(root / "legacy", *options, ice=True) as host:
+        client = Visitor(host.folder / "s", "legacy")
+        loaded(client)
+        assert '["restore-view",' in host.read("ray.in")
+        (host.folder / "view.json").write_text(json.dumps(old))
+        client.send("go p4 orbit")
+        loaded(client, 2)
+        client.send("go p12 orbit")
+        loaded(client, 3)
+        client.send("clock set 12")
+        loaded(client, 4)
+        scene = [json.loads(v)[1] for v in host.read("ray.in").splitlines() if v.startswith('["scene",')][-1]
+        assert Path(scene).read_text() == "p12 continuous sea (epoch 12.0)"
+        finish(host, client)
+    assert json.loads(path.read_bytes())["clock"] == clock(12)
+    with viewer(root / "restart", *options, ice=True) as host:
+        client = Visitor(host.folder / "s", "again")
+        loaded(client)
+        assert '["restore-view",' in host.read("ray.in")
+        (host.folder / "view.json").write_text(json.dumps(old))
+        finish(host, client)
+    path.rename(root / "legacy.json")
+    with viewer(root / "new", *options, ice=True) as host:
+        client = Visitor(host.folder / "s", "new")
+        (host.folder / "view.json").write_text(json.dumps(sea_camera(3500000, True)))
+        client.send("go p12 orbit")
+        loaded(client)
+        finish(host, client)
+    assert json.loads(path.read_bytes())["camera"]["address"].startswith("1-plates-sea1-r3500000@")
+    with viewer(root / "physical", *options, ice=True) as host:
+        client = Visitor(host.folder / "s", "physical")
+        loaded(client)
+        assert '["restore-view",' in host.read("ray.in")
+        finish(host, client)
 
 # Active browsing shares only completed snapshots. A second client can join
 # mid-play and pause. The next site query runs at that exact physical epoch.

@@ -43,6 +43,40 @@
 
 namespace {
 QByteArray json(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact) + "\n"; }
+
+// Quick offers and full views must agree when an old checkpoint reopens
+// a system. Keep the renderer's full capabilities for every other system.
+struct PreviousProjection {
+    QJsonValue seed;
+    QStringList options;
+
+    static QJsonValue systemSeed(const QJsonArray& rows) {
+        for (const auto row : rows) {
+            const auto body = row.toObject();
+            if (body.contains("id") && body["seed"].isDouble()) return body["seed"];
+        }
+        return {};
+    }
+    bool select(const QJsonArray& rows, const QStringList& capabilities) {
+        options.clear();
+        seed = systemSeed(rows);
+        if (seed.isNull() || capabilities.value(0) != "--ray-forms") return false;
+        auto forms = capabilities.value(1).split('\n');
+        for (auto& form : forms) {
+            auto words = form.simplified().split(' ');
+            if (words.first() == "planet" && words.removeAll("radius-sea-ice")) {
+                form = words.join(' ');
+                options = {"--ray-forms",forms.join('\n')};
+                return true;
+            }
+        }
+        return false;
+    }
+    bool applies(const QJsonArray& rows) const {
+        return !options.isEmpty() && systemSeed(rows) == seed;
+    }
+};
+
 int wake[2]; // a signal arrives as a byte, since a handler may do little else
 void stop(int) { [[maybe_unused]] const auto n = write(wake[1], "", 1); }
 
@@ -334,9 +368,10 @@ int main(int argc, char** argv) {
     // looks says what a body looks like, in the words of a scene file for Ray.
     const auto scenes = options.isSet("scenes") ? options.value("scenes") : QDir::cleanPath(QFileInfo(options.value("ray")).absolutePath() + "/../scenes");
     std::optional<QStringList> capabilities;
+    PreviousProjection previous;
     bool scopedPreview = false;
     Ray ray(settings);
-    const auto looks = [&capabilities, &scopedPreview, &ray, scenes, renderer=options.value("ray"), provider=options.value("looks")]
+    const auto looks = [&capabilities, &previous, &scopedPreview, &ray, scenes, renderer=options.value("ray"), provider=options.value("looks")]
                        (const QJsonArray& bodies, QStringList asked, const QString& previewOnly = {}) {
         if (!capabilities) {
             const auto forms = ray.forms(renderer);
@@ -351,7 +386,8 @@ int main(int argc, char** argv) {
         if (scopedPreview && !previewOnly.isEmpty()) asked << "--preview-only" << previewOnly;
         QByteArray lines;
         for (const auto& b : bodies) lines += json(b.toObject());
-        return ran(provider, QStringList{"--scenes", scenes} + *capabilities + asked, lines);
+        const auto& forms = previous.applies(bodies) ? previous.options : *capabilities;
+        return ran(provider, QStringList{"--scenes", scenes} + forms + asked, lines);
     };
     const auto places = [looks](Line& session, const QJsonArray& bodies) -> QString {
         auto args = QStringList{"--quick"} + session.clock.arguments();
@@ -861,7 +897,7 @@ int main(int argc, char** argv) {
             if (failure.isEmpty()) initial->tools.discover(toolRunner);
             if (failure.isEmpty()) observer.prepare(*initial,restore,[&](const QJsonArray& bodies,const QString& id,const QString& view, SessionClock clock) {
                 return prepareScene(bodies,id,view,overlay,clock);
-            });
+            }, [&](const QJsonArray& rows) { return previous.select(rows,*capabilities); });
         }));
         QObject::connect(systemJob.get(), &QThread::finished, &app, [&] {
             if (!failure.isEmpty()) {

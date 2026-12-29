@@ -99,6 +99,20 @@ object has no effect on this camera. A failed load, unfinished flight or
 incompatible file leaves the last good save in place. Unsaved system edits
 and external scene paths cannot be reconstructed.
 
+If an older save used the original sphere for a frozen sea, a newer
+Ray can offer a different radius for the same terrain. Navigator retries
+the original projection when the new terrain identifier adds a radius
+to the saved address. The regenerated scene must still match the saved
+revision, including any absolute include paths. Keep the same scene
+directory when testing an upgrade.
+
+After a successful restore the original frozen-sea projection stays
+active for that system during this session, including return visits
+and clock changes. Other systems use the full renderer capabilities.
+Use `--no-session` to try a new projection without replacing the save.
+Copy an address from the active scene before using `ray goto` or
+`ray fly-to`. An address for another sphere cannot transfer a camera.
+
 The terminal and Navigator share a command history and selection. Leave the terminal open to keep working after closing either window. In an interactive terminal the current context is cyan, pane names are yellow and errors are red. Set `NO_COLOR=1` for plain colours. Tab completes HUD modes after `ray hud `. Ordinary replies go to stdout and command refusals go to stderr. With `--json`, stdout carries structured events, including refusals. Add `--log FILE` to either mode to record those same events in a new, private JSON Lines file. Choose a fresh name for each run. The log can contain commands, paths, generated data and Ray output.
 
 ### Choose an observation

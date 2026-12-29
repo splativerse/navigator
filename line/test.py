@@ -65,7 +65,8 @@ if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
     elif os.path.exists("{folder}/sky"):
         motion = " epoch-spheres" if os.path.exists("{folder}/spheres") else ""
         axes = " epoch-axes" if os.path.exists("{folder}/sky-axes") else ""
-        print("planet seed landforms sea snow bare ice\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings" + motion + "\\nfar-lights" + axes + "\\nsurface-gravity")
+        ice = " radius-sea-full radius-sea-ice" if os.path.exists("{folder}/ice-radius") else ""
+        print("planet seed landforms sea snow bare ice" + ice + "\\nsun azimuth elevation toward\\ndistant at r axis turn color light picture rings" + motion + "\\nfar-lights" + axes + "\\nsurface-gravity")
     if os.path.exists("{folder}/epoch"): print("epoch")
     sys.exit(0 if os.path.exists("{folder}/sky") else 1)
 if "--control-stdin" in sys.argv:

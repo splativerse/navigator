@@ -8,7 +8,8 @@ class Observer {
   public:
     Observer(Line&, Ray&, QString directory, QString profile, bool enabled);
     // Called on the isolated startup worker before its state is adopted.
-    void prepare(Line& initial, bool restore, const decltype(Line::scene)& scene);
+    void prepare(Line& initial, bool restore, const decltype(Line::scene)& scene,
+                 const std::function<bool(const QJsonArray&)>& previousProjection);
     bool open();
     void quit();
     void loading(const QJsonObject&);

@@ -49,7 +49,8 @@ Observer::Observer(Line& session, Ray& viewer, QString folder, QString profileNa
 
 // A compatible home, profile, neighbor and scene recipe must all match.
 // The scene is regenerated in a new private directory on every launch.
-void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)& build) {
+void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)& build,
+                       const std::function<bool(const QJsonArray&)>& previousProjection) {
     if (!enabled) return;
     reality = sourceId(initial.state.file,initial.state.seed,initial.systemParts);
     path = session_storage::directory(directory,profile,reality) + "/session.json";
@@ -94,14 +95,28 @@ void Observer::prepare(Line& initial, bool restore, const decltype(Line::scene)&
         const auto view = anchor["place"].toString();
         QString said;
         if (!host.isEmpty() && !initial.visitNeighbor({"near",host},said).isEmpty()) return;
-        if (initial.body(id) && (Coordinates::read(view) || initial.worlds[id].toVariant().toStringList().contains(view)))
-            prepared = build(initial.sceneData(),id,view,saved);
+        bool retry = false;
+        if (initial.body(id) && (Coordinates::read(view) || initial.worlds[id].toVariant().toStringList().contains(view))) {
+            const auto rows = initial.sceneData();
+            prepared = build(rows,id,view,saved);
+            // An adapter can gain a new projection for an existing terrain.
+            // Rebuild the original recipe before checking its exact revision.
+            const auto token = camera["address"].toString().section('@',0,0);
+            const auto& datum = prepared.datum;
+            if (datum.explicitRadius && !token.isEmpty() &&
+                datum.terrain == token + "-r" + QString::number(datum.referenceRadiusM,'f',0) &&
+                !camera["terrain"].toObject()["radiusExplicit"].toBool() && previousProjection(rows)) {
+                retry = true;
+                prepared = build(rows,id,view,saved);
+            }
+        }
         initial.clock = saved;
         if (prepared.file.isEmpty() || revision(prepared.file)!=stored["revision"] || !prepared.datum.matches(camera) ||
             (!focus.isEmpty() && (focus != id || !prepared.focus.valid(focus,saved) ||
               !prepared.focus.sameAttachment(anchor["focusFrame"].toObject(),*mode) ||
               !prepared.focus.matches(camera,camera["sceneSerial"].toInteger()))) ||
-            (saved.epoch && !initial.places(initial,initial.data()).isEmpty())) {
+            ((saved.epoch || retry) && !initial.places(initial,initial.data()).isEmpty())) {
+            if (retry) previousProjection({});
             initial.clock = {};
             if (!host.isEmpty()) initial.visitNeighbor({"near","home"},said);
             return;
