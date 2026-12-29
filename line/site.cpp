@@ -137,7 +137,7 @@ QString epochIceDescription(const QJsonObject& fact, const Coordinates& directio
 }
 
 bool hasSheetData(const QJsonObject& fact) {
-    for (const auto key : {"radiusRatio","thicknessRatio","detail","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
+    for (const auto key : {"band","radiusRatio","thicknessRatio","detail","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
 }
@@ -152,15 +152,29 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         return value.isDouble() && value.toDouble() >= low && value.toDouble() <= high;
     };
     const auto probe = fact["probe"].toObject();
+    const int width = fact["width"].toInt(), height = fact["height"].toInt();
+    if (fact.contains("band")) {
+        if (height != 1024 || (width != 512 && width != 1024 && width != 2048)) return {};
+    } else if (width != 512 || height != 256) return {};
     if (!inRange(fact["radiusRatio"], 1, 2) || !inRange(fact["driftRadPerSec"], -1, 1)
         || !inRange(fact["phaseRad"], -std::numbers::pi, std::numbers::pi)
-        || fact["width"] != 512 || fact["height"] != 256 || !digest.match(fact["rgbaSha256"].toString()).hasMatch()
+        || !digest.match(fact["rgbaSha256"].toString()).hasMatch()
         || !inRange(probe["latitudeDeg"], -90, 90) || !inRange(probe["longitudeDeg"], -180, 180)
         || std::abs(probe["latitudeDeg"].toDouble()-at.latitude) > 1e-7
         || std::abs(std::remainder(probe["longitudeDeg"].toDouble()-at.longitude,360.)) > 1e-7
         || !inRange(probe["opticalDepth"], 0, peak)) return {};
     const QString where = at.latitude || at.longitude ? at.text() : QString("0°N 0°E");
     auto result = reading(fact) + QString(" · probe at %1 %2").arg(where).arg(probe["opticalDepth"].toDouble(),0,'g',6);
+    if (fact.contains("band")) {
+        const auto band = fact["band"].toObject();
+        const int latitude = band["latitudeDeg"].toInt(91);
+        const int step = band["step"].toInt(-1);
+        const double stock = band["iceKgM2"].toDouble();
+        if (latitude < -90 || latitude > 90 || latitude % 10 || step < 0 || step >= 24 ||
+            !std::isfinite(stock) || stock <= 0) return {};
+        result += QString(" · source band %1° latitude · step %2/24 · %3 kg/m²")
+            .arg(latitude).arg(step + 1).arg(stock,0,'g',6);
+    }
     if (fact.contains("detail") != probe.contains("resolvedDepth")) return {};
     if (fact.contains("detail")) {
         const auto fine = fact["detail"].toObject();
@@ -249,7 +263,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         // The climate trials have their own pressure. Keep the result or the
         // reason a selected latitude failed even if the main column is missing.
         if (noPressure && field.name != "pressure" &&
-            !(climate && (directed || !unavailable(fact)))) continue;
+            !(climate && (directed || !unavailable(fact))) && !(field.shape == Sheet && fact.contains("band"))) continue;
         lines << field.label + " · " + label;
     }
     text = lines.join('\n');

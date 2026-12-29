@@ -146,6 +146,14 @@ full radial width in body radii. When present, `probe.resolvedDepth`
 includes the finer pattern identified by `detail`. The displayed contrast
 also depends on illumination, viewing angle and filtering.
 
+With a seasonal sheet, **source band** shows the latitude, current step
+and retained ice supplying the whole layer. **Probe** measures the depth
+at your selected point. For instance, on seed 704 set
+`state p2.level-ice-latitude 80 degree`, `state p2.level-east-wind 25 m/s`
+and `state p2.level-ice-extinction 2 m2/kg`. At clock zero, compare
+`site p2 column 80 0` with `site p2 column 0 0`. The source stays at
+80° north and the equatorial probe is clear.
+
 Try `seed 704` and `site p2 column 80 0` for the **Seasonal ice trial**.
 The provider tests 24 hypothetical sea-level land parcels at the nearest
 10° latitude, rounding ties away from the equator. The line gives the

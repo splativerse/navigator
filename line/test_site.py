@@ -247,7 +247,8 @@ with TemporaryDirectory() as directory:
     good.append(dict(sheet, thicknessRatio=0.001))
     tile = dict(width=512, height=512, rgbaSha256="abcd"*16, repeats=128)
     resolved = dict(good[-1], detail=tile, probe=dict(probe, resolvedDepth=0.4))
-    good.append(resolved)
+    band = dict(latitudeDeg=-80, step=9, iceKgM2=.331)
+    good.extend([resolved, dict(resolved, band=band, height=1024)])
     bad = [dict(unknown, probe=probe), dict(clear, width=512), dict(clear, value=-1),
            dict(clear, thicknessRatio=0.001), dict(sheet, thicknessRatio=0),
            dict(sheet, thicknessRatio=-0.01), dict(sheet, thicknessRatio=0.03),
@@ -260,9 +261,14 @@ with TemporaryDirectory() as directory:
                    dict(probe=None), dict(probe=dict(probe, latitudeDeg=1)), dict(probe=dict(probe, longitudeDeg=1)),
                    dict(probe=dict(probe, opticalDepth=-0.1)), dict(probe=dict(probe, opticalDepth=0.51))):
         bad.append(dict(sheet, **change))
+    bad.extend([dict(unknown, band=band), dict(clear, band=band), dict(sheet, band=None)])
+    for change in [dict(latitudeDeg=110), dict(latitudeDeg=65), dict(step=24),
+                   dict(step=1.5), dict(iceKgM2=-1), dict(iceKgM2="0")]:
+        bad.append(dict(sheet, height=1024, band=dict(band, **change)))
     label = "Ice sheet peak optical depth"
     base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
     assert results[0]["text"].splitlines() == base + [label + " · 0"]
+    assert "source band -80° latitude · step 10/24 · 0.331 kg/m²" in results.pop()["text"]
     assert "with local detail 0.4" in results[-1]["text"]
     assert results[-2]["text"].endswith("thickness 0.001 body radii")
     for result, depth in zip(results[1:-2], [0.25, 0], strict=True):
