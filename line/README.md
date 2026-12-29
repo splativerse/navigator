@@ -156,6 +156,23 @@ pressure and each trial's starting conditions and water and ice masses,
 or its rejection reason. The climate pressure is independent of the
 column reference. The trial order has no mapping to the session clock.
 
+When available, **Epoch ice** shows the model step selected for the
+session clock at that latitude, the estimated ice mass in kg/m² and
+solar declination. The provider uses a hypothetical parcel and the
+planet's orbit around its primary. These estimates cannot establish
+local weather. An unsupported step keeps its reason even when other
+steps in the seasonal trial support ice.
+
+On seed 704, compare `site p2 column 80 0` after `clock set 0` and
+again after `clock set 12957624`, half a model year later. The step
+changes from 10 to 22 and the estimated ice falls from about 0.331 to
+0.078 kg/m². The seasonal peak stays the same.
+
+Read `details.column.fields["bodies.column-epoch-ice"]` for the model
+year length in `yearSeconds`, the elapsed fraction `yearFraction` and
+the zero-based `step`. The display counts from 1 to 24. The same record
+includes the starting temperature, water supply and climate pressure.
+
 An unavailable observation explains why in `none`. When pressure itself
 is unavailable, the line shows that shared reason once. A directed
 seasonal query can still report its own result or reason. Older providers

@@ -170,6 +170,7 @@ target.pop("bodies.column-ice-lift", None)
 target.pop("bodies.column-ice-stock", None)
 target.pop("bodies.column-ice-sheet", None)
 target.pop("bodies.column-seasonal-ice", None)
+target.pop("bodies.column-epoch-ice", None)
 if fact is not None: target[{key!r}] = fact
 print(json.dumps(reply))
 """)
@@ -299,6 +300,38 @@ with TemporaryDirectory() as directory:
         assert result["text"].splitlines() == base + [
             f"{label} · sea-level climate at {lat}° latitude · {count}/24 accepted · peak {peak} kg/m² · no clock mapping"]
     assert results[-1]["text"].endswith(label + " · unsupported · No supported trials")
+
+with TemporaryDirectory() as directory:
+    # The model step shown to a visitor is one-based. Keep the provider's
+    # zero-based index and evidence intact, including an accepted dry step.
+    epoch = dict(unit="kg/m2", status="available", value=.25, validity="Sea-level scenario",
+                 latitudeDeg=-20, step=12, yearFraction=.5, yearSeconds=1000000,
+                 solarDeclinationDeg=-23.5, startK=250, waterKgM2=.25, pressurePa=90000)
+    unknown = dict(unit="kg/m2", status="unknown", value=None, none="Need a year")
+    good = [epoch, None, unknown, epoch,
+            dict(epoch, latitudeDeg=20, step=0, yearFraction=0, solarDeclinationDeg=0, value=0, waterKgM2=0),
+            dict(epoch, latitudeDeg=0, step=23, yearFraction=.99999, solarDeclinationDeg=90),
+            dict(unknown, status="unsupported", none="Carrier freezes")]
+    equator = dict(epoch, latitudeDeg=0)
+    bad = [dict(equator, unit="kg"), dict(equator, latitudeDeg=-10), dict(equator, latitudeDeg="0"),
+           dict(equator, step=11), dict(equator, step=12.5), dict(equator, step="12"),
+           dict(equator, step=24, yearFraction=1), dict(equator, step=-1, yearFraction=-.01),
+           dict(equator, yearSeconds=0), dict(equator, solarDeclinationDeg=-90.1),
+           dict(equator, solarDeclinationDeg="0"), dict(equator, pressurePa=0),
+           dict(equator, startK=-1), dict(equator, waterKgM2=.24), dict(equator, value=-.01),
+           dict(equator, value=False), dict(equator, none="Rejected"), dict(unknown, none=" ")]
+    for key in ("latitudeDeg", "step", "yearFraction", "yearSeconds", "solarDeclinationDeg",
+                "startK", "waterKgM2", "pressurePa"):
+        bad.append({k: v for k, v in equator.items() if k != key})
+        bad.append({**unknown, key: equator[key]})
+    label = "Epoch ice"
+    base, results = column_cases(directory, "bodies.column-epoch-ice", label, good, bad,
+                                 {0: " -15 90", 3: " -15 90", 4: " 15 -90", 5: " 4.9 0", 6: " 80 0"})
+    for result, step, lat, ice, declination in zip(results[:-1], [13, 1, 24], [-20, 20, 0],
+                                                  [.25, 0, .25], [-23.5, 0, 90], strict=True):
+        assert result["text"].splitlines() == base + [
+            f"{label} · model step {step}/24 at {lat}° latitude · {ice} kg/m² · solar declination {declination}°"]
+    assert results[-1]["text"].endswith(label + " · unsupported · Carrier freezes")
 
 # A cloud direction requires no solid surface or landing scene.
 events = script("seed 278\nclock set 0\nsite p7 column 30 S 90 E\n")

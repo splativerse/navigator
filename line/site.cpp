@@ -117,6 +117,25 @@ QString seasonalIceDescription(const QJsonObject& fact, const Coordinates& direc
         .arg(latitude).arg(accepted).arg(peak,0,'g',6);
 }
 
+QString epochIceDescription(const QJsonObject& fact, const Coordinates& direction) {
+    const auto latitude = 10 * std::round(direction.latitude / 10);
+    const double fraction = fact["yearFraction"].toDouble(-1);
+    const int step = fact["step"].toInt(-1);
+    const double declination = fact["solarDeclinationDeg"].toDouble(180);
+    const double ice = fact["value"].toDouble(-1);
+    const double water = fact["waterKgM2"].toDouble(-1);
+    if (fact.contains("none") || fact["latitudeDeg"] != latitude
+        || !(fraction >= 0 && fraction < 1) || step != std::floor(24 * fraction)
+        || !std::isfinite(declination) || std::abs(declination) > 90
+        || !std::isfinite(ice) || ice < 0 || !std::isfinite(water) || water < ice) return {};
+    for (const auto key : {"yearSeconds","startK","pressurePa"}) {
+        const double value = fact[key].toDouble();
+        if (!std::isfinite(value) || value <= 0) return {};
+    }
+    return QString("model step %1/24 at %2° latitude · %3 kg/m² · solar declination %4°")
+        .arg(step + 1).arg(latitude).arg(ice,0,'g',6).arg(declination,0,'g',6);
+}
+
 bool hasSheetData(const QJsonObject& fact) {
     for (const auto key : {"radiusRatio","thicknessRatio","detail","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
@@ -164,7 +183,7 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, const Coordinates& direction, bool directed,
                           QJsonObject& fields, QString& text) {
-    enum Shape { Scalar, Interval, Lift, Stock, Sheet, Seasonal };
+    enum Shape { Scalar, Interval, Lift, Stock, Sheet, Seasonal, Epoch };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
@@ -177,7 +196,8 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         {"ice-lift", "Ice saturation on lift", "", Lift},
         {"ice-stock", "Suspended ice estimate", "kg/m2", Stock},
         {"ice-sheet", "Ice sheet peak optical depth", "", Sheet},
-        {"seasonal-ice", "Seasonal ice trial", "kg/m2", Seasonal}
+        {"seasonal-ice", "Seasonal ice trial", "kg/m2", Seasonal},
+        {"epoch-ice", "Epoch ice", "kg/m2", Epoch}
     };
     QStringList lines;
     const bool noPressure = unavailable(point["bodies.column-pressure"].toObject());
@@ -189,6 +209,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         }
         const auto fact = point[key].toObject();
         const auto value = fact["value"];
+        const bool climate = field.shape == Seasonal || field.shape == Epoch;
         const auto error = "Invalid atmospheric observation or unit for " + key + ".";
         if (!fact["unit"].isString() || fact["unit"] != field.unit) return error;
         QString label;
@@ -198,12 +219,18 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             if (field.shape == Sheet && hasSheetData(fact)) return error;
             if (field.shape == Seasonal && (fact.contains("latitudeDeg") || fact.contains("pressurePa")
                                             || fact.contains("trials"))) return error;
+            if (field.shape == Epoch) {
+                if (fact["none"].toString().trimmed().isEmpty()) return error;
+                for (const auto name : {"latitudeDeg","step","yearFraction","yearSeconds","solarDeclinationDeg",
+                                        "startK","waterKgM2","pressurePa"})
+                    if (fact.contains(name)) return error;
+            }
             label = fact["status"].toString();
             if (field.name == "pressure") label += " · " + fact["none"].toString();
-            if (field.shape == Seasonal && directed) label += " · " + fact["none"].toString().simplified();
+            if (climate && directed) label += " · " + fact["none"].toString().simplified();
         } else if (fact["status"] != "available") return error;
-        else if (field.shape == Seasonal) {
-            label = seasonalIceDescription(fact, direction);
+        else if (climate) {
+            label = field.shape == Epoch ? epochIceDescription(fact, direction) : seasonalIceDescription(fact, direction);
             if (label.isEmpty()) return error;
         } else if (field.shape == Lift || field.shape == Sheet) {
             label = field.shape == Lift ? iceLiftDescription(fact) : iceSheetDescription(fact, direction);
@@ -219,10 +246,10 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             label = reading(fact);
         }
         fields[key] = fact;
-        // The seasonal trial has its own pressure. Keep its result or the
+        // The climate trials have their own pressure. Keep the result or the
         // reason a selected latitude failed even if the main column is missing.
         if (noPressure && field.name != "pressure" &&
-            !(field.shape == Seasonal && (directed || !unavailable(fact)))) continue;
+            !(climate && (directed || !unavailable(fact)))) continue;
         lines << field.label + " · " + label;
     }
     text = lines.join('\n');
