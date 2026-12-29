@@ -117,6 +117,34 @@ on a deep envelope leaves it unknown. The structured reply includes
 Inspecting the column preserves the last geographical site used by
 analysis tools. See the [bounded scenario](https://github.com/splativerse/splativerse/blob/main/programs/README.md#inspect-a-gas-envelope).
 
+**Haze optical depth** describes suspended particles independently of
+ice. Try this in a fresh seed 276 session. The first observation
+explains the missing input. The second shows zero aerosol depth.
+The third shows a layer 5–12 km above the pressure reference.
+
+```text
+site p1 column 20 30
+state p1.level-haze-fraction 0
+site p1 column
+state p1.level-haze-fraction 0.0001
+state p1.level-haze-extinction 2 m2/kg
+state p1.level-haze-base 5000 m
+state p1.level-haze-top 12000 m
+state p1.level-haze-red 0.5
+state p1.level-haze-green 0.75
+state p1.level-haze-blue 1
+site p1 column
+```
+
+For a positive depth, read `bodies.column-haze` in `details.column.fields`.
+The `haze` object gives the reference and body radii, base and top
+heights in metres, suspended mass fraction, mass per area in kg/m²,
+extinction in m²/kg and red, green and blue single-scattering albedos.
+Zero haze depth leaves other sources of extinction intact.
+An undirected column omits unavailable haze from its text. Add
+latitude and longitude to see the reason. The structured response
+retains unavailable readings. Older providers may omit the field.
+
 When the provider tests a rising parcel, **Ice saturation on lift** gives
 its assessment across nine pressure levels and the rise above the reference
 at the lowest pressure. `dry` means the stated water supply is zero.

@@ -157,7 +157,7 @@ assert "site BODY column" in next(iter(all_of(bad, "refused")))
 
 # Vary one optional observation by epoch. Start with no pressure, then
 # simulate a legacy provider and a provider with an explicit unknown.
-def column_cases(directory, key, label, good, bad, directions=None):
+def column_cases(directory, key, label, good, bad, directions=None, *, quiet_unknown=False):
     provider = Path(directory) / "sample"
     provider.with_suffix(".json").write_text(json.dumps(good + bad))
     provider.write_text(f"""#!/usr/bin/env python3
@@ -174,6 +174,7 @@ target.pop("bodies.column-ice-sheet", None)
 target.pop("bodies.column-seasonal-ice", None)
 target.pop("bodies.column-epoch-ice", None)
 target.pop("bodies.column-band-ice", None)
+target.pop("bodies.column-haze", None)
 if fact is not None: target[{key!r}] = fact
 print(json.dumps(reply))
 """)
@@ -189,7 +190,9 @@ print(json.dumps(reply))
     assert [d["column"]["fields"].get(key) for d in results] == good, (len(results), len(good), all_of(events, "refused"))
     assert len(results[0]["text"].splitlines()) == (2 if 0 in directions else 1)
     assert key not in results[1]["column"]["fields"] and (not label or label not in results[1]["text"])
-    if label:
+    if quiet_unknown:
+        assert results[2]["text"] == results[1]["text"]
+    elif label:
         assert results[2]["text"].endswith(label + " · unknown")
     else:
         assert all(r["text"] == results[1]["text"] for r in results[2:])
@@ -198,6 +201,33 @@ print(json.dumps(reply))
     if 0 in directions:
         assert results[0]["text"].splitlines()[-1] == results[3]["text"].splitlines()[-1]
     return results[1]["text"].splitlines(), results[3:]
+
+
+# An independent haze observation requires neither an ice profile nor a
+# geographical anchor. A missing provider, an unknown depth and zero differ.
+with TemporaryDirectory() as directory:
+    unknown = dict(status="unknown", unit="", value=None, none="Need a haze fraction")
+    clear = dict(status="available", unit="", value=0)
+    haze = dict(referenceM=64000000, bodyRadiusM=63900000, baseM=1000, topM=2000,
+                fraction=.0001, massKgM2=.01, extinctionM2Kg=16, albedo=[0, .1, 1])
+    layer = dict(clear, value=.16, haze=haze)
+    good = [unknown, None, unknown, unknown, clear, layer, dict(layer, haze=dict(haze, baseM=0))]
+    bad = [dict(unknown, none=" "), dict(unknown, haze=haze), dict(clear, haze=haze),
+           dict(clear, value=.1), dict(clear, value=-.1), dict(layer, unit="Pa"), dict(layer, none="Bad")]
+    for key in haze:
+        bad.append(dict(layer, haze={k: v for k, v in haze.items() if k != key}))
+    for change in (dict(referenceM=0), dict(bodyRadiusM=-1), dict(fraction=1.01), dict(fraction=0),
+                   dict(baseM=-10), dict(topM=1000), dict(baseM=3000), dict(massKgM2="1"),
+                   dict(extinctionM2Kg=0), dict(albedo=[0, 0]), dict(albedo=[1, 1.01, 0]),
+                   dict(albedo=[0, -.1, 1]), dict(albedo=[1, 1, "1"])):
+        bad.append(dict(layer, haze=dict(haze, **change)))
+    label = "Haze optical depth"
+    base, results = column_cases(directory, "bodies.column-haze", label, good, bad,
+                                 {0: " 0 0", 3: " 0 0", 6: " 80 0"}, quiet_unknown=True)
+    for result, value in zip(results, ["unknown · Need a haze fraction", "0",
+                                       "0.16 · 1000 to 2000 m above reference",
+                                       "0.16 · 0 to 2000 m above reference"], strict=True):
+        assert result["text"].splitlines() == base + [label + " · " + value]
 
 
 # Vary just the optional lift observation. Navigator preserves the provider's

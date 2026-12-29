@@ -164,6 +164,27 @@ QString iceOpticsDescription(const QJsonObject& fact) {
     return result;
 }
 
+QString hazeDescription(const QJsonObject& fact) {
+    const double depth = fact["value"].toDouble(-1);
+    if (!std::isfinite(depth) || depth < 0) return {};
+    if (depth == 0) return fact.contains("haze") ? QString{} : reading(fact);
+
+    const auto haze = fact["haze"].toObject();
+    for (const auto key : {"referenceM","bodyRadiusM","fraction","massKgM2","extinctionM2Kg"}) {
+        const double value = haze[key].toDouble();
+        if (!(std::isfinite(value) && value > 0)) return {};
+    }
+    const double base = haze["baseM"].toDouble(-1), top = haze["topM"].toDouble();
+    const auto albedo = haze["albedo"].toArray();
+    if (!(base >= 0 && top > base && std::isfinite(top)) || albedo.size() != 3 ||
+        haze["fraction"].toDouble() > 1) return {};
+    for (const auto channel : albedo) {
+        const double value = channel.toDouble(-1);
+        if (!(value >= 0 && value <= 1)) return {};
+    }
+    return reading(fact) + QString(" · %1 to %2 m above reference").arg(base,0,'g',6).arg(top,0,'g',6);
+}
+
 QString seasonalIceDescription(const QJsonObject& fact, const Coordinates& direction) {
     const auto positive = [](const QJsonValue& v) {
         return std::isfinite(v.toDouble()) && v.toDouble() > 0;
@@ -332,7 +353,7 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, const Coordinates& direction, bool directed,
                           QJsonObject& fields, QString& text) {
-    enum Shape { Scalar, Interval, Lift, Stock, Supply, Optics, Sheet, Seasonal, Epoch, Band };
+    enum Shape { Scalar, Interval, Lift, Stock, Supply, Optics, Sheet, Haze, Seasonal, Epoch, Band };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
@@ -349,7 +370,8 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         {"ice-sheet", "Ice sheet peak optical depth", "", Sheet},
         {"seasonal-ice", "Seasonal ice trial", "kg/m2", Seasonal},
         {"epoch-ice", "Epoch ice", "kg/m2", Epoch},
-        {"band-ice", "Source ice", "kg/m2", Band}
+        {"band-ice", "Source ice", "kg/m2", Band},
+        {"haze", "Haze optical depth", "", Haze}
     };
     QStringList lines;
     const bool noPressure = unavailable(point["bodies.column-pressure"].toObject());
@@ -362,14 +384,15 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         const auto fact = point[key].toObject();
         const auto value = fact["value"];
         const bool climate = field.shape == Seasonal || field.shape == Epoch;
-        const bool supplyOrOptics = field.shape == Supply || field.shape == Optics;
+        const bool suspended = field.shape == Supply || field.shape == Optics || field.shape == Haze;
         const auto error = "Invalid atmospheric observation or unit for " + key + ".";
         if (!fact["unit"].isString() || fact["unit"] != field.unit) return error;
         QString label;
         if (unavailable(fact)) {
             if (field.shape == Lift && fact.contains("levels")) return error;
             if (field.shape == Stock && fact.contains("cases")) return error;
-            if ((supplyOrOptics || field.shape == Sheet) && fact["none"].toString().trimmed().isEmpty()) return error;
+            if ((suspended || field.shape == Sheet) && fact["none"].toString().trimmed().isEmpty()) return error;
+            if (field.shape == Haze && fact.contains("haze")) return error;
             if (field.shape == Supply) {
                 for (const auto name : {"source","referenceM","parcel","band","otherIceKgM2"})
                     if (fact.contains(name)) return error;
@@ -386,12 +409,13 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             }
             label = fact["status"].toString();
             if (field.name == "pressure") label += " · " + fact["none"].toString();
-            if ((climate || supplyOrOptics || field.shape == Sheet) && directed)
+            if ((climate || suspended || field.shape == Sheet) && directed)
                 label += " · " + fact["none"].toString().simplified();
         } else if (fact["status"] != "available") return error;
-        else if (supplyOrOptics) {
+        else if (suspended) {
             if (fact.contains("none")) return error;
-            label = field.shape == Supply ? iceSupplyDescription(fact) : iceOpticsDescription(fact);
+            if (field.shape == Haze) label = hazeDescription(fact);
+            else label = field.shape == Supply ? iceSupplyDescription(fact) : iceOpticsDescription(fact);
             if (label.isEmpty()) return error;
         } else if (climate || field.shape == Band) {
             // A host selects the source latitude independently of this probe.
@@ -414,6 +438,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             label = reading(fact);
         }
         fields[key] = fact;
+        if (field.shape == Haze && !directed && unavailable(fact)) continue;
         // Preserve the full inventory for clients. Its summary already
         // appears beside the optical probe when a band is present.
         if (field.shape == Band) {
@@ -426,7 +451,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         }
         // Seasonal supply and optics can use the climate trials' own pressure.
         if (noPressure && field.name != "pressure" &&
-            !((climate || supplyOrOptics) && (directed || !unavailable(fact)))
+            !((climate || suspended) && (directed || !unavailable(fact)))
             && !(field.shape == Sheet && fact.contains("band"))) continue;
         lines << field.label + " · " + label;
     }
