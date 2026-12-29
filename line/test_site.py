@@ -154,6 +154,39 @@ assert ratio[0] == 0 and 7.33 < ratio[1] < 7.34
 bad = script("site p4 column within 100\n", code=1)
 assert "site BODY column" in next(iter(all_of(bad, "refused")))
 
+
+# Vary one optional observation by epoch. Start with no pressure, then
+# simulate a legacy provider and a provider with an explicit unknown.
+def column_cases(directory, key, label, good, bad):
+    provider = Path(directory) / "sample"
+    provider.with_suffix(".json").write_text(json.dumps(good + bad))
+    provider.write_text(f"""#!/usr/bin/env python3
+import json, subprocess, sys
+from pathlib import Path
+reply = json.loads(subprocess.check_output([{str(BODIES / "build/bin/sample")!r}, *sys.argv[1:]]))
+fact = json.loads(Path(__file__).with_suffix(".json").read_text())[int(reply["seconds"])]
+target = reply["targets"][0]
+target.pop("bodies.column-ice-lift", None)
+target.pop("bodies.column-ice-stock", None)
+target.pop("bodies.column-ice-sheet", None)
+if fact is not None: target[{key!r}] = fact
+print(json.dumps(reply))
+""")
+    provider.chmod(0o700)
+    events = script("seed 278\nclock set 0\nsite p7 column\n"
+                    "state p7.level-pressure 100000 Pa\nstate p7.level-radius 64000000 m\n"
+                    + "".join(f"clock set {i}\nsite p7 column\n" for i in range(1, len(good + bad))),
+                    "--sampler", provider, code=1)
+    results = [d for e in all_of(events, "entry") if "column" in (d := e.get("details", {}))]
+    assert [d["column"]["fields"].get(key) for d in results] == good
+    assert len(results[0]["text"].splitlines()) == 1
+    assert key not in results[1]["column"]["fields"] and label not in results[1]["text"]
+    assert results[2]["text"].endswith(label + " · unknown")
+    refused = all_of(events, "refused")
+    assert len(refused) == len(bad) and all(key in why for why in refused)
+    return results[1]["text"].splitlines(), results[3:]
+
+
 # Vary just the optional lift observation. Navigator preserves the provider's
 # classification and evidence, even with only one line of human-readable text.
 with TemporaryDirectory() as directory:
@@ -174,33 +207,48 @@ with TemporaryDirectory() as directory:
                    dict(riseM=[-1, 50]), dict(riseM=[50]), dict(temperatureK=[0, 200]),
                    dict(temperatureK=[200, 199]), dict(iceRatio=[-1, 1]), dict(iceRatio=[0, "1"])):
         bad.append(dict(lift, levels=levels[:4] + [dict(levels[4], **change)] + levels[5:]))
-    provider = Path(directory) / "sample"
-    provider.with_suffix(".json").write_text(json.dumps(good + bad))
-    provider.write_text(f"""#!/usr/bin/env python3
-import json, subprocess, sys
-from pathlib import Path
-reply = json.loads(subprocess.check_output([{str(BODIES / "build/bin/sample")!r}, *sys.argv[1:]]))
-fact = json.loads(Path(__file__).with_suffix(".json").read_text())[int(reply["seconds"])]
-target = reply["targets"][0]
-target.pop({key!r}, None)
-if fact is not None: target[{key!r}] = fact
-print(json.dumps(reply))
-""")
-    provider.chmod(0o700)
-    events = script("seed 278\nclock set 0\nsite p7 column\n"
-                    "state p7.level-pressure 100000 Pa\nstate p7.level-radius 64000000 m\n"
-                    + "".join(f"clock set {i}\nsite p7 column\n" for i in range(1, len(good + bad))),
-                    "--sampler", provider, code=1)
-    results = [d for e in all_of(events, "entry") if "column" in (d := e.get("details", {}))]
-    assert [d["column"]["fields"].get(key) for d in results] == good
-    assert len(results[0]["text"].splitlines()) == 1
-    assert key not in results[1]["column"]["fields"] and "Ice saturation on lift" not in results[1]["text"]
-    assert results[2]["text"].endswith("Ice saturation on lift · unknown")
-    for result, state in zip(results[3:], states, strict=True):
-        assert result["text"].splitlines() == results[1]["text"].splitlines() + [
+    base, results = column_cases(directory, key, "Ice saturation on lift", good, bad)
+    for result, state in zip(results, states, strict=True):
+        assert result["text"].splitlines() == base + [
             f"Ice saturation on lift · {state} · top 720 to 800 m above reference at 50000 Pa"]
-    refused = all_of(events, "refused")
-    assert len(refused) == len(bad) and all(key in why for why in refused)
+
+with TemporaryDirectory() as directory:
+    dry = dict(waterKgM2=0, vapourKgM2=0, iceKgM2=0, topK=205, startK=250, startMoleFraction=0)
+    wet = dict(waterKgM2=0.03, vapourKgM2=0.01, iceKgM2=0.02, topK=202, startK=240, startMoleFraction=0.002)
+    stock = dict(status="available", unit="kg/m2", value=[0, 0.02], cases=[dry, wet], validity="Trial")
+    unknown = dict(status="unknown", unit="kg/m2", value=None, none="Need a reference")
+    good = [unknown, None, unknown, stock, dict(stock, value=[0, 0], cases=[dry, dry]),
+            dict(stock, cases=[dry, dict(wet, iceKgM2=0.020000000001)])]
+    bad = [dict(stock, unit="kg"), dict(stock, value=[-1, 0.02]), dict(stock, value=[0.02, 0]),
+           dict(stock, cases=[dry]), dict(stock, cases=[wet, dry]), dict(unknown, cases=[]),
+           dict(stock, cases=[dict(dry, waterKgM2=1e-15), wet])]
+    for change in (dict(topK=0), dict(startK=-1), dict(startMoleFraction=1.1), dict(waterKgM2="0.03"),
+                   dict(vapourKgM2=-1), dict(iceKgM2=None), dict(waterKgM2=0.03000000001),
+                   dict(iceKgM2=0.02000000001, waterKgM2=0.03000000001)):
+        bad.append(dict(stock, cases=[dry, dict(wet, **change)]))
+    base, results = column_cases(directory, "bodies.column-ice-stock", "Suspended ice estimate", good, bad)
+    for result, high in zip(results, [0.02, 0, 0.02], strict=True):
+        assert result["text"].splitlines() == base + [f"Suspended ice estimate · 0 to {high} kg/m2"]
+
+with TemporaryDirectory() as directory:
+    unknown = dict(status="unknown", unit="", value=None, none="Need a reference")
+    clear = dict(status="available", unit="", value=0)
+    probe = dict(latitudeDeg=0, longitudeDeg=0, opticalDepth=0.25)
+    sheet = dict(clear, value=0.5, radiusRatio=1.01, driftRadPerSec=-0.01, phaseRad=-3.14,
+                 width=512, height=256, rgbaSha256="A3fe" * 16, probe=probe)
+    good = [unknown, None, unknown, clear, sheet, dict(sheet, probe=dict(probe, opticalDepth=0))]
+    bad = [dict(unknown, probe=probe), dict(clear, width=512), dict(clear, value=-1)]
+    for change in (dict(unit="m"), dict(value=0), dict(value="1"), dict(radiusRatio=0.99),
+                   dict(radiusRatio=2.1), dict(driftRadPerSec=-1.1), dict(phaseRad=3.15),
+                   dict(width=256), dict(height=512), dict(rgbaSha256="z"*64), dict(rgbaSha256="0"*63),
+                   dict(probe=None), dict(probe=dict(probe, latitudeDeg=1)), dict(probe=dict(probe, longitudeDeg=1)),
+                   dict(probe=dict(probe, opticalDepth=-0.1)), dict(probe=dict(probe, opticalDepth=0.51))):
+        bad.append(dict(sheet, **change))
+    label = "Ice sheet peak optical depth"
+    base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
+    assert results[0]["text"].splitlines() == base + [label + " · 0"]
+    for result, depth in zip(results[1:], [0.25, 0], strict=True):
+        assert result["text"].splitlines() == base + [f"{label} · 0.5 · probe at 0°N 0°E {depth}"]
 
 bad = script("site p4 3 2\nsite p12 91 2\nsite p12 1 2\n", "--sampler", "/nowhere/sample", code=1)
 assert not sites(bad)

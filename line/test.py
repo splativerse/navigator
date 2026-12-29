@@ -36,6 +36,7 @@ if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
     if os.path.exists("{folder}/epoch"): print("  view-sample\\n  restore-view TOKEN")
     if os.path.exists("{folder}/combined"): print("  scene-view FILE TOKEN")
     if os.path.exists("{folder}/rotating"):
+        print("  record ACTION")
         print("  epoch-focus REQUEST SERIAL BEFORE AFTER ID X Y Z R M U V W TURN LX LY LZ STRENGTH")
     if os.path.exists("{folder}/spheres"): print("  epoch-spheres REQUEST SERIAL BEFORE AFTER TOKEN")
     if os.path.exists("{folder}/preview"): print("  epoch-sun REQUEST SERIAL BEFORE AFTER X Y Z R G B INTENSITY AMBIENT RADIUS")

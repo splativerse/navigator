@@ -681,9 +681,12 @@ with TemporaryDirectory() as tmp:
         play_focus(host, client)
         until(lambda: len(changed(client.heard(), "motion")) >= 2, "no focus receipts")
         assert not all_of(client.heard(), "refused")
+        client.send("ray record stop")
+        until(lambda: '["record","stop"]' in host.read("ray.in"), "film could not stop during playback")
+        client.send("ray record start")
         client.send("clock frame world")
         client.send("survey")
-        until(lambda: len([s for s in all_of(client.heard(), "refused") if "clock pause" in s]) == 2,
+        until(lambda: len([s for s in all_of(client.heard(), "refused") if "clock pause" in s]) == 3,
               "preview allowed survey or frame switch")
         assert '["scene",' not in host.read("ray.in")
         client.send("clock pause")

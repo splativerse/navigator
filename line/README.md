@@ -124,9 +124,24 @@ cloud or precipitation.
 
 For the full profile, read `bodies.column-ice-lift` in `details.column.fields`.
 Each entry in `levels` has a pressure in `pressurePa` and lower and upper
-bounds in `riseM`, `temperatureK` and `iceRatio`. An unavailable observation
-explains why in `none`. If pressure itself is unavailable, the text shows
-only the pressure status and reason. Older providers can omit the lift field.
+bounds in `riseM`, `temperatureK` and `iceRatio`.
+
+**Suspended ice estimate** gives the predicted ice mass per square metre
+from the reference up to half its pressure. Read `bodies.column-ice-stock`
+for the two `cases` in order of increasing ice mass. Each case records
+the initial temperature and water mole fraction, the temperature at the
+top, and the split of total water between vapour and ice. Both trials
+assume that all ice stays in the rising parcel. The range shows how
+those two trials differ.
+
+**Ice sheet peak optical depth** gives the maximum across the provider's
+map. A positive peak also shows a probe at 0°N 0°E, where the optical
+depth can still be zero. Read `bodies.column-ice-sheet` for the map size,
+RGBA digest, radius ratio, angular drift, phase and probe.
+
+An unavailable observation explains why in `none`. If pressure itself
+is unavailable, the text shows only the pressure status and reason.
+Older providers can omit these observations.
 
 In the session, try `values p3 gas-scatter` after `seed 16` to see all
 three optical depths. Read a selected body's property with

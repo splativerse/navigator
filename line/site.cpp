@@ -3,7 +3,9 @@
 #include "session_storage.h"
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSet>
+#include <numbers>
 
 namespace {
 QString reading(const QJsonObject& fact) {
@@ -62,10 +64,53 @@ QString iceLiftDescription(const QJsonObject& fact) {
         .arg(rise[0].toDouble(),0,'g',6).arg(rise[1].toDouble(),0,'g',6).arg(top["pressurePa"].toDouble(),0,'g',6);
 }
 
+bool validIceStock(const QJsonArray& bounds, const QJsonArray& cases) {
+    if (bounds[0].toDouble() < 0 || cases.size() != 2) return false;
+    const auto agrees = [](double actual, double expected) {
+        return std::isfinite(actual) && std::abs(actual - expected) <= 1e-10 * expected;
+    };
+    for (qsizetype i = 0; i < cases.size(); ++i) {
+        const auto record = cases[i].toObject();
+        for (const auto key : {"waterKgM2","vapourKgM2","iceKgM2","topK","startK","startMoleFraction"}) {
+            const double value = record[key].toDouble(-1);
+            if (!std::isfinite(value) || value < 0) return false;
+        }
+        const double ice = record["iceKgM2"].toDouble();
+        if (record["topK"].toDouble() <= 0 || record["startK"].toDouble() <= 0
+            || record["startMoleFraction"].toDouble() > 1
+            || !agrees(ice, bounds[i].toDouble())
+            || !agrees(ice + record["vapourKgM2"].toDouble(), record["waterKgM2"].toDouble())) return false;
+    }
+    return true;
+}
+
+bool hasSheetData(const QJsonObject& fact) {
+    for (const auto key : {"radiusRatio","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
+        if (fact.contains(key)) return true;
+    return false;
+}
+
+QString iceSheetDescription(const QJsonObject& fact) {
+    const double peak = fact["value"].toDouble(-1);
+    if (!std::isfinite(peak) || peak < 0) return {};
+    if (peak == 0) return hasSheetData(fact) ? QString{} : reading(fact);
+
+    static const QRegularExpression digest("^[0-9a-fA-F]{64}\\z");
+    const auto inRange = [](const QJsonValue& value, double low, double high) {
+        return value.isDouble() && value.toDouble() >= low && value.toDouble() <= high;
+    };
+    const auto probe = fact["probe"].toObject();
+    if (!inRange(fact["radiusRatio"], 1, 2) || !inRange(fact["driftRadPerSec"], -1, 1)
+        || !inRange(fact["phaseRad"], -std::numbers::pi, std::numbers::pi)
+        || fact["width"] != 512 || fact["height"] != 256 || !digest.match(fact["rgbaSha256"].toString()).hasMatch()
+        || probe["latitudeDeg"] != 0 || probe["longitudeDeg"] != 0 || !inRange(probe["opticalDepth"], 0, peak)) return {};
+    return reading(fact) + QString(" · probe at 0°N 0°E %1").arg(probe["opticalDepth"].toDouble(),0,'g',6);
+}
+
 // A spherical atmospheric reference belongs to the body frame. No
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString& text) {
-    enum Shape { Scalar, Interval, Lift };
+    enum Shape { Scalar, Interval, Lift, Stock, Sheet };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
@@ -75,7 +120,9 @@ QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString
         {"water-pressure", "Water vapour partial pressure", "Pa", Interval},
         {"ice-equilibrium", "Equilibrium pressure over ice", "Pa", Interval},
         {"ice-ratio", "Ice saturation ratio", "", Interval},
-        {"ice-lift", "Ice saturation on lift", "", Lift}
+        {"ice-lift", "Ice saturation on lift", "", Lift},
+        {"ice-stock", "Suspended ice estimate", "kg/m2", Stock},
+        {"ice-sheet", "Ice sheet peak optical depth", "", Sheet}
     };
     QStringList lines;
     for (const auto& field : readings) {
@@ -91,15 +138,18 @@ QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString
         QString label;
         if (unavailable(fact)) {
             if (field.shape == Lift && fact.contains("levels")) return error;
+            if (field.shape == Stock && fact.contains("cases")) return error;
+            if (field.shape == Sheet && hasSheetData(fact)) return error;
             label = fact["status"].toString();
             if (field.name == "pressure") label += " · " + fact["none"].toString();
         } else if (fact["status"] != "available") return error;
-        else if (field.shape == Lift) {
-            label = iceLiftDescription(fact);
+        else if (field.shape == Lift || field.shape == Sheet) {
+            label = field.shape == Lift ? iceLiftDescription(fact) : iceSheetDescription(fact);
             if (label.isEmpty()) return error;
-        } else if (field.shape == Interval) {
+        } else if (field.shape == Interval || field.shape == Stock) {
             const auto bounds = value.toArray();
             if (!validInterval(bounds)) return error;
+            if (field.shape == Stock && !validIceStock(bounds, fact["cases"].toArray())) return error;
             label = QString("%1 to %2 %3").arg(bounds[0].toDouble(),0,'g',6)
                 .arg(bounds[1].toDouble(),0,'g',6).arg(field.unit).trimmed();
         } else {

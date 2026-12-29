@@ -1283,10 +1283,14 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
         // These requests can change the catalogue or start a renderer.
         // Check after command expansion so shortcuts get the same guard.
         static const QStringList blocked{"go","near","cross","seed","load","state","undo","sort","ray"};
+        // Finish an active film before pausing rebuilds the scene. A stop
+        // must never launch Ray in a browsing-only session.
+        const bool finishFilm = ray && ray->running() &&
+            (all == QStringList{"ray","record","stop"} || all == QStringList{"record","stop"});
         if (preview && all.first() == "survey")
             trouble = "Run clock pause to resolve the full scene before measuring it.";
-        else if (blocked.contains(all.first()) || (!find(all.first()) && Ray::knows(all.first())) ||
-            (all.first() == "clock" && (all.value(1) == "set" || all.value(1) == "step" || all.value(1) == "reset")))
+        else if (!finishFilm && (blocked.contains(all.first()) || (!find(all.first()) && Ray::knows(all.first())) ||
+            (all.first() == "clock" && (all.value(1) == "set" || all.value(1) == "step" || all.value(1) == "reset"))))
             trouble = "Run clock pause before changing systems, editing the graph, setting time or opening Ray.";
     }
     if (const auto* word = find(all[0]); word && trouble.isEmpty())
