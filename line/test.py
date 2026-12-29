@@ -144,7 +144,7 @@ for line in sys.stdin:
                 if os.path.exists("{folder}/wrong-turn"): sphere["turnDeg"] += 1
                 view.update(scene=scene, sceneSerial=serial, body=sphere["id"], bodyCenter=sphere["center"],
                             bodyRadius=sphere["radius"], metresPerUnit=scale,
-                            distant=dict(focusId=sphere["id"], spheres=[sphere], metresPerUnit=scale), **epoch)
+                            distant=dict(focusId=sphere["id"], focusSubmitted=True, spheres=[sphere], metresPerUnit=scale), **epoch)
             if preview and preview[0] == "epoch-focus":
                 assert preview[5] == sphere["id"] and preview[6:9] == sphere["center"]
                 assert preview[9:11] == [sphere["radius"], scale]

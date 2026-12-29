@@ -141,7 +141,7 @@ class Ray {
     static bool validCamera(const QJsonObject& camera);
     void sampledView(QJsonObject view);
     void restore(const QByteArray& view);
-    void open();
+    void open(bool orbitalJump = false);
     // Legacy renderers without goto ADDRESS [LANDING] report the ground
     // through a series of probes from below the reference surface.
     struct Landing { Goal::Spot at; double probe = 0, rough = 0; std::optional<double> surface = {}; bool sea = false; };

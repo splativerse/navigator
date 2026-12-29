@@ -324,6 +324,10 @@ void Ray::sampledView(QJsonObject view) {
         refused("No matching rendered camera. Ray kept the previous scene.");
         return finish("refused");
     }
+    // For a direct clock change in an orbital view, send the sampled
+    // lens and pose with the scene, before Ray can present its default view.
+    const bool orbitalJump = view["distant"].toObject()["focusSubmitted"].toBool() &&
+        active.epoch && next.clock.epoch && *active.epoch != *next.clock.epoch;
     // The new scene owns its physical epoch and terrain. timeSeconds and
     // paused are local track state, independent of the physical clock.
     // A full moving sphere receipt can exceed the camera token budget.
@@ -335,7 +339,7 @@ void Ray::sampledView(QJsonObject view) {
     if (radius.isDouble()) view["terrain"] = QJsonObject{{"referenceRadiusM",radius}};
     camera = QJsonDocument(view).toJson(QJsonDocument::Compact);
     transfer = Transfer::Opening;
-    open();
+    open(orbitalJump);
 }
 
 static QString viewToken(const QByteArray& view) {
@@ -378,15 +382,15 @@ void Ray::finish(const QString& how) {
     loads(end);
 }
 
-void Ray::open() {
+void Ray::open(bool orbitalJump) {
     const auto [file, to, stay, clock, datum] = std::exchange(next, {});
     landing.reset();
     begin(file,clock);
     if (stay && !was.isEmpty()) retry = file;
     if (!running()) start({}, {}, to.name);
-    else if (transfer == Transfer::Opening && focusCheck && knows("scene-view")) {
-        // The first submission already needs the transformed pose. The
-        // ready probe still waits for restoration, then verifies the focus.
+    else if (transfer == Transfer::Opening && (focusCheck || orbitalJump) && knows("scene-view")) {
+        // Wait for the first restored frame. An attached observer also
+        // needs a matching focus receipt before the new pose can be saved.
         transfer = Transfer::Restoring;
         write({"scene-view", scene, viewToken(std::exchange(camera, {}))});
         probe(false);

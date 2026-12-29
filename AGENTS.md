@@ -42,7 +42,10 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   providers. Compare origin and validity in the Session report with
   terminal details and run the application's `tests/ice_lift.py`.
   For envelope changes run the application's `tests/column_delivery.py`
-  and `./splat journey envelope`. Keep the global bulk radius separate
+  and `./splat journey envelope`. Run the `clock` test for both
+  `scene-view` and separate camera restores. Compare the transition with
+  the application's `tests/envelope_exposure.py` before relying on the
+  settled clips. Keep the global bulk radius separate
   from the radius of a particular pressure level.
   For shoreline evidence also run the application physical_contracts.py
   against the replacement sampler. Preserve the previous report on refusal.

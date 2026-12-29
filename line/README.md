@@ -960,6 +960,12 @@ Ray can apply it before drawing. The session still requires a restore
 receipt and a matching rendered view before saving. Older renderers
 receive the pose in a separate command after the scene opens.
 
+A direct clock jump also uses `scene-view` if the last rendered camera
+reports `distant.focusSubmitted` and both epochs are known. The pose stays
+in world coordinates. This lets Ray start with the chosen lens and
+decide whether the first frame can reuse the previous exposure. The
+new scene supplies its own physical clock, lighting and distant objects.
+
 After an edit, only a changed scene is reloaded. On the same ground,
 Navigator asks Ray for the last rendered camera with `view-sample`.
 The scene path and physical epoch must match. Once Ray accepts the

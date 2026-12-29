@@ -610,6 +610,28 @@ def frame_clock(seconds):
     return dict(clock(seconds), frame="focus", focusId="p3")
 
 
+# A direct change of epoch keeps the observer stationary. Submit its
+# camera with the new scene when supported, even without clock frame focus.
+with TemporaryDirectory() as tmp:
+    for combined in (True, False):
+        with viewer(Path(tmp) / str(combined), system="334", focus=True, combined=combined) as host:
+            client = Visitor(host.folder / "s", "jump")
+            client.send("clock set 0")
+            client.send("go p3 orbit")
+            loaded(client)
+            distant_live(host, client, 0)
+            client.send("clock set 87879.176")
+            loaded(client, 2)
+            commands = [json.loads(line) for line in host.read("ray.in").splitlines()]
+            changes = [c for c in commands if c[0] in ("scene-view", "scene", "restore-view")]
+            expected = ["scene-view"] if combined else ["scene", "restore-view"]
+            assert [c[0] for c in changes] == expected, changes
+            pose = json.loads(base64.urlsafe_b64decode(changes[-1][-1] + "==="))
+            assert pose["focalLengthMm"] == 48 and pose["exposureStops"] == -2.25
+            assert "epochSeconds" not in pose and "distant" not in pose
+            finish(host, client)
+
+
 with TemporaryDirectory() as tmp:
     # Use an actual generated distant sphere, including its quantized axis
     # and turn. The stand-in reads geometry from the scene, not the adapter.
