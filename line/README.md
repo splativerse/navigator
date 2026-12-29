@@ -775,6 +775,43 @@ omits unconfirmed shoreline measurements. To enable it, install Ray's
 `wind_fetch` beside Ray when using `splat`, or set
 `SPLATIVERSE_TERRAIN_PROBE` to its absolute path for `ray_line`.
 
+### Inspect exposure and potential drainage
+
+End a footprint command with `landscape` to request a terrain grid from
+the Bodies sampler. Use a positive radius. The optional filter precedes
+`landscape`. On a world with a partial sea, the terrain probe must support
+batched footprints. Try these commands in system 5158.
+
+```text
+site p3 22.6957669 -151.4135428 within 960 landscape
+site p3 22.6957669 -151.4135428 within 960 filter 8 landscape
+```
+
+Read the grid spacing separately from the filter width. Sky view is the
+fraction of upper sky visible to a horizontal receiver, weighted by the
+cosine of incidence. Primary incidence is the projected fraction of direct
+light from the main star at the session epoch, accounting for slope and
+the surveyed horizon. For zero incidence, the sampler can distinguish
+terrain shadow, a star below horizontal and a slope facing away.
+The calculation excludes atmospheric losses.
+
+The catchment area estimates how much of the grid could drain through
+the centre. A truncated catchment reaches the grid edge and may extend
+beyond it. Follow the potential route from the centre to a sea cell or
+the survey boundary. Spill depth gives the rise needed to fill a depression
+at the centre to its outlet. These estimates alone cannot establish
+whether any liquid is present.
+
+Run `tool site-report` for the north-up height map and horizon profile.
+The gold marker follows the primary at the sampled clock time. A chevron
+points above or below the chart when the star is outside its range.
+After changing the clock, repeat the `site` query for a new observation.
+
+The sampler receives `--with=landscape` only for this request. Check
+`sample.targets[0]["bodies.landscape-spacing"]` for grid support and
+the individual observations for units, methods and reasons an estimate
+is unavailable. Older samplers can still answer ordinary site requests.
+
 ### Compare the plants in a footprint
 
 With the optional biosphere providers installed, start `./splat 17305 --with biosphere`.

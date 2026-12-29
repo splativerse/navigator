@@ -837,6 +837,10 @@ def completes(folder):
         there = tab("go ")[1]
         assert "p12" in there and not {"star", "p4"} & set(there) and set(there) == set(worlds), there
         assert tab("go p12 c") == ("go p12 coast", []) and tab("go sta") == ("go sta", [])
+        assert tab("site p12 1 2 ") == ("site p12 1 2 within ", [])
+        assert tab("site p12 1 2 within 100 ")[1] == ["filter ", "landscape"]
+        assert tab("site p12 1 N 2 W within 100 filter 4 l") == ("site p12 1 N 2 W within 100 filter 4 landscape", [])
+        assert tab("site p12 1 2 within 0 ") == ("site p12 1 2 within 0 ", [])
         assert {"p4", "p12"} < set(tab("at p")[1]) and tab("at p12") == ("at p12", []) and tab("state p12.mas") == ("state p12.mass ", [])
         assert {"class", "mass", "water"} < set(tab("filter ")[1]) and tab("filter mass>1 wate")[0] == "filter mass>1 water"
         assert set(tab("filter class=")[1]) == {"class=G", "class=rock", "class=giant", "class=ice"} and tab("filter class!=r") == ("filter class!=rock", [])
@@ -904,7 +908,7 @@ def lists(folder):
         for what, asks in {"places": "go p12 ", "systems": "load ", "settings": "set ", "mappings": "set mapping ", "scenes": "scene ", "commands": "help "}.items():
             assert names("list " + what) == tab(asks) != [], f"list {what} and Tab differ"
         # A setting says what holds, also if nobody has chosen it.
-        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "off (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)"]
+        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "on (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)"]
         answer("set mode dark")
         assert answer("list settings")["details"]["rows"][0][1] == "dark" and answer("set mode none")["summary"] == "Mode: desktop"
         answer("set size 2")
@@ -1410,7 +1414,8 @@ def surfaces(folder):
             whole.type("state star.mass .6 sun")
             until(lambda: told()[-1]["regions"] == ["sea", "EF"], "a colder star does not change the regions", 20)
             whole.type("at p1")
-            assert not regions("p1", "p1 says nothing") and "no air" in told()[-1]["says"][0], told()[-1]
+            assert regions("p1", "p1 says nothing") and told()[-1]["layer"] == "relief", told()[-1]
+            assert any("no air" in reason for reason in told()[-1]["says"]), told()[-1]
         finally:
             one.close()
 

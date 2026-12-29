@@ -138,7 +138,14 @@ with TemporaryDirectory() as directory:
     provider = folder / "sample"
     provider.write_text("""#!/usr/bin/env python3
 import hashlib, json, sys
-frame, x, y, z, seconds, radius, *options, body = sys.argv[1:]
+args = sys.argv[1:]
+if args == ["--schema"]:
+    print("{}")
+    sys.exit()
+landscape = args[0] == "--with=landscape"
+if landscape: args.pop(0)
+frame, x, y, z, seconds, radius, *options, body = args
+assert frame == "site.point"
 settings = dict(word[2:].split("=",1) for word in options)
 rows = sys.stdin.buffer.readlines()
 anchor = json.loads(rows.pop())
@@ -173,6 +180,25 @@ if cell in (8, 9):
                 dict(members[3], form="pole", heightM=19)])
 if cell == 10: target["life.cover"] = dict(status="available", unit="1", value=[0,0], members=[])
 if cell == 11: target["life.cover"] = dict(status="unknown", value=None, none="No climate data")
+if landscape and cell != 13:
+    if cell == 18: sys.exit("sample [--register PROVIDER FORMS] --schema")
+    def field(name, unit, value):
+        target["bodies." + name] = dict(status="available", unit=unit, value=value)
+    field("landscape-spacing", "m", 20)
+    field("sky-view", "1", .81)
+    field("slope-incidence", "1", 0)
+    if cell == 12:
+        target["bodies.slope-incidence"]["primary"] = dict(visibility="terrain")
+    field("catchment-area", "m2", 800)
+    field("catchment-edge", "1", int(cell == 12))
+    field("drain-outlet", "", "boundary" if cell == 12 else "sea")
+    field("spill-depth", "m", 1.5 if cell == 12 else 0)
+    if cell == 14:
+        target["bodies.landscape-spacing"].update(status="unsupported", value=None, none="Grid too small")
+    if cell == 15: target["bodies.catchment-area"]["unit"] = "m"
+    if cell == 16: target["bodies.sky-view"]["value"] = 1.01
+    if cell == 17:
+        target["bodies.slope-incidence"].update(status="unsupported", value=None, none="Missing primary offset")
 print(json.dumps(reply))
 """)
     provider.chmod(0o700)
@@ -196,6 +222,32 @@ print(json.dumps(reply))
     assert "dominant" in unscaled and "m tall" not in unscaled
     assert "0 lineages" in empty and "dominant" not in empty
     assert "No climate data" in unknown and "0 lineages" not in unknown
+
+    events = script("site p12 1 N 2 W within 100\nsite p12 1 N 2 W within 100 landscape\n"
+                    + "".join(f"site p12 1 N 2 W within 100 filter {n} landscape\n" for n in (12,14,17)),
+                    "--sampler", provider)
+    plain, coast_grid, edge_grid, unsupported_grid, no_light = sites(events)
+    assert "bodies.landscape-spacing" not in point(plain)
+    assert coast_grid["sample"]["revision"] == plain["sample"]["revision"]
+    assert coast_grid["sample"]["resolutionM"] == 2 and edge_grid["sample"]["resolutionM"] == 12
+    assert point(unsupported_grid)["bodies.landscape-spacing"]["status"] == "unsupported"
+    assert point(no_light)["bodies.slope-incidence"]["none"] == "Missing primary offset"
+    plain, coast_text, edge_text, unsupported_text, partial = [d["text"] for e in all_of(events, "entry")
+        if "site" in (d := e.get("details", {}))]
+    assert "Landscape" not in plain
+    assert "grid 20 m · sky view 0.81 · primary incidence 0" in coast_text
+    assert "Potential drainage · catchment 800 m2 (interior) · outlet sea · spill depth 0 m" in coast_text
+    assert "(truncated) · outlet boundary · spill depth 1.5 m" in edge_text
+    assert "primary incidence 0 (blocked by terrain)" in edge_text
+    assert "Landscape · unsupported · Grid too small" in unsupported_text
+    assert "primary incidence unsupported" in partial and "catchment 800 m2" in partial
+    cases = ("landscape", "within 0 landscape", "within 100 landscape filter 12", "within 100 filter 13 landscape",
+             "within 100 filter 15 landscape", "within 100 filter 16 landscape", "within 100 filter 18 landscape")
+    bad = script("".join("site p12 1 2 " + tail + "\n" for tail in cases), "--sampler", provider, code=1)
+    assert not sites(bad)
+    for why, part in zip(all_of(bad, "refused"), ("positive", "positive", "within", "bodies.landscape-spacing",
+                                                  "bodies.catchment-area", "bodies.sky-view", "--with=landscape"), strict=True):
+        assert part in why, why
 
     with Whole(folder, "--neighborhood", BODIES / "build/bin/neighborhood") as host:
         client = Visitor(folder / "s", "one")

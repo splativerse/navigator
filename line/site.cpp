@@ -23,12 +23,16 @@ QSet<QString> sampleExtensions(const decltype(Line::sample)& sample) {
     return found;
 }
 
+bool unavailable(const QJsonObject& fact) {
+    static const QStringList absent{"unknown","missing","inapplicable","unsupported"};
+    return absent.contains(fact["status"].toString()) && fact["value"].isNull() && !fact["none"].toString().isEmpty();
+}
+
 bool validFlux(const QJsonObject& fact) {
     if (fact["unit"] != "W/m2") return false;
     if (fact["status"] == "available")
         return fact["value"].isDouble() && std::isfinite(fact["value"].toDouble()) && fact["value"].toDouble() >= 0;
-    static const QStringList absent{"unknown","missing","inapplicable","unsupported"};
-    return absent.contains(fact["status"].toString()) && fact["value"].isNull() && !fact["none"].toString().isEmpty();
+    return unavailable(fact);
 }
 
 QString pointDescription(const QJsonObject& point, const QJsonObject& evidence) {
@@ -90,6 +94,51 @@ QString footprint(const QJsonObject& fact, const QJsonObject& evidence, double r
     return {};
 }
 
+QString landscapeDescription(const QJsonObject& point, QString& text) {
+    const auto spacing = point["bodies.landscape-spacing"].toObject();
+    if (spacing.isEmpty())
+        return "The sample provider omitted bodies.landscape-spacing. Use a version supporting --with=landscape.";
+    if (unavailable(spacing)) {
+        text = "Landscape · " + spacing["status"].toString() + " · " + reading(spacing);
+        return {};
+    }
+    // Keep valid zeros distinct from unavailable estimates. Each complete
+    // observation, including the reason for any absence, stays in the sample.
+    QString error;
+    const auto show = [&](const QString& name, const QString& unit) -> QString {
+        const auto key = "bodies." + name;
+        const auto fact = point[key].toObject();
+        if (fact.isEmpty()) return "missing";
+        if (unavailable(fact)) return fact["status"].toString();
+        const auto value = fact["value"];
+        if (fact["status"] == "available" && fact["unit"] == unit) {
+            if (unit.isEmpty() && (value == "sea" || value == "boundary")) return value.toString();
+            const double v = value.toDouble(-1);
+            if (v >= 0 && std::isfinite(v)) {
+                if (name == "catchment-edge") {
+                    if (v == 1) return "truncated";
+                    if (v == 0) return "interior";
+                } else if (unit == "1" && v <= 1) return QString::number(v,'g',4);
+                else if ((unit == "m" || unit == "m2") && (v > 0 || name == "spill-depth")) return reading(fact);
+            }
+        }
+        error = "Invalid landscape estimate or unit for " + key + ".";
+        return {};
+    };
+    text = QString("Landscape · grid %1 · sky view %2 · primary incidence %3")
+        .arg(show("landscape-spacing","m"),show("sky-view","1"),show("slope-incidence","1"));
+    const auto incidence = point["bodies.slope-incidence"].toObject();
+    if (incidence["status"] == "available" && incidence["value"] == 0) {
+        const auto reason = incidence["primary"].toObject()["visibility"].toString();
+        if (reason == "below-horizontal") text += " (below horizontal)";
+        else if (reason == "terrain") text += " (blocked by terrain)";
+        else if (reason == "back-facing") text += " (slope faces away)";
+    }
+    text += QString("\nPotential drainage · catchment %1 (%2) · outlet %3 · spill depth %4")
+        .arg(show("catchment-area","m2"),show("catchment-edge","1"),show("drain-outlet",""),show("spill-depth","m"));
+    return error;
+}
+
 // The optional land provider ranks projected cover within each stratum.
 // A growth shape is a separate estimate. Some members have no passing stage.
 QString seasonalCover(const QJsonObject& point) {
@@ -136,13 +185,16 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     if (target->data["ground"].toObject()["value"] != "yes")
         return target->id + " has no known ground for a site inspection.";
     const auto within = words.indexOf("within",2);
+    const bool landscape = words.last() == "landscape";
+    if (landscape && within < 0) return "Landscape requires a positive radius. Use within METRES [filter METRES] landscape.";
     const auto at = Coordinates::read(words.mid(2,within < 0 ? -1 : within - 2).join(' '));
-    if (!at || at->orbit) return "Use site BODY LAT LON, optionally followed by within METRES [filter METRES].";
+    if (!at || at->orbit) return "Use site BODY LAT LON, optionally followed by within METRES [filter METRES] [landscape].";
     double radius = 0, filter = 2;
     if (within >= 0) {
-        const auto tail = words.mid(within + 1);
+        auto tail = words.mid(within + 1);
+        if (landscape) tail.removeLast();
         if (tail.size() == 3 && tail[1] == "filter") filter = tail[2].toDouble();
-        else if (tail.size() != 1) return "Use within METRES [filter METRES].";
+        else if (tail.size() != 1) return "Use within METRES [filter METRES] [landscape].";
         radius = tail.first().toDouble();
         if (!std::isfinite(radius) || radius <= 0 || !std::isfinite(filter) || filter <= 0)
             return "Radius and filter must be positive finite distances in metres.";
@@ -177,10 +229,13 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     QStringList arguments{anchor["id"].toString(), "0", "0", "0", QString::number(seconds,'g',17),
                           QString::number(radius,'g',17), "--reality=" + reality, "--revision=" + revision};
     if (discover) arguments << "--sources=irradiance";
+    if (landscape) arguments.prepend("--with=landscape");
     if (radius) arguments << "--resolution=" + QString::number(filter,'g',17);
     const auto reply = sample(arguments + requested,input);
     if (reply.code) {
         const auto error = QString::fromUtf8(reply.error).trimmed().left(400);
+        if (landscape && (error.contains("--with") || error.startsWith("sample [")))
+            return "Use a sample provider that supports --with=landscape. " + error;
         if (error.contains("--reality") || error.contains("--revision") || error.contains("--resolution"))
             return "Use a sample provider that supports --reality, --revision and --resolution. " + error;
         return "Cannot inspect this site. " + error;
@@ -206,6 +261,10 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     for (qsizetype i = 0; i < targets.size(); ++i)
         if (targets[i].toObject()["id"] != requested[i]) return "The point provider returned a different target.";
     const auto point = targets.takeAt(0).toObject();
+    QString terrain;
+    if (landscape) {
+        if (const auto why = landscapeDescription(point,terrain); !why.isEmpty()) return why;
+    }
     result["targets"] = QJsonArray{point};
     if (discover) {
         if (!result["sources"].isArray()) return "The point provider omitted the requested illumination sources.";
@@ -272,6 +331,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const auto map = cell["status"] == "available"
         ? QString("Map at centre only · %1 · %2 %3").arg(cell["layer"].toString(), cell["letters"].toString(), cell["words"].toString())
         : "Map unavailable · " + cell["none"].toString();
+    if (landscape) whole += '\n' + terrain;
     if (radius) whole += seasonalCover(point);
     answer.details["site"] = site;
     answer.open = true;
