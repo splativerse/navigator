@@ -157,7 +157,7 @@ assert "site BODY column" in next(iter(all_of(bad, "refused")))
 
 # Vary one optional observation by epoch. Start with no pressure, then
 # simulate a legacy provider and a provider with an explicit unknown.
-def column_cases(directory, key, label, good, bad, directions=None, *, quiet_unknown=False):
+def column_cases(directory, key, label, good, bad, directions=None, *, quiet_unknown=False, show_reason=False):
     provider = Path(directory) / "sample"
     provider.with_suffix(".json").write_text(json.dumps(good + bad))
     provider.write_text(f"""#!/usr/bin/env python3
@@ -166,6 +166,7 @@ from pathlib import Path
 reply = json.loads(subprocess.check_output([{str(BODIES / "build/bin/sample")!r}, *sys.argv[1:]]))
 fact = json.loads(Path(__file__).with_suffix(".json").read_text())[int(reply["seconds"])]
 target = reply["targets"][0]
+target.pop("bodies.column-molar-mass", None)
 target.pop("bodies.column-ice-lift", None)
 target.pop("bodies.column-ice-stock", None)
 target.pop("bodies.column-ice-supply", None)
@@ -186,12 +187,19 @@ print(json.dumps(reply))
                     + "state p7.level-pressure 100000 Pa\nstate p7.level-radius 64000000 m\n"
                     + "".join(query(i) for i in range(1, len(good + bad))),
                     "--sampler", provider, code=1)
-    results = [d for e in all_of(events, "entry") if "column" in (d := e.get("details", {}))]
+    # Navigator opens the same report the terminal prints.
+    entries = [e for e in all_of(events, "entry") if "column" in e.get("details", {})]
+    said = all_of(events, "said")
+    assert all(e["open"] and e["summary"] + "\n" + e["details"]["text"] in said for e in entries)
+    results = [e["details"] for e in entries]
     assert [d["column"]["fields"].get(key) for d in results] == good, (len(results), len(good), all_of(events, "refused"))
-    assert len(results[0]["text"].splitlines()) == (2 if 0 in directions else 1)
+    assert len(results[0]["text"].splitlines()) == (2 if 0 in directions or show_reason else 1)
     assert key not in results[1]["column"]["fields"] and (not label or label not in results[1]["text"])
     if quiet_unknown:
         assert results[2]["text"] == results[1]["text"]
+    elif show_reason:
+        for i in (0, 2):
+            assert results[i]["text"].endswith(label + " · unknown · " + good[i]["none"])
     elif label:
         assert results[2]["text"].endswith(label + " · unknown")
     else:
@@ -201,6 +209,30 @@ print(json.dumps(reply))
     if 0 in directions:
         assert results[0]["text"].splitlines()[-1] == results[3]["text"].splitlines()[-1]
     return results[1]["text"].splitlines(), results[3:]
+
+
+# A reader can copy the generated value into a stated control without
+# rounding it. The provider supplies the origin and limits of each reading.
+with TemporaryDirectory() as directory:
+    unknown = dict(status="unknown", unit="g/mol", value=None, none="No supported dry mixture")
+    derived = dict(status="available", unit="g/mol", value=28.013456789,
+                   origin="follows", validity="Initial dry mixture")
+    stated = dict(derived, origin="stated", validity="Supplied at this level")
+    vacuum = dict(unknown, status="inapplicable", none="No retained gas")
+    good = [dict(unknown, none="No pressure reference"), None, unknown, derived, stated, vacuum]
+    bad = [dict(derived, unit="kg/mol"), dict(derived, value=0), dict(stated, value=-1),
+           dict(derived, value="28"), dict(derived, origin="drawn"), dict(stated, validity=" "),
+           dict(derived, none="Missing"), dict(unknown, origin="follows"), dict(unknown, none=" "),
+           dict(unknown, value=28), dict(unknown, unit="")]
+    for key in ("origin", "validity"):
+        bad.append({k: v for k, v in derived.items() if k != key})
+    label = "Dry gas molar mass"
+    base, results = column_cases(directory, "bodies.column-molar-mass", label, good, bad,
+                                 {4: " 20 30"}, show_reason=True)
+    for result, value in zip(results, ["28.013456789 g/mol · derived · Initial dry mixture",
+                                       "28.013456789 g/mol · stated · Supplied at this level",
+                                       "inapplicable · No retained gas"], strict=True):
+        assert result["text"].splitlines() == base + [label + " · " + value]
 
 
 # An independent haze observation requires neither an ice profile nor a

@@ -3,6 +3,7 @@
 #include "session_storage.h"
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
@@ -359,7 +360,7 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, const Coordinates& direction, bool directed,
                           QJsonObject& fields, QString& text) {
-    enum Shape { Scalar, Interval, Lift, Stock, Supply, Optics, Sheet, Haze, Seasonal, Epoch, Band };
+    enum Shape { Scalar, MolarMass, Interval, Lift, Stock, Supply, Optics, Sheet, Haze, Seasonal, Epoch, Band };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
@@ -369,6 +370,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         {"water-pressure", "Water vapour partial pressure", "Pa", Interval},
         {"ice-equilibrium", "Equilibrium pressure over ice", "Pa", Interval},
         {"ice-ratio", "Ice saturation ratio", "", Interval},
+        {"molar-mass", "Dry gas molar mass", "g/mol", MolarMass},
         {"ice-lift", "Ice saturation on lift", "", Lift},
         {"ice-stock", "Suspended ice estimate", "kg/m2", Stock},
         {"ice-supply", "Modelled ice supply", "kg/m2", Supply},
@@ -395,6 +397,8 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         if (!fact["unit"].isString() || fact["unit"] != field.unit) return error;
         QString label;
         if (unavailable(fact)) {
+            if (field.shape == MolarMass && (fact.contains("origin") || fact["none"].toString().trimmed().isEmpty()))
+                return error;
             if (field.shape == Lift && fact.contains("levels")) return error;
             if (field.shape == Stock && fact.contains("cases")) return error;
             if ((suspended || field.shape == Sheet) && fact["none"].toString().trimmed().isEmpty()) return error;
@@ -414,10 +418,19 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
                     if (fact.contains(name)) return error;
             }
             label = fact["status"].toString();
-            if (field.name == "pressure") label += " · " + fact["none"].toString();
-            if ((climate || suspended || field.shape == Sheet) && directed)
+            if (field.name == "pressure" || field.shape == MolarMass ||
+                ((climate || suspended || field.shape == Sheet) && directed))
                 label += " · " + fact["none"].toString().simplified();
         } else if (fact["status"] != "available") return error;
+        else if (field.shape == MolarMass) {
+            const auto origin = fact["origin"].toString();
+            const auto validity = fact["validity"].toString().simplified();
+            if (fact.contains("none") || !std::isfinite(value.toDouble()) || value.toDouble() <= 0 ||
+                (origin != "follows" && origin != "stated") || validity.isEmpty()) return error;
+            // Keep enough digits to replay the derived value as an explicit input.
+            label = QString::number(value.toDouble(), 'g', QLocale::FloatingPointShortest)
+                + " " + field.unit + (origin == "follows" ? " · derived · " : " · stated · ") + validity;
+        }
         else if (suspended) {
             if (fact.contains("none")) return error;
             if (field.shape == Haze) label = hazeDescription(fact);
@@ -456,7 +469,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             continue;
         }
         // Seasonal supply and optics can use the climate trials' own pressure.
-        if (noPressure && field.name != "pressure" &&
+        if (noPressure && field.name != "pressure" && field.shape != MolarMass &&
             !((climate || suspended) && (directed || !unavailable(fact)))
             && !(field.shape == Sheet && fact.contains("band"))) continue;
         lines << field.label + " · " + label;

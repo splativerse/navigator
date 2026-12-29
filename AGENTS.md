@@ -34,6 +34,9 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
 - Resolve point irradiance through the sampler capability. Keep site
   reports usable without renderer scenes. Check explicit zero, missing
   values, invalid units and a legacy sampler with the site test.
+  For atmospheric readings keep `site BODY column` compatible with older
+  providers. Compare origin and validity in the Session report with
+  terminal details and run the application's `tests/ice_lift.py`.
   For shoreline evidence also run the application physical_contracts.py
   against the replacement sampler. Preserve the previous report on refusal.
   For suspended ice test both the inventory-only and adjusted levels formats.

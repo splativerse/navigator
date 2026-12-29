@@ -117,6 +117,25 @@ on a deep envelope leaves it unknown. The structured reply includes
 Inspecting the column preserves the last geographical site used by
 analysis tools. See the [bounded scenario](https://github.com/splativerse/splativerse/blob/main/programs/README.md#inspect-a-gas-envelope).
 
+**Dry gas molar mass** gives the mass of one mole of the dry gas in g/mol.
+Compare these readings in the terminal or Navigator's Session pane. The
+first uses the initial mixture at the ground reference. The second uses
+the same mass supplied explicitly at the same time.
+
+```text
+seed 276
+clock set 36000
+site p1 column
+state p1.level-molar-mass 28.0164 g/mol
+site p1 column
+```
+
+Read `details.column.fields["bodies.column-molar-mass"]`. The `origin`
+changes from `follows` to `stated`. The `validity` text explains where
+each value applies. A supplied pressure level needs its own molar mass.
+If the provider cannot determine one, the report shows the status and
+the reason from `none`. Older providers can omit this field entirely.
+
 **Haze optical depth** describes suspended particles independently of
 ice. Try this in a fresh seed 276 session. The first observation
 explains the missing input. The second shows zero aerosol depth.
