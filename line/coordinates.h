@@ -24,7 +24,7 @@ struct Coordinates {
         static const QRegularExpression number(R"(^[-+]?\.?\d)");
         return number.match(word).hasMatch();
     }
-    static std::optional<Coordinates> read(const QString& text, QString* why = nullptr) {
+    static std::optional<Coordinates> read(const QString& text, QString* why = nullptr, bool allowView = true) {
         const auto no = [&](const char* reason) { if (why) *why = reason; return std::nullopt; };
         static const QRegularExpression form(R"(^([-+]?(?:\d+\.?\d*|\.\d+))\s*°?\s*([NSEW]?)(?:\s*,\s*|\s+|(?<=[NSEW]))([-+]?(?:\d+\.?\d*|\.\d+))\s*°?\s*([NSEW]?)(?:\s+(\S+))?$)", QRegularExpression::CaseInsensitiveOption);
         const auto m = form.match(text.trimmed());
@@ -33,6 +33,7 @@ struct Coordinates {
         const bool bare = first.isEmpty() && second.isEmpty();
         if (!m.hasMatch() || first.isEmpty() != second.isEmpty() || (!bare && north(first) == north(second)) || (!bare && (m.captured(1) + m.captured(3)).contains(QRegularExpression("[-+]"))))
             return no("A place needs latitude and longitude, such as 31.5 N 14 W.");
+        if (!allowView && !more.isEmpty()) return no("Use just latitude and longitude.");
         if (!more.isEmpty() && !QString("orbit").startsWith(more) && !QString("surface").startsWith(more)) return no("Behind latitude and longitude there can be orbit, and nothing else.");
         const auto value = [&](int number, const QString& letter) { return m.captured(number).toDouble() * (letter == "S" || letter == "W" ? -1 : 1); };
         Coordinates s{value(1, first), value(3, second), !more.isEmpty() && QString("orbit").startsWith(more)};

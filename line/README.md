@@ -107,8 +107,11 @@ The visible layer of a gas envelope is an estimate at the body's
 reference radius. It supplies no local weather or surface pressure.
 
 Use `site p3 column` to inspect the current atmospheric reference.
-This works even without solid ground. The reference is spherical and
-has no selected latitude or longitude. A missing pressure or radius
+This works even without solid ground. To inspect optical depth along
+a particular direction, try `site p3 column 12 N 52 E`. The direction
+uses the rotating body's coordinates. In the structured response,
+`direction` gives degrees and `metres` holds a unit vector from the
+centre. The reference itself stays spherical. A missing pressure or radius
 on a deep envelope leaves it unknown. The structured reply includes
 `details.column.fields` with units, availability and provider evidence.
 Inspecting the column preserves the last geographical site used by
@@ -135,9 +138,13 @@ assume that all ice stays in the rising parcel. The range shows how
 those two trials differ.
 
 **Ice sheet peak optical depth** gives the maximum across the provider's
-map. A positive peak also shows a probe at 0°N 0°E, where the optical
-depth can still be zero. Read `bodies.column-ice-sheet` for the map size,
-RGBA digest, radius ratio, angular drift, phase and probe.
+coarse map. With a positive peak the probe reports the local vertical
+depth, which can still be zero. It defaults to 0°N 0°E. Read
+`bodies.column-ice-sheet` for the map size, RGBA digest, radius ratio,
+angular drift, phase and probe. An optional `thicknessRatio` is the
+full radial width in body radii. When present, `probe.resolvedDepth`
+includes the finer pattern identified by `detail`. The displayed contrast
+also depends on illumination, viewing angle and filtering.
 
 An unavailable observation explains why in `none`. If pressure itself
 is unavailable, the text shows only the pressure status and reason.

@@ -85,12 +85,12 @@ bool validIceStock(const QJsonArray& bounds, const QJsonArray& cases) {
 }
 
 bool hasSheetData(const QJsonObject& fact) {
-    for (const auto key : {"radiusRatio","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
+    for (const auto key : {"radiusRatio","thicknessRatio","detail","driftRadPerSec","phaseRad","width","height","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
 }
 
-QString iceSheetDescription(const QJsonObject& fact) {
+QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
     const double peak = fact["value"].toDouble(-1);
     if (!std::isfinite(peak) || peak < 0) return {};
     if (peak == 0) return hasSheetData(fact) ? QString{} : reading(fact);
@@ -103,13 +103,33 @@ QString iceSheetDescription(const QJsonObject& fact) {
     if (!inRange(fact["radiusRatio"], 1, 2) || !inRange(fact["driftRadPerSec"], -1, 1)
         || !inRange(fact["phaseRad"], -std::numbers::pi, std::numbers::pi)
         || fact["width"] != 512 || fact["height"] != 256 || !digest.match(fact["rgbaSha256"].toString()).hasMatch()
-        || probe["latitudeDeg"] != 0 || probe["longitudeDeg"] != 0 || !inRange(probe["opticalDepth"], 0, peak)) return {};
-    return reading(fact) + QString(" · probe at 0°N 0°E %1").arg(probe["opticalDepth"].toDouble(),0,'g',6);
+        || !inRange(probe["latitudeDeg"], -90, 90) || !inRange(probe["longitudeDeg"], -180, 180)
+        || std::abs(probe["latitudeDeg"].toDouble()-at.latitude) > 1e-7
+        || std::abs(std::remainder(probe["longitudeDeg"].toDouble()-at.longitude,360.)) > 1e-7
+        || !inRange(probe["opticalDepth"], 0, peak)) return {};
+    const QString where = at.latitude || at.longitude ? at.text() : QString("0°N 0°E");
+    auto result = reading(fact) + QString(" · probe at %1 %2").arg(where).arg(probe["opticalDepth"].toDouble(),0,'g',6);
+    if (fact.contains("detail") != probe.contains("resolvedDepth")) return {};
+    if (fact.contains("detail")) {
+        const auto fine = fact["detail"].toObject();
+        const int repeats = fine["repeats"].toInt();
+        if (!fact.contains("thicknessRatio") || repeats < 2 || repeats > 16384 || repeats % 2
+            || fine["width"].toInt() < 1 || fine["height"].toInt() < 1
+            || !digest.match(fine["rgbaSha256"].toString()).hasMatch()
+            || !inRange(probe["resolvedDepth"], 0, 2*probe["opticalDepth"].toDouble())) return {};
+        result += QString(" · with local detail %1").arg(probe["resolvedDepth"].toDouble(),0,'g',6);
+    }
+    if (fact.contains("thicknessRatio")) {
+        const double radius = fact["radiusRatio"].toDouble(), width = fact["thicknessRatio"].toDouble();
+        if (!(width > 0 && radius-width/2 > 1 && radius+width/2 <= 2)) return {};
+        result += QString(" · thickness %1 body radii").arg(width,0,'g',6);
+    }
+    return result;
 }
 
 // A spherical atmospheric reference belongs to the body frame. No
 // geographic anchor, landing site or map cell is implied by its radius.
-QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString& text) {
+QString columnDescription(const QJsonObject& point, const Coordinates& direction, QJsonObject& fields, QString& text) {
     enum Shape { Scalar, Interval, Lift, Stock, Sheet };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
@@ -144,7 +164,7 @@ QString columnDescription(const QJsonObject& point, QJsonObject& fields, QString
             if (field.name == "pressure") label += " · " + fact["none"].toString();
         } else if (fact["status"] != "available") return error;
         else if (field.shape == Lift || field.shape == Sheet) {
-            label = field.shape == Lift ? iceLiftDescription(fact) : iceSheetDescription(fact);
+            label = field.shape == Lift ? iceLiftDescription(fact) : iceSheetDescription(fact, direction);
             if (label.isEmpty()) return error;
         } else if (field.shape == Interval || field.shape == Stock) {
             const auto bounds = value.toArray();
@@ -325,7 +345,10 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     const auto* target = body(words.value(1));
     if (!target) return "Select a body in this system first.";
     const bool column = words.value(2) == "column";
-    if (column && words.size() != 3) return "Use site BODY column for the atmospheric reference.";
+    const bool directed = column && words.size() > 3;
+    const auto direction = directed ? Coordinates::read(words.mid(3).join(' '), nullptr, false) : std::optional{Coordinates{}};
+    if (!direction)
+        return "Use site BODY column [LAT LON] for the atmospheric reference.";
     if (!column && target->data["ground"].toObject()["value"] != "yes")
         return target->id + " has no known ground for a site inspection. Try site " + target->id + " column.";
     const auto within = words.indexOf("within",2);
@@ -371,7 +394,17 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
             if (body(id) && !requested.contains(id)) requested << id;
         }
     }
-    QStringList arguments{frame, "0", "0", "0", QString::number(seconds,'g',17),
+    // The body-frame vector encodes only a radial direction. No surface,
+    // local ground height or geographic anchor is needed on a gas envelope.
+    QJsonArray metres{0,0,0};
+    if (directed) {
+        const double lat = direction->latitude * std::numbers::pi / 180;
+        const double lon = direction->longitude * std::numbers::pi / 180;
+        metres = {std::sin(lon)*std::cos(lat), std::sin(lat), std::cos(lon)*std::cos(lat)};
+    }
+    QStringList arguments{frame};
+    for (const auto& value : metres) arguments << QString::number(value.toDouble(),'g',17);
+    arguments << QStringList{QString::number(seconds,'g',17),
                           QString::number(radius,'g',17), "--reality=" + reality, "--revision=" + revision};
     if (discover) arguments << "--sources=irradiance";
     if (landscape) arguments.prepend("--with=landscape");
@@ -391,7 +424,7 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
     if (result["reality"] != reality || result["revision"] != revision)
         return "The provider did not confirm this catalogue. Check sample support for --reality and --revision.";
     if (result["frame"] != frame || (!column && result["parent"] != target->id) ||
-        result["seconds"] != seconds || result["radius"] != radius || result["metres"].toArray() != QJsonArray{0,0,0} ||
+        result["seconds"] != seconds || result["radius"] != radius || result["metres"].toArray() != metres ||
         (radius ? result["resolutionM"] != filter : !result["resolutionM"].isNull()) ||
         targets.size() != requested.size())
         return "The provider did not confirm the requested site, time, radius and filter.";
@@ -401,7 +434,9 @@ QString Line::inspectSite(const QStringList& words, const QJsonObject& clock, QS
             return "The provider did not confirm the atmospheric host.";
         QJsonObject fields;
         QString text;
-        if (auto error = columnDescription(record, fields, text); !error.isEmpty()) return error;
+        if (auto error = columnDescription(record, *direction, fields, text); !error.isEmpty()) return error;
+        if (directed)
+            result["direction"] = QJsonObject{{"latitudeDeg",direction->latitude},{"longitudeDeg",direction->longitude}};
         result["fields"] = fields;
         result.remove("targets");
         result["system"] = QFileInfo(state.seed).fileName();

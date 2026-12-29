@@ -141,7 +141,7 @@ Line::Line() {
              if (w.size() == 2 && w[1] == "frame") return QStringList{"focus","translating","inertial","world"};
              return w.size() == 1 ? QStringList{"set","step","reset","play","pause","speed","frame"} : QStringList{};
          }},
-        {"site", "site BODY column | site BODY LAT LON [within METRES [filter METRES] [landscape]]", "Inspect the atmospheric reference with column, even on a body without ground. Inspect a point without moving Ray. Try site p12 31.5 N 14 W. Add within 100 to sample the center and four points 100 m away. The default terrain filter is 2 m. End a footprint with landscape for terrain exposure and potential drainage. Use survey for the ground below Ray's camera.", which,
+        {"site", "site BODY column [LAT LON] | site BODY LAT LON [within METRES [filter METRES] [landscape]]", "Use column to inspect an atmospheric reference, even without ground. Add latitude and longitude to probe the optical depth there. Inspect a point without moving Ray. Try site p12 31.5 N 14 W. Add within 100 to sample the center and four points 100 m away. The default terrain filter is 2 m. End a footprint with landscape for terrain exposure and potential drainage. Use survey for the ground below Ray's camera.", which,
          [](const QStringList&, QString&) -> QString { return "Wait for system startup to finish before inspecting a site."; },
          [](const QStringList& w, const QString&) {
              if (w.size() == 2) return QStringList{"column"};

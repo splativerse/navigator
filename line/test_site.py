@@ -178,7 +178,7 @@ print(json.dumps(reply))
                     + "".join(f"clock set {i}\nsite p7 column\n" for i in range(1, len(good + bad))),
                     "--sampler", provider, code=1)
     results = [d for e in all_of(events, "entry") if "column" in (d := e.get("details", {}))]
-    assert [d["column"]["fields"].get(key) for d in results] == good
+    assert [d["column"]["fields"].get(key) for d in results] == good, (len(results), len(good), all_of(events, "refused"))
     assert len(results[0]["text"].splitlines()) == 1
     assert key not in results[1]["column"]["fields"] and label not in results[1]["text"]
     assert results[2]["text"].endswith(label + " · unknown")
@@ -237,7 +237,16 @@ with TemporaryDirectory() as directory:
     sheet = dict(clear, value=0.5, radiusRatio=1.01, driftRadPerSec=-0.01, phaseRad=-3.14,
                  width=512, height=256, rgbaSha256="A3fe" * 16, probe=probe)
     good = [unknown, None, unknown, clear, sheet, dict(sheet, probe=dict(probe, opticalDepth=0))]
-    bad = [dict(unknown, probe=probe), dict(clear, width=512), dict(clear, value=-1)]
+    good.append(dict(sheet, thicknessRatio=0.001))
+    tile = dict(width=512, height=512, rgbaSha256="abcd"*16, repeats=128)
+    resolved = dict(good[-1], detail=tile, probe=dict(probe, resolvedDepth=0.4))
+    good.append(resolved)
+    bad = [dict(unknown, probe=probe), dict(clear, width=512), dict(clear, value=-1),
+           dict(clear, thicknessRatio=0.001), dict(sheet, thicknessRatio=0),
+           dict(sheet, thicknessRatio=-0.01), dict(sheet, thicknessRatio=0.03),
+           dict(sheet, radiusRatio=2, thicknessRatio=0.01), dict(resolved, probe=probe),
+           dict(resolved, detail=dict(tile, repeats=5)), dict(resolved, detail=dict(tile, width=0)),
+           dict(resolved, probe=dict(probe, resolvedDepth=0.51))]
     for change in (dict(unit="m"), dict(value=0), dict(value="1"), dict(radiusRatio=0.99),
                    dict(radiusRatio=2.1), dict(driftRadPerSec=-1.1), dict(phaseRad=3.15),
                    dict(width=256), dict(height=512), dict(rgbaSha256="z"*64), dict(rgbaSha256="0"*63),
@@ -247,8 +256,19 @@ with TemporaryDirectory() as directory:
     label = "Ice sheet peak optical depth"
     base, results = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
     assert results[0]["text"].splitlines() == base + [label + " · 0"]
-    for result, depth in zip(results[1:], [0.25, 0], strict=True):
+    assert "with local detail 0.4" in results[-1]["text"]
+    assert results[-2]["text"].endswith("thickness 0.001 body radii")
+    for result, depth in zip(results[1:-2], [0.25, 0], strict=True):
         assert result["text"].splitlines() == base + [f"{label} · 0.5 · probe at 0°N 0°E {depth}"]
+
+# A cloud direction requires no solid surface or landing scene.
+events = script("seed 278\nclock set 0\nsite p7 column 30 S 90 E\n")
+column, = [e["details"]["column"] for e in all_of(events, "entry") if "column" in e.get("details", {})]
+assert column["direction"] == {"latitudeDeg": -30, "longitudeDeg": 90}
+assert "anchor" not in column and not sites(events)
+assert all(abs(a-b) < 1e-12 for a,b in zip(column["metres"], [0.75**0.5,-0.5,0], strict=True))
+bad = script("site p4 column 91 0\nsite p4 column 0 0 orbit\nsite p4 column 0 0 surface\n", code=1)
+assert len(all_of(bad,"refused")) == 3
 
 bad = script("site p4 3 2\nsite p12 91 2\nsite p12 1 2\n", "--sampler", "/nowhere/sample", code=1)
 assert not sites(bad)
