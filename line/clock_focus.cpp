@@ -86,7 +86,8 @@ FocusFrame Line::previewFocus(const Line& sample) const {
     if (world.layer.requested()) {
         const auto& previous = previewBindings.layer.requested() ? previewBindings.layer : world.layer;
         if (!layer.available(sample.clock) || layer.veilOptics() != world.layer.veilOptics() ||
-            (previous.sheet.contains("detail") && layer.sheet.contains("detailReason"))) return {};
+            (previous.sheet.contains("detail") && layer.sheet.contains("detailReason")) ||
+            (previous.sheet.contains("taper") && layer.sheet.contains("taperReason"))) return {};
     }
     const FocusFrame frame{sample.previewBindings.focus[shown].toObject()};
     if (attached != shown || !ray || !ray->shows(world.file) || !frame.valid(shown,sample.clock) || !frame.hasLight() ||

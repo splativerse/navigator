@@ -305,7 +305,7 @@ QString regionalIceDescription(const QJsonObject& fact) {
 }
 
 bool hasSheetData(const QJsonObject& fact) {
-    for (const auto key : {"band","regional","radiusRatio","thicknessRatio","profile","detail","driftRadPerSec","phaseRad",
+    for (const auto key : {"band","regional","radiusRatio","thicknessRatio","profile","detail","taper","driftRadPerSec","phaseRad",
                            "upperDriftRadPerSec","upperPhaseRad","momentum","flow","width","height","precision","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
@@ -391,6 +391,12 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         result += source + QString(" · %1 kg/m²").arg(stock,0,'g',6);
     }
     if (fact.contains("detail") != probe.contains("resolvedDepth")) return {};
+    if (fact.contains("taper") || probe.contains("insetFraction") ||
+        probe.contains("baseRadiusRatio") || probe.contains("topRadiusRatio")) {
+        if (split || !fact.contains("detail") || !fact.contains("profile") ||
+            !inRange(fact["taper"], 0, .75) ||
+            !inRange(probe["insetFraction"], 0, fact["taper"].toDouble())) return {};
+    }
     if (probe.contains("lowerOpticalDepth") || probe.contains("upperOpticalDepth")) {
         if (!split || !inRange(probe["lowerOpticalDepth"], 0, peak)
             || !inRange(probe["upperOpticalDepth"], 0, peak)) return {};
@@ -413,6 +419,16 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         const auto profile = fact["profile"].toObject();
         if (!validSheetSpan(fact) || !validSheetProfile(profile)) return {};
         result += QString(" · profile thickness %1 body radii").arg(profile["thicknessRatio"].toDouble(),0,'g',6);
+        if (fact.contains("taper")) {
+            const double radius = profile["radiusRatio"].toDouble(), span = profile["thicknessRatio"].toDouble();
+            const double base = probe["baseRadiusRatio"].toDouble(), top = probe["topRadiusRatio"].toDouble();
+            const double inset = probe["insetFraction"].toDouble();
+            if (!(base >= radius-span/2 && top <= radius+span/2 && top > base) ||
+                std::abs((top-base) - span*(1-inset)) > 1e-12) return {};
+            result += QString(" · taper %1 · local inset %2 · base %3, top %4 body radii")
+                .arg(fact["taper"].toDouble(),0,'g',6).arg(inset,0,'g',6)
+                .arg(base,0,'g',10).arg(top,0,'g',10);
+        }
         if (split) {
             result += QString(" · lower drift %1 rad/s, phase %2 rad · upper drift %3 rad/s, phase %4 rad")
                 .arg(fact["driftRadPerSec"].toDouble(),0,'g',6).arg(fact["phaseRad"].toDouble(),0,'g',6)

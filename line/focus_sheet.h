@@ -10,6 +10,13 @@ struct FocusSheet {
     bool requested() const { return !sheet.isEmpty(); }
     bool available(SessionClock clock) const {
         if (!clock.matches(sheet) || sheet["status"] != "available") return false;
+        if (sheet.contains("taper")) {
+            const double amount = sheet["taper"].toDouble(-1);
+            if (!(amount >= 0 && amount <= .75) || sheet["actual"] != "sheet" ||
+                sheet["fractions"].toArray().size() != 4 || !sheet["detail"].isObject() ||
+                sheet.contains("upperDriftRadPerSec") || sheet.contains("flow") ||
+                sheet.contains("taperReason")) return false;
+        }
         if (sheet["actual"] == "omitted") return sheet["depth"] == 0.;
         return sheet["actual"] == "sheet" && sheet["depth"].toDouble() > 0 &&
             sheet["phaseRad"].isDouble() && sheet["flow"].isObject() == sheet["flowCoefficients"].isArray();
@@ -26,7 +33,7 @@ struct FocusSheet {
         if (sheet["actual"] == "omitted") return {{"sheet",QJsonValue::Null}};
         QJsonObject optics;
         for (auto k : {"picture","width","height","rgbaSha256","precision","radiusRatio","depth",
-                       "albedo","thicknessRatio","driftRadPerSec","upperDriftRadPerSec","fractions"})
+                       "albedo","thicknessRatio","driftRadPerSec","upperDriftRadPerSec","fractions","taper"})
             optics[k] = sheet[k];
         if (sheet.contains("detail")) {
             QJsonObject tile;
@@ -63,7 +70,7 @@ struct FocusSheet {
             if (sheet["actual"] == "omitted") return !body.contains("sheet");
             const auto shown = body["sheet"].toObject();
             if (shown["status"] != "loaded") return false;
-            for (auto k : {"width","height","rgbaSha256","precision","flow"})
+            for (auto k : {"width","height","rgbaSha256","precision","flow","taper"})
                 if (shown[k] != sheet[k]) return false;
             for (auto k : {"radiusRatio","depth","albedo",
                            "thicknessRatio","driftRadPerSec","upperDriftRadPerSec","fractions",

@@ -305,6 +305,15 @@ The sheet's top-level ratios describe the uniform fallback, which can
 span a different range. A clear probe can still report a profile for
 the layer elsewhere on the globe.
 
+For a profile with fine detail and a single wind, set
+`level-ice-taper` between zero and 0.75. The column reports the
+maximum fractional reduction in thickness as `taper` and the local
+reduction as `probe.insetFraction`. Read `probe.baseRadiusRatio` and
+`probe.topRadiusRatio` for the two resulting radii at the selected
+coordinates. Each bin keeps its share of the local optical depth.
+An explicit zero retains both original faces. Without this setting
+the sampler omits the three local measurements.
+
 By default all four intervals move together. If you also state
 `level-upper-east-wind` in m/s, the column shows the drift and phase of
 each half. In the sheet record, `driftRadPerSec` and `phaseRad` apply to
@@ -553,6 +562,9 @@ sheet contract, Navigator requests `--preview-sheet` for just that body
 and instant. With Ray's `epoch-sheet` capability the same `epoch-focus`
 request carries the new layer, light and rotation. The motion event
 includes the provider's `sheet` and Ray's completed `applied` view.
+When a profile uses taper, both records must agree on the amount,
+including zero. A renderer without `sheet-taper` can use the original
+profile. In that case Looks supplies `taperReason` on the sheet record.
 Compare the two at a [seasonal step](#inspect-regional-ice). A clear
 observation removes the layer. Missing supply, changed veil support
 or an unmatched receipt stops playback at the last confirmed sample.

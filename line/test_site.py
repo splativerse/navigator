@@ -542,6 +542,25 @@ with TemporaryDirectory() as directory:
     for result, depth in zip(results[1:-3], [0.25, 0], strict=True):
         assert result["text"].splitlines() == base + [f"{label} · 0.5 · probe at 0°N 0°E {depth}"]
 
+    # Use a separate session so the commands fit the foreground input queue.
+    local = dict(resolved["probe"], insetFraction=.15, baseRadiusRatio=1.010786875, topRadiusRatio=1.013336875)
+    tapered = dict(resolved, profile=profile, taper=.75, probe=local)
+    original = dict(local, insetFraction=0, baseRadiusRatio=1.0105, topRadiusRatio=1.0135)
+    good = [unknown, None, unknown, tapered, dict(tapered, taper=0, probe=original)]
+    bad = [dict(clear, taper=0), dict(unknown, taper=0), dict(split, taper=.75, probe=local)]
+    for key in ("taper", "detail", "profile"):
+        bad.append({k: v for k, v in tapered.items() if k != key})
+    for key in ("insetFraction", "baseRadiusRatio", "topRadiusRatio"):
+        bad.append(dict(tapered, probe={k: v for k, v in local.items() if k != key}))
+    for amount in ("0", -.1, .1, .76):
+        bad.append(dict(tapered, taper=amount))
+    for change in (dict(insetFraction=-.1), dict(insetFraction=.2), dict(baseRadiusRatio=1.01),
+                   dict(topRadiusRatio=1.014), dict(topRadiusRatio=1.0105)):
+        bad.append(dict(tapered, probe=dict(local, **change)))
+    _, (shaped, zero) = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
+    assert zero["text"].endswith("taper 0 · local inset 0 · base 1.0105, top 1.0135 body radii")
+    assert shaped["text"].endswith("taper 0.75 · local inset 0.15 · base 1.010786875, top 1.013336875 body radii")
+
     # Regional supply describes the supported area, without a single parcel.
     regional = dict(available=12, areaFraction=.42, step=9, centroidM=800)
     source = dict(status="available", unit="kg/m2", value=.02, referenceM=6100000,

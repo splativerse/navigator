@@ -24,7 +24,7 @@ int main() {
         layer.sheet["phaseRad"] = .01;
         layer.sheet["rgbaSha256"] = "base";
         layer.sheet["detail"] = QJsonObject{{"rgbaSha256","tile"},{"repeats",8}};
-        const auto optics = layer.update()["sheet"].toObject();
+        auto optics = layer.update()["sheet"].toObject();
         check(!optics.contains("status") && !optics.contains("epochSeconds") &&
               !optics.contains("phaseRad"), "provider state leaked into command");
         const auto receipt = [&](QString digest) {
@@ -36,6 +36,35 @@ int main() {
             return QJsonObject{{"epochSeconds",2.5},{"distant",QJsonObject{{"focusId","a"},{"spheres",QJsonArray{body}}}}};
         };
         check(layer.matches(receipt("tile")) && !layer.matches(receipt("old")), "detail check");
+        check(!optics.contains("taper"), "invented a taper");
+        layer.sheet["taper"] = 0;
+        check(!layer.available(time), "accepted taper without a profile");
+        layer.sheet["fractions"] = QJsonArray{.1,.2,.3,.4};
+        layer.sheet["thicknessRatio"] = .005;
+        optics = layer.update()["sheet"].toObject();
+        check(layer.available(time) && optics["taper"] == 0 && layer.matches(receipt("tile")), "lost zero taper");
+        const auto zero = receipt("tile");
+        layer.sheet.remove("taper");
+        check(!layer.matches(zero), "accepted unexpected zero taper");
+        optics = layer.update()["sheet"].toObject();
+        const auto absent = receipt("tile");
+        layer.sheet["taper"] = 0;
+        check(!layer.matches(absent), "accepted missing zero taper");
+        layer.sheet["taper"] = .75;
+        optics = layer.update()["sheet"].toObject();
+        check(layer.available(time) && optics["taper"] == .75 && layer.matches(receipt("tile")) &&
+              !layer.matches(zero), "taper mismatch");
+        for (auto key : {"detail","fractions"}) {
+            auto missing = layer;
+            missing.sheet.remove(key);
+            check(!missing.available(time), "accepted incomplete taper");
+        }
+        layer.sheet["upperDriftRadPerSec"] = 0;
+        check(!layer.available(time), "accepted taper with a stationary upper layer");
+        layer.sheet.remove("upperDriftRadPerSec");
+        layer.sheet["taper"] = .76;
+        check(!layer.available(time), "accepted excess taper");
+        layer.sheet["taper"] = .75;
         layer.sheet["rgbaSha256"] = "new";
         check(!layer.matches(receipt("tile")), "old base map accepted");
     }
