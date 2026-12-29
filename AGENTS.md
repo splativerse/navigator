@@ -56,4 +56,7 @@ Check crossing and survey changes in line/test.py, then use the application
 journey exploration for a live restart. Allow browsing independently of
 Follow Ray. Use canCross for availability and passage.host for the committed
 route. Require a renderer-confirmed stop before saving. Keep measurement
-in Ray and label graph facts separately in the survey.
+in Ray and label graph facts separately in the survey. Check the nearest
+placement and the camera region separately with the application's
+`revisit --walk-regions` journey. Preserve incomplete results and support
+older Ray versions without a neighbourhood search.

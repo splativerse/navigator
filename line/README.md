@@ -1049,23 +1049,30 @@ and remembers 256 large assets for reuse across scene changes. Identical
 immutable files share disk blocks where hard links are available. Previous
 scene files remain readable until exit, including after an index eviction.
 
-When Ray has a regional surface stream, **Surface entities** identifies
-the nearest supported placement in the camera's current level-zero
-region. Ray ranks accepted placements by nominal X/Z separation from the
-point below the camera. A closer neighbour across the region boundary
-can be missed. Aiming at an object does not select it for the survey.
-The 100 m terrain samples are independent of this search.
+When Ray supplies accepted surface placements, **Surface entities** shows
+the closest one found below the observer. Expand another group to compare
+a plant or fragment with its neighbours. Heights, phase, dimensions,
+lineage and parent IDs come from the provider. A record can be hidden by
+terrain or vegetation. Pointing at an object does not select it here.
 
-Read `survey.terrain.surfaceStream.nearest` for the entity ID, provider
-revision, chart location, ground height, turn and available properties.
-A plant can report a parent, lineage, form, morphology, stratum and height.
-For example, a tuft with `morphology` set to `flowering-herb` has a
-visible blossom. The label describes the shape chosen by the provider.
-A fragment
-can report material, phase, layer, dimensions and burial depth. A missing
-`nearest` can mean the current region is unavailable, it has zero accepted
-placements or the provider supplied no entity details. The report distinguishes
-these cases. A scene without a stream still yields a terrain survey.
+Read `survey.terrain.surfaceStream.nearby` in the event log. Ray checks
+loaded, full-detail regions within 16 nominal chart metres. This radius
+is independent of the five terrain probes. Distances measure separation
+along the unfolded charts and ignore height. They can differ from ground
+distances. Each result identifies the region that owns its coordinates.
+`groups` holds the closest accepted entity per provider label and
+revision. `nearest` is the first of those results.
+
+Check `complete` before concluding that a group is absent. A missing
+page, unavailable measurements, a cube corner or more than 16 groups
+can leave the search incomplete. The report shows how many regions Ray
+could inspect. The search never starts a generation job. Even a complete
+search describes only accepted placements within the disk.
+
+**Camera region** shows counts and a digest for the single region below
+the camera. Its own `surfaceStream.nearest` can differ from the closest
+entity across the boundary. Older renderers supply only this local
+result. A scene without a stream still yields a terrain survey.
 
 Surveying requires a matching body in the current system. Return to that
 system if browsing elsewhere. Missing terrain, a changed scene, a timeout

@@ -1626,6 +1626,26 @@ def survey(folder):
         assert "water · solid · chip · 0.003 m long" in summary
         assert "frozen-sea" in html and "0.001 m" in html and "Burial</td><td>0 m" in html
         assert "Parent</td>" not in html and "Nominal X, Z" not in html
+        # The closest entity belongs to an adjacent chart. A legacy
+        # region result must never override a bounded search or its gaps.
+        adjacent = dict(fragment, home=[1,19,40], distanceNominalM=.34)
+        here = dict(plant, home=[1,20,40], distanceNominalM=2)
+        query = dict(complete=True, radiusNominalM=16, required=2, searched=2,
+                     nearest=adjacent, groups=[adjacent, here])
+        summary, html = inspect_region(support="rooted", accepted=1, nearest=plant, nearby=query)
+        assert "0.34 m on the chart" in summary and "chip-2" in summary and "shoot-1" not in summary
+        assert "2 of 2" in html and "16.00 m" in html and "Neighbouring regions are excluded" not in html
+        assert html.count("<details>") == 1 and "&lt;script&gt;" in html
+        assert "shoot-1" in html and "[1,19,40]" in html and "[1,20,40]" in html
+        summary, html = inspect_region(accepted=0, nearby=dict(query, complete=False, searched=1))
+        assert "Closest found" in summary and "Incomplete search" in summary and "1 of 2" in html
+        summary, html = inspect_region(accepted=1, nearest=plant, nearby=dict(query, groupsOmitted=3))
+        assert "Incomplete search" in summary and "3 additional groups omitted" in html
+        empty = dict(query, groups=[], nearest=None)
+        summary, html = inspect_region(accepted=1, nearest=plant, nearby=empty)
+        assert "No accepted placements within 16.00 m" in summary and "shoot-1" not in html
+        summary, html = inspect_region(accepted=1, nearest=plant, nearby=dict(empty, cubeVertex=True))
+        assert "Incomplete search" in summary and "cube corner" in html and "shoot-1" not in html
         assert "No supported entities" in inspect_region(support="ground", accepted=0, supplied=4)[0]
         assert "details unavailable" in inspect_region(support="ground", accepted=2)[0]
         assert "Current region unavailable" in inspect_region(support="rooted", failures=1)[0]

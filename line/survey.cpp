@@ -31,61 +31,118 @@ QString tableRow(const QStringList& cells) {
     return row+"</tr>";
 }
 
-// The stream describes accepted placements. Only Ray knows which region
-// contains the camera and which placement is closest within that region.
+// Ray resolves identity and rank. Keep the observer's page counts separate
+// from records that may belong to an adjacent page.
 struct RegionalObservation {
     QString summary;
+    QString entities;
     QString rows;
 };
+
+QString placementName(const QJsonObject& record) {
+    const auto properties = record["properties"].toObject();
+    QStringList parts;
+    for (auto key : {"form","morphology","stratum","material","phase","layer"})
+        if (const auto text = properties[key].toString(); !text.isEmpty()) parts << text;
+    if (properties["heightM"].isDouble()) parts << valueText(properties["heightM"],4) + " m tall";
+    if (properties["majorM"].isDouble()) parts << valueText(properties["majorM"],4) + " m long";
+    parts << record["id"].toString();
+    return parts.join(" · ");
+}
+
+QString placementRows(const QJsonObject& record) {
+    const auto id = record["id"].toString();
+    const auto properties = record["properties"].toObject();
+    QString rows;
+    const auto field = [&](const QString& name, const QJsonValue& value, const QString& unit = {}) {
+        if (value.isDouble() || (unit.isEmpty() && !value.toString().isEmpty()))
+            rows += tableRow({name,valueText(value,7) + unit});
+    };
+    if (const auto owner = record["home"].toArray(); owner.size()==3)
+        rows += tableRow({"Entity region (face, X, Z)",valueText(owner)});
+    field("Chart distance",record["distanceNominalM"]," m");
+    field("Entity",id);
+    field("Parent",record["parentId"]);
+    field("Lineage",properties["lineageId"]);
+    field("Form",properties["form"]);
+    field("Morphology",properties["morphology"]);
+    field("Stratum",properties["stratum"]);
+    field("Height",properties["heightM"]," m");
+    field("Material",properties["material"]);
+    field("Phase",properties["phase"]);
+    field("Layer",properties["layer"]);
+    field("Major axis",properties["majorM"]," m");
+    field("Minor axis",properties["minorM"]," m");
+    field("Thickness",properties["thicknessM"]," m");
+    field("Burial",properties["burialM"]," m");
+    const auto at = record["nominalXZ"].toArray();
+    if (at.size()==2 && at[0].isDouble() && at[1].isDouble())
+        rows += tableRow({"Nominal X, Z",valueText(at[0],7)+", "+valueText(at[1],7)});
+    field("Ground",record["groundM"]," m");
+    field("Turn",record["turnDeg"],"°");
+    field("Provider revision",record["revision"]);
+    return "<section><table><tr><th>Property<th>Value</tr>" + rows + "</table></section>";
+}
 
 RegionalObservation observeRegion(const QJsonObject& stream) {
     if (stream.isEmpty()) return {};
     RegionalObservation result;
-    const auto nearest = stream["nearest"].toObject();
-    const auto properties = nearest["properties"].toObject();
-    const auto field = [&](const QString& name, const QJsonValue& value, const QString& unit = {}) {
-        if (value.isDouble() || (unit.isEmpty() && !value.toString().isEmpty()))
-            result.rows += tableRow({name,valueText(value,7) + unit});
-    };
+    const auto nearby = stream["nearby"].toObject();
+    const bool bounded = stream.contains("nearby");
+    const auto nearest = (bounded ? nearby : stream)["nearest"].toObject();
     const auto id = nearest["id"].toString();
-    if (!id.isEmpty()) {
-        // The same summary goes to a terminal. Keep provider strings on one
-        // line, without terminal escapes. Preserve originals in the JSON event.
-        QStringList parts{"Nearest in current region"};
-        for (auto key : {"form","morphology","stratum","material","phase","layer"})
-            if (const auto text = properties[key].toString(); !text.isEmpty()) parts << text;
-        if (properties["heightM"].isDouble()) parts << valueText(properties["heightM"],4) + " m tall";
-        if (properties["majorM"].isDouble()) parts << valueText(properties["majorM"],4) + " m long";
-        parts << id;
-        result.summary = parts.join(" · ");
-        for (auto& ch : result.summary) if (!ch.isPrint()) ch = QChar::ReplacementCharacter;
-        field("Entity",id);
-        field("Parent",nearest["parentId"]);
-        field("Lineage",properties["lineageId"]);
-        field("Form",properties["form"]);
-        field("Morphology",properties["morphology"]);
-        field("Stratum",properties["stratum"]);
-        field("Height",properties["heightM"]," m");
-        field("Material",properties["material"]);
-        field("Phase",properties["phase"]);
-        field("Layer",properties["layer"]);
-        field("Major axis",properties["majorM"]," m");
-        field("Minor axis",properties["minorM"]," m");
-        field("Thickness",properties["thicknessM"]," m");
-        field("Burial",properties["burialM"]," m");
-        const auto at = nearest["nominalXZ"].toArray();
-        if (at.size()==2 && at[0].isDouble() && at[1].isDouble())
-            result.rows += tableRow({"Nominal X, Z",valueText(at[0],7)+", "+valueText(at[1],7)});
-        field("Ground",nearest["groundM"]," m");
-        field("Turn",nearest["turnDeg"],"°");
-        field("Provider revision",nearest["revision"]);
-    } else if (stream["accepted"] == 0) {
-        result.summary = "No supported entities in the current region.";
-    } else if (stream["accepted"].isDouble()) {
-        result.summary = "Nearest entity details unavailable for this region.";
+    if (bounded) {
+        const auto radius = nearby["radiusNominalM"].toDouble();
+        const auto searched = nearby["searched"].toInt();
+        const auto required = nearby["required"].toInt();
+        const auto omitted = nearby["groupsOmitted"].toInt();
+        const bool vertex = nearby["cubeVertex"].toBool();
+        const bool complete = nearby["complete"].toBool() && required>0 && searched==required
+                              && radius>0 && !vertex && !omitted;
+        const auto scope = radius>0 ? " within " + metres(radius) + " on the chart" : QString();
+        if (!id.isEmpty()) {
+            result.summary = complete ? "Nearest" : "Closest found";
+            if (nearest["distanceNominalM"].isDouble())
+                result.summary += " · " + metres(nearest["distanceNominalM"].toDouble()) + " on the chart";
+            result.summary += " · " + placementName(nearest);
+        } else {
+            result.summary = complete ? "No accepted placements" + scope + "." : "No placements confirmed.";
+        }
+        if (!complete) result.summary += " · Incomplete search";
+        auto coverage = QString("Ray searched %1 of %2 level-zero regions%3.").arg(searched).arg(required).arg(scope);
+        if (vertex) coverage += " The search crosses a cube corner.";
+        if (omitted>0) coverage += QString(" %1 additional groups omitted.").arg(omitted);
+        if (searched<required || vertex) coverage += " The closest placement may be missing.";
+        result.entities = "<p>" + coverage + " Distance is measured from the camera footprint in nominal chart "
+                          "coordinates. It excludes height. Accepted placements may be hidden from view.</p>";
+        if (!id.isEmpty()) result.entities += placementRows(nearest);
+        QString others;
+        for (const auto& item : nearby["groups"].toArray()) {
+            const auto record = item.toObject();
+            const auto key = record["id"].toString();
+            if (key.isEmpty() || key==id) continue;
+            const auto distance = record["distanceNominalM"];
+            const auto prefix = distance.isDouble() ? metres(distance.toDouble()) + " · " : QString();
+            others += "<details><summary>" + prefix + placementName(record).toHtmlEscaped() +
+                      "</summary>" + placementRows(record) + "</details>";
+        }
+        if (!others.isEmpty())
+            result.entities += "<h2>Other nearby groups</h2><p>Expand a row to inspect the closest "
+                               "placement found for that group.</p>" + others;
     } else {
-        result.summary = "Current region unavailable. Survey again once the ground loads.";
+        if (!id.isEmpty()) result.summary = "Nearest in current region · " + placementName(nearest);
+        else if (stream["accepted"] == 0) result.summary = "No supported entities in the current region.";
+        else if (stream["accepted"].isDouble()) result.summary = "Nearest entity details unavailable for this region.";
+        else result.summary = "Current region unavailable. Survey again once the ground loads.";
+        result.entities = "<p>Ray searched only the current level-zero region in nominal X and Z. "
+                          "Neighbouring regions are excluded.</p>";
+        if (!id.isEmpty()) result.entities += placementRows(nearest);
     }
+    // The summary is shared with terminals. Preserve raw values only in the JSON event.
+    for (auto& ch : result.summary) if (!ch.isPrint()) ch = QChar::ReplacementCharacter;
+    const auto field = [&](const QString& name, const QJsonValue& value) {
+        if (value.isDouble() || !value.toString().isEmpty()) result.rows += tableRow({name,valueText(value,7)});
+    };
     field("Support",stream["support"]);
     const auto home = stream["home"].toArray();
     if (home.size()==3) result.rows += tableRow({"Region (face, X, Z)",valueText(home)});
@@ -107,7 +164,9 @@ body{margin:auto;max-width:54rem;padding:1em 4%;background:#101f2c;color:#e9eee9
 h1,h2{font-weight:500;color:#ffd58d;margin-bottom:.3em}h2{font-size:1.25em;margin-top:1.7em}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:.35em .45em;border-bottom:1px solid #395368;overflow-wrap:anywhere}
-th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap:anywhere}section{overflow-x:auto}
+th{color:#a6d9df;white-space:nowrap}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap:anywhere}section{overflow-x:auto}
+.planet td:nth-child(3){white-space:nowrap}
+summary{color:#a6d9df;cursor:pointer;overflow-wrap:anywhere;padding:.45em 0}details{border-bottom:1px solid #395368}
 </style></head><body><h1>Field report · )");
     html += report["body"].toString().toHtmlEscaped()+"</h1>";
     html += QString("<p>System %1 · %2<br>%3° latitude · %4° longitude · %5 camera height</p>")
@@ -156,12 +215,9 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
                  map["id"].toString().toHtmlEscaped());
     }
     if (!region.summary.isEmpty()) {
-        html += "<h2>Surface entities</h2><p>" + region.summary.toHtmlEscaped() + "</p>"
-                "<p>Ray compares nominal chart X and Z below the camera with accepted placements in "
-                "the current level-zero region. Neighbouring regions are excluded. This survey does "
-                "not trace the camera's line of sight.</p>";
+        html += "<h2>Surface entities</h2><p>" + region.summary.toHtmlEscaped() + "</p>" + region.entities;
         if (!region.rows.isEmpty())
-            html += "<section><table><tr><th>Property<th>Value</tr>" + region.rows + "</table></section>";
+            html += "<h2>Camera region</h2><section><table><tr><th>Property<th>Value</tr>" + region.rows + "</table></section>";
     }
     if (terrain["seaFraction"].toDouble() > 0 && terrain["frozenSea"].isBool()) {
         const bool ice = terrain["frozenSea"].toBool();
@@ -230,7 +286,7 @@ th{color:#a6d9df}td:first-child{white-space:nowrap}p{color:#cad9df;overflow-wrap
     }
     html += "<h2>Body properties</h2><p>These graph estimates apply to the whole body. "
             "The rendered terrain can differ in scale and composition.</p>"
-            "<section><table><tr><th>Property<th>Value<th>Origin<th>Provider note</tr>";
+            "<section><table class='planet'><tr><th>Property<th>Value<th>Origin<th>Provider note</tr>";
     const auto properties = report["properties"].toObject();
     for (auto it=properties.begin(); it!=properties.end(); ++it) {
         const auto p = it.value().toObject();
@@ -259,7 +315,7 @@ QString save(const QJsonObject& report, const RegionalObservation& region) {
 
 Survey::Survey(Line& session, Ray& renderer, SessionPrograms& scripts, const SessionPose& pose)
     : line(session), ray(renderer), programs(scripts), observer(pose) {
-    line.words.push_back({"survey","survey","Sample the ground under Ray, identify the nearest supported entity in the current region when available and save a field report.",
+    line.words.push_back({"survey","survey","Measure the ground below Ray and save a report of nearby surface entities.",
         [](const QStringList&) { return Line::Ask{}; },
         [this](const QStringList& w, QString&) -> QString {
             if (w.size()!=1) return "Use survey without arguments.";
