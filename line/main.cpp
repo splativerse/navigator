@@ -13,6 +13,7 @@
 #include "survey.h"
 #include "ray.h"
 #include "screen.h"
+#include "startup_report.h"
 #include "settings.h"
 #include "coordinates.h"
 #include <QCommandLineParser>
@@ -139,6 +140,7 @@ int main(int argc, char** argv) {
                         {"graph-host", "Application supplying the graph subcommand.", "file"},
                         {"tools", "Absolute path to the application's trusted Python tool runner.", "file"},
                         {"profile", "Graph profile to inspect in this session.", "name", "local"},
+                        {"startup-report", "Report selected parts and observed loads. Use auto, quiet or verbose.", "mode", "auto"},
                         {"with", "Enable an optional system generator part for this session. Repeat for more parts.", "part"},
                         {"programs", "Folder of session command files.", "folder", "programs"},
                         {"run", "Start a named command file.", "name"},
@@ -190,12 +192,19 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Cannot create log %s: %s\n", qPrintable(log.fileName()), qPrintable(log.errorString()));
         return 1;
     }
+    const auto reportMode = options.value("startup-report");
+    if (reportMode != "auto" && reportMode != "quiet" && reportMode != "verbose")
+        return fprintf(stderr, "--startup-report expects auto, quiet or verbose.\n"),1;
     Screen screen(!headless);
     Line line;
     const bool plain = options.isSet("json");
+    const bool interactive = screen.typing && !plain;
     bool refused = false, over = false; // over: nothing more comes on standard input
     line.shown = options.value("shown");
     Settings settings(options.value("settings"));
+    StartupReport report{screen, reportMode == "verbose" ||
+        (interactive && reportMode == "auto" && !options.isSet("exit-after") && settings.value("lines") != "quiet"),
+        reportMode == "verbose", interactive};
     line.settings = &settings;
     line.controls.load(settings.folder());
     line.systems = options.value("systems");
@@ -284,6 +293,8 @@ int main(int argc, char** argv) {
     line.systemParts.removeAll("places");
     line.systemParts.removeDuplicates();
     line.systemParts.sort();
+    report.say("Graph profile · " + options.value("profile") + "   Generator parts · " +
+               (QStringList{"climate","places"} + line.systemParts).join(", "));
     QStringList selected{"--with", "climate", "--with", "places"};
     for (const auto& part : line.systemParts) selected << "--with" << part;
     line.generate = [program=options.value("generator"),selected](const QStringList& arguments, const QByteArray& input) {
@@ -298,14 +309,20 @@ int main(int argc, char** argv) {
     // The map and a selected point can ask concurrently. Share one lazy
     // schema reply for this fixed provider without blocking the session.
     struct SampleSchema { std::mutex mutex; std::optional<Line::Ran> result; };
-    line.sample = [sampler,land=line.systemParts.contains("biosphere"),schema=std::make_shared<SampleSchema>()](const QStringList& arguments, const QByteArray& input) -> Line::Ran {
+    line.sample = [sampler,&app,&report,land=line.systemParts.contains("biosphere"),schema=std::make_shared<SampleSchema>()](const QStringList& arguments, const QByteArray& input) -> Line::Ran {
         if (!QFileInfo(sampler).isExecutable()) return {1, {}, "Point sampling is unavailable. Check the Bodies sample executable."};
         const auto request = land ? QStringList{"--with=biosphere"} + arguments : arguments;
         if (arguments.first() != "--schema") return ran(sampler, request, input);
         const std::lock_guard lock(schema->mutex);
         if (schema->result) return *schema->result;
         const auto result = ran(sampler, request, input, 2000);
-        if (!QThread::currentThread()->isInterruptionRequested()) schema->result = result;
+        if (!QThread::currentThread()->isInterruptionRequested()) {
+            schema->result = result;
+            if (report.enabled) QMetaObject::invokeMethod(&app, [&report,result] {
+                if (result.code) report.say("Sampler · schema query failed");
+                else report.schema("Sampler", QJsonDocument::fromJson(result.out).object());
+            }, Qt::QueuedConnection);
+        }
         return result;
     };
 
@@ -702,11 +719,21 @@ int main(int argc, char** argv) {
         if (why.isEmpty()) programs.started(SessionPrograms::Work::Graph);
         return why;
     };
-    graph.done = [&] { programs.completed(SessionPrograms::Work::Graph,line.graph.value("error").toString()); done(); };
+    graph.done = [&] {
+        const auto error = line.graph.value("error").toString();
+        if (report.enabled && line.graph.value("query") == "schema")
+            report.schema("Graph", line.graph.value("result").toObject(), error);
+        programs.completed(SessionPrograms::Work::Graph,error);
+        done();
+    };
     ray.printed = [&](const QString& text) { hear({{"ray", text}}); };
     ray.said = [&](const QString& text) { line.aside(text), hear({{"said", text}, {"from", "ray"}}), done(); };
     ray.refused = [&](const QString& why) { programs.rendererFailed(why); line.aside(why), hear({{"refused", why}, {"from", "ray"}}); };
     ray.loads = [&](const QJsonObject& how) {
+        if (!report.shown && how["done"] == "shows") {
+            report.say("Ray · loaded " + how["of"].toString());
+            report.shown = true;
+        }
         if (!how.contains("done")) session.clear();
         else line.previewLoaded(how["done"].toString());
         observer.loading(how);
@@ -714,6 +741,7 @@ int main(int argc, char** argv) {
         line.showing();
     };
     ray.runs = [&](bool now) {
+        if (!now) report.shown = false;
         if (!now) {
             session.clear();
             observer.ended();
@@ -907,6 +935,7 @@ int main(int argc, char** argv) {
             }
             line.tools = std::move(initial->tools);
             line.adopt(*initial);
+            report.system(line.tools, !toolRunner.isEmpty());
             initial.reset();
             if (observer.open() || !orbit) return ready();
             phase("scene");
@@ -930,6 +959,7 @@ int main(int argc, char** argv) {
         // A service or a piped script expects a complete first snapshot.
         if (const auto why = line.begin(system); !why.isEmpty()) return fprintf(stderr, "%s\n", qPrintable(why)), 1;
         line.tools.discover(toolRunner);
+        report.system(line.tools, !toolRunner.isEmpty());
         if (!start()) return 1;
     }
     if (!screen.early.isEmpty())
