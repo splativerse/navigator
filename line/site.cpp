@@ -306,7 +306,7 @@ QString regionalIceDescription(const QJsonObject& fact) {
 
 bool hasSheetData(const QJsonObject& fact) {
     for (const auto key : {"band","regional","radiusRatio","thicknessRatio","profile","detail","taper","driftRadPerSec","phaseRad",
-                           "upperDriftRadPerSec","upperPhaseRad","momentum","flow","width","height","precision","rgbaSha256","probe"})
+                           "upperDriftRadPerSec","upperPhaseRad","ascentWind","momentum","flow","width","height","precision","rgbaSha256","probe"})
         if (fact.contains(key)) return true;
     return false;
 }
@@ -326,6 +326,21 @@ bool validSheetProfile(const QJsonObject& profile) {
         total += share;
     }
     return std::abs(total - 1) <= 1e-10;
+}
+
+QString ascentWindDescription(const QJsonObject& model, double drift, bool split) {
+    const double spin = model["spinRadPerSec"].toDouble();
+    const double reference = model["referenceRadiusM"].toDouble();
+    const double centroid = model["centroidRadiusM"].toDouble();
+    const double radius = model["speedRadiusM"].toDouble(), speed = model["speedMps"].toDouble();
+    const int count = model["profiles"].toInt();
+    if (model["method"] != "ascent" || !(spin > 0 && std::isfinite(spin)
+          && reference > 0 && centroid > reference && std::isfinite(centroid)
+          && radius > 0 && std::isfinite(radius) && count > 0 && speed < 0 && std::isfinite(speed)
+          && drift < 0 && qFuzzyCompare(drift, speed/radius))) return {};
+    return QString(" · %1 from ascent · %2 m/s westward (%3 %4)")
+        .arg(split ? "lower wind" : "wind").arg(-speed,0,'g',6)
+        .arg(count).arg(count == 1 ? "profile" : "profiles");
 }
 
 QString momentumDescription(const QJsonObject& model, bool seasonal) {
@@ -375,6 +390,11 @@ QString iceSheetDescription(const QJsonObject& fact, const Coordinates& at) {
         || !inRange(probe["opticalDepth"], 0, peak)) return {};
     const QString where = at.latitude || at.longitude ? at.text() : QString("0°N 0°E");
     auto result = reading(fact) + QString(" · probe at %1 %2").arg(where).arg(probe["opticalDepth"].toDouble(),0,'g',6);
+    if (fact.contains("ascentWind")) {
+        const auto model = ascentWindDescription(fact["ascentWind"].toObject(), fact["driftRadPerSec"].toDouble(), split);
+        if (model.isEmpty()) return {};
+        result += model;
+    }
     if (fact.contains("regional")) {
         const auto status = probe["supplyStatus"].toString();
         result += " · regional layer · local supply " + status;

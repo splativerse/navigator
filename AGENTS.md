@@ -62,6 +62,8 @@ and the [programming guide](https://github.com/splativerse/splativerse/blob/main
   For wind evidence, check the directed column's refusal, rigid and
   torque-free limits, seasonal profile count and missing momentum fields.
   Run the application's `tests/ice_slip.py` with the matching sampler.
+  Use `tests/ascent_wind.py` there to replay estimated wind as stated
+  speed. Display attribution only when the provider supplies it.
   For shared flow compare directed depths to the applied sphere in
   `./splat journey flow`. Keep haze independent of ice and check the
   explicit zero, missing inventory and omitted legacy field in `site`.

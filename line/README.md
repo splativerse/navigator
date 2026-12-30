@@ -330,6 +330,22 @@ coordinates. Each bin keeps its share of the local optical depth.
 An explicit zero retains both original faces. Without this setting
 the sampler omits the three local measurements.
 
+For an ice source with positive optical depth, try
+`state p5.level-wind-source ascent` in place of a stated
+`level-east-wind`. Use `site p5 column 0 0` to inspect the result.
+The column labels the estimated wind from ascent and gives its
+westward speed and profile count. With a separate upper wind the
+estimate applies to the lower half. A directed query also shows
+why the provider could not supply a layer.
+
+In the sheet's optional `ascentWind` record, `method` is `ascent`.
+Read `spinRadPerSec`, `referenceRadiusM`, `centroidRadiusM` and
+`profiles` for the rotation, ascent radii and number of contributing
+profiles. East is positive, so a westward `speedMps` is negative.
+The angular drift is `speedMps` divided by `speedRadiusM`, which can
+differ from the centroid radius. Older sheets and stated winds omit
+the record.
+
 By default all four intervals move together. If you also state
 `level-upper-east-wind` in m/s, the column shows the drift and phase of
 each half. In the sheet record, `driftRadPerSec` and `phaseRad` apply to

@@ -276,7 +276,8 @@ print(json.dumps(reply))
     else:
         assert all(r["text"] == results[1]["text"] for r in results[2:])
     refused = all_of(events, "refused")
-    assert len(refused) == len(bad) and all(key in why for why in refused)
+    assert len(refused) == len(bad) and all(key in why for why in refused), (
+        len(refused), len(bad), [why for why in refused if key not in why])
     if 0 in directions and 0 not in regional:
         assert results[0]["text"].splitlines()[-1] == results[3]["text"].splitlines()[-1]
     return results[1]["text"].splitlines(), results[3:]
@@ -568,6 +569,28 @@ with TemporaryDirectory() as directory:
     _, (shaped, zero) = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
     assert zero["text"].endswith("taper 0 · local inset 0 · base 1.0105, top 1.0135 body radii")
     assert shaped["text"].endswith("taper 0.75 · local inset 0.15 · base 1.010786875, top 1.013336875 body radii")
+
+    # Lower drift may come from ascent even when a different upper speed is supplied.
+    ascent = dict(method="ascent", spinRadPerSec=.0002, referenceRadiusM=6000000,
+                  centroidRadiusM=6015000, speedRadiusM=6015000, profiles=1, speedMps=-6)
+    estimate = dict(sheet, revision="12", ascentWind=ascent, driftRadPerSec=-6/6015000)
+    two = dict(split, revision="12", ascentWind=dict(ascent, profiles=12, speedRadiusM=6000000),
+               driftRadPerSec=-1e-6, height=1024, band=band)
+    good = [unknown, None, unknown, dict(sheet, revision="11"), dict(sheet, revision="12"), estimate, two]
+    bad = [dict(unknown, ascentWind=ascent), dict(clear, ascentWind=ascent), dict(sheet, ascentWind=None),
+           dict(estimate, driftRadPerSec=0), dict(estimate, driftRadPerSec=-1e-6),
+           dict(two, driftRadPerSec=two["upperDriftRadPerSec"])]
+    for key in ascent:
+        bad.append(dict(estimate, ascentWind={k: v for k, v in ascent.items() if k != key}))
+    for change in (dict(method="unknown"), dict(spinRadPerSec=0), dict(referenceRadiusM=-1),
+                   dict(centroidRadiusM=6000000), dict(speedRadiusM=0), dict(speedMps="-6"),
+                   dict(speedMps=0), dict(speedMps=6), dict(profiles=0), dict(profiles=1.5)):
+        bad.append(dict(estimate, ascentWind=dict(ascent, **change)))
+    _, (old, stated, one, pair) = column_cases(directory, "bodies.column-ice-sheet", label, good, bad)
+    assert old["text"] == stated["text"] and "ascent" not in stated["text"]
+    assert one["text"].endswith("wind from ascent · 6 m/s westward (1 profile)")
+    assert "lower wind from ascent · 6 m/s westward (12 profiles)" in pair["text"]
+    assert "upper drift 0.02 rad/s" in pair["text"]
 
     # Regional supply describes the supported area, without a single parcel.
     regional = dict(available=12, areaFraction=.42, step=9, centroidM=800)
