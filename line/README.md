@@ -191,9 +191,13 @@ If every envelope reading is inapplicable, the reasons remain in JSON
 and the terminal skips the section. Older samplers can omit the group.
 
 **Dry gas molar mass** gives the mass of one mole of the dry gas in g/mol.
-Compare these readings in the terminal or Navigator's Session pane. The
-first uses the initial mixture at the ground reference. The second uses
-the same mass supplied explicitly at the same time.
+**Dry gas exponent** describes how a rising dry parcel cools as pressure
+falls. It is the ratio of the dry gas constant to its heat capacity at
+constant pressure, a dimensionless number strictly between zero and one.
+
+Compare three readings in the terminal or Navigator's Session pane.
+Start with the initial mixture at the ground reference. Supply the same
+molar mass, then try an explicit exponent at the same instant.
 
 ```text
 seed 276
@@ -201,13 +205,25 @@ clock set 36000
 site p1 column
 state p1.level-molar-mass 28.0164 g/mol
 site p1 column
+state p1.level-dry-exponent 0.28
+site p1 column
 ```
 
-Read `details.column.fields["bodies.column-molar-mass"]`. The `origin`
-changes from `follows` to `stated`. The `validity` text explains where
-each value applies. A supplied pressure level needs its own molar mass.
-If the provider cannot determine one, the report shows the status and
-the reason from `none`. Older providers can omit this field entirely.
+In the first reading Bodies derives both values from the validated
+ground mixture. The exponent assumes fixed heat capacities near 250 K.
+In the second reading the exponent becomes unknown. Even the same
+stated mass could describe a different mixture. In the third reading
+both values are stated. To repeat the first trial exactly, copy its
+reported exponent in place of `0.28`. A separately supplied pressure
+level also needs its own mass and exponent.
+
+Read `bodies.column-molar-mass` and `bodies.column-dry-exponent` in
+`details.column.fields`. Each available reading has an `origin`, shown
+as **derived** for `follows` and **stated** for `stated`. The `validity`
+text explains where each value applies.
+For unavailable readings the report shows the status and the reason
+from `none`. Older samplers can omit either field. Navigator leaves
+omitted readings out of both the text and JSON.
 
 **Haze optical depth** describes suspended particles independently of
 ice. Try this in a fresh seed 276 session. The first observation

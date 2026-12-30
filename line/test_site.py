@@ -237,6 +237,7 @@ target = reply["targets"][0]
 for name in list(target):
     if name.startswith("bodies.envelope-"): del target[name]
 target.pop("bodies.column-molar-mass", None)
+target.pop("bodies.column-dry-exponent", None)
 target.pop("bodies.column-ice-lift", None)
 target.pop("bodies.column-ice-stock", None)
 target.pop("bodies.column-ice-supply", None)
@@ -283,26 +284,33 @@ print(json.dumps(reply))
 
 # A reader can copy the generated value into a stated control without
 # rounding it. The provider supplies the origin and limits of each reading.
-with TemporaryDirectory() as directory:
-    unknown = dict(status="unknown", unit="g/mol", value=None, none="No supported dry mixture")
-    derived = dict(status="available", unit="g/mol", value=28.013456789,
+def check_dry_gas(field, label, unit, value):
+    unknown = dict(status="unknown", unit=unit, value=None, none="No supported dry mixture")
+    derived = dict(status="available", unit=unit, value=value,
                    origin="follows", validity="Initial dry mixture")
     stated = dict(derived, origin="stated", validity="Supplied at this level")
     vacuum = dict(unknown, status="inapplicable", none="No retained gas")
     good = [dict(unknown, none="No pressure reference"), None, unknown, derived, stated, vacuum]
     bad = [dict(derived, unit="kg/mol"), dict(derived, value=0), dict(stated, value=-1),
-           dict(derived, value="28"), dict(derived, origin="drawn"), dict(stated, validity=" "),
+           dict(derived, value=str(value)), dict(derived, origin="drawn"), dict(stated, validity=" "),
            dict(derived, none="Missing"), dict(unknown, origin="follows"), dict(unknown, none=" "),
-           dict(unknown, value=28), dict(unknown, unit="")]
-    for key in ("origin", "validity"):
+           dict(unknown, value=value), dict(unknown, unit="Pa")]
+    if field == "dry-exponent":
+        bad.extend([dict(derived, value=1), dict(stated, value=1.01), dict(stated, value=True)])
+    for key in ("origin", "validity", "unit"):
         bad.append({k: v for k, v in derived.items() if k != key})
-    label = "Dry gas molar mass"
-    base, results = column_cases(directory, "bodies.column-molar-mass", label, good, bad,
-                                 {4: " 20 30"}, show_reason=True)
-    for result, value in zip(results, ["28.013456789 g/mol · derived · Initial dry mixture",
-                                       "28.013456789 g/mol · stated · Supplied at this level",
-                                       "inapplicable · No retained gas"], strict=True):
-        assert result["text"].splitlines() == base + [label + " · " + value]
+    with TemporaryDirectory() as directory:
+        base, results = column_cases(directory, "bodies.column-" + field, label, good, bad,
+                                     {4: " 20 30"}, show_reason=True)
+    reading = f"{value} {unit}".strip()
+    for result, line in zip(results, [f"{reading} · derived · Initial dry mixture",
+                                      f"{reading} · stated · Supplied at this level",
+                                      "inapplicable · No retained gas"], strict=True):
+        assert result["text"].splitlines() == base + [label + " · " + line]
+
+
+check_dry_gas("molar-mass", "Dry gas molar mass", "g/mol", 28.013456789)
+check_dry_gas("dry-exponent", "Dry gas exponent", "", 0.2857142857142857)
 
 
 # An independent haze observation requires neither an ice profile nor a

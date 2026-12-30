@@ -518,7 +518,7 @@ QString envelopeDescription(const QJsonObject& point, QJsonObject& envelope, QSt
 // geographic anchor, landing site or map cell is implied by its radius.
 QString columnDescription(const QJsonObject& point, const Coordinates& direction, bool directed,
                           QJsonObject& fields, QString& text) {
-    enum Shape { Scalar, MolarMass, Interval, Lift, Stock, Supply, Optics, Sheet, Haze, Seasonal, Epoch, Band };
+    enum Shape { Scalar, MolarMass, DryExponent, Interval, Lift, Stock, Supply, Optics, Sheet, Haze, Seasonal, Epoch, Band };
     struct Field { QString name, label, unit; Shape shape = Scalar; };
     const Field readings[] = {
         {"pressure", "Pressure", "Pa"}, {"radius", "Radius", "m"},
@@ -529,6 +529,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         {"ice-equilibrium", "Equilibrium pressure over ice", "Pa", Interval},
         {"ice-ratio", "Ice saturation ratio", "", Interval},
         {"molar-mass", "Dry gas molar mass", "g/mol", MolarMass},
+        {"dry-exponent", "Dry gas exponent", "", DryExponent},
         {"ice-lift", "Ice saturation on lift", "", Lift},
         {"ice-stock", "Suspended ice estimate", "kg/m2", Stock},
         {"ice-supply", "Modelled ice supply", "kg/m2", Supply},
@@ -550,13 +551,14 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
         }
         const auto fact = point[key].toObject();
         const auto value = fact["value"];
+        const bool dryGas = field.shape == MolarMass || field.shape == DryExponent;
         const bool climate = field.shape == Seasonal || field.shape == Epoch;
         const bool suspended = field.shape == Supply || field.shape == Optics || field.shape == Haze;
         const auto error = "Invalid atmospheric observation or unit for " + key + ".";
         if (!fact["unit"].isString() || fact["unit"] != field.unit) return error;
         QString label;
         if (unavailable(fact)) {
-            if (field.shape == MolarMass && (fact.contains("origin") || fact["none"].toString().trimmed().isEmpty()))
+            if (dryGas && (fact.contains("origin") || fact["none"].toString().trimmed().isEmpty()))
                 return error;
             if (field.shape == Lift && fact.contains("levels")) return error;
             if (field.shape == Stock && fact.contains("cases")) return error;
@@ -577,18 +579,21 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
                     if (fact.contains(name)) return error;
             }
             label = fact["status"].toString();
-            if (field.name == "pressure" || field.shape == MolarMass ||
+            if (field.name == "pressure" || dryGas ||
                 ((climate || suspended || field.shape == Sheet) && directed))
                 label += " · " + fact["none"].toString().simplified();
         } else if (fact["status"] != "available") return error;
-        else if (field.shape == MolarMass) {
+        else if (dryGas) {
             const auto origin = fact["origin"].toString();
             const auto validity = fact["validity"].toString().simplified();
-            if (fact.contains("none") || !std::isfinite(value.toDouble()) || value.toDouble() <= 0 ||
+            const double n = value.toDouble();
+            if (fact.contains("none") || !value.isDouble() || !std::isfinite(n) || n <= 0 ||
+                (field.shape == DryExponent && n >= 1) ||
                 (origin != "follows" && origin != "stated") || validity.isEmpty()) return error;
             // Keep enough digits to replay the derived value as an explicit input.
-            label = QString::number(value.toDouble(), 'g', QLocale::FloatingPointShortest)
-                + " " + field.unit + (origin == "follows" ? " · derived · " : " · stated · ") + validity;
+            label = QString::number(n, 'g', QLocale::FloatingPointShortest);
+            if (!field.unit.isEmpty()) label += " " + field.unit;
+            label += (origin == "follows" ? " · derived · " : " · stated · ") + validity;
         }
         else if (suspended) {
             if (fact.contains("none")) return error;
@@ -630,7 +635,7 @@ QString columnDescription(const QJsonObject& point, const Coordinates& direction
             continue;
         }
         // Seasonal supply and optics can use the climate trials' own pressure.
-        if (noPressure && field.name != "pressure" && field.shape != MolarMass &&
+        if (noPressure && field.name != "pressure" && !dryGas &&
             !((climate || suspended) && (directed || !unavailable(fact)))
             && !(field.shape == Sheet && (fact.contains("band") || fact.contains("regional")
                                           || supply.contains("regional")))) continue;
