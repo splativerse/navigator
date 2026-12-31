@@ -74,10 +74,16 @@ Line::Line() {
              return tools.list(said, answer);
          },
          [this](const QStringList& w, const QString&) { return w.size() == 1 ? tools.names() : QStringList{}; }},
-        {"graph", "graph ACTION [ID]", "Query the graph with schema, path ID, resolve ID or inspect ID.PROPERTY. For an atlas, use browse ID or near KIND X Y Z.", none,
+        {"graph", "graph walk [BODY [PROPERTY] | here [FORM]] | graph ACTION [ID]", "Walk the current system without moving. Try graph walk p3 cloud or graph walk here for placements below Ray. Query the graph host with schema, path ID, resolve ID or inspect ID.PROPERTY. For an atlas, use browse ID or near KIND X Y Z.", none,
          [this](const QStringList& w, QString& said) -> QString {
-             if (!query) return "Start the session through splat to query a graph.";
              const auto action = w.value(1);
+             if (action == "walk") {
+                 if (w.size() > 4) return "Use graph walk [BODY [PROPERTY]] or graph walk here [FORM].";
+                 if (w.value(2) == "here")
+                     return walkGround ? walkGround(w.value(3)) : QString("A live Ray session is required.");
+                 return walkBody(w.value(2, state.at), w.value(3), said);
+             }
+             if (!query) return "Start the session through splat to query a graph.";
              const auto axis = [](const QString& part) {
                  static const QRegularExpression number(R"(^(-?[0-9]+:)?-?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$)");
                  return number.match(part).hasMatch();
@@ -85,12 +91,24 @@ Line::Line() {
              if (!(action == "schema" && w.size() == 2) &&
                  !(action == "near" && w.size() == 6 && !w[2].startsWith('-') && axis(w[3]) && axis(w[4]) && axis(w[5])) &&
                  !((action == "path" || action == "resolve" || action == "inspect" || action == "browse") && w.size() == 3 && !w[2].startsWith('-')))
-                 return "Use graph schema, graph path ID, graph resolve ID, graph inspect ID.PROPERTY, graph browse ID or graph near KIND X Y Z.";
+                 return "Use graph walk, graph schema, graph path ID, graph resolve ID, graph inspect ID.PROPERTY, graph browse ID or graph near KIND X Y Z.";
              const auto error = query(w.mid(1));
              if (error.isEmpty()) said = "Reading " + graph["profile"].toString() + ".";
              return error;
          },
-         [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"schema", "path", "resolve", "inspect", "browse", "near"} : QStringList(); }},
+         [this](const QStringList& w, const QString&) -> QStringList {
+             if (w.size() == 1) return {"walk", "schema", "path", "resolve", "inspect", "browse", "near"};
+             if (w.value(1) != "walk") return {};
+             if (w.size() == 2) return QStringList{"here"} + idsFromHere();
+             if (w.size() == 3)
+                 if (const auto* b = body(reach(w[2]))) {
+                     QStringList names;
+                     for (auto it = b->data.begin(); it != b->data.end(); ++it)
+                         if (it.value().toObject().contains("value")) names << it.key();
+                     return names;
+                 }
+             return {};
+         }},
         {"grep", "grep TEXT", "Search the current system by name, type or feature. Try grep ice or grep ring. The search ignores filters.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"grep for what?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) { return search(w.mid(1).join(' '), said); }},
@@ -1288,7 +1306,7 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
         // must never launch Ray in a browsing-only session.
         const bool finishFilm = ray && ray->running() &&
             (all == QStringList{"ray","record","stop"} || all == QStringList{"record","stop"});
-        if (preview && all.first() == "survey")
+        if (preview && (all.first() == "survey" || all.mid(0,3) == QStringList{"graph","walk","here"}))
             trouble = "Run clock pause to resolve the full scene before measuring it.";
         else if (!finishFilm && (blocked.contains(all.first()) || (!find(all.first()) && Ray::knows(all.first())) ||
             (all.first() == "clock" && (all.value(1) == "set" || all.value(1) == "step" || all.value(1) == "reset"))))

@@ -834,6 +834,9 @@ def completes(folder):
         assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping", "optics", "wet-lens", "windscreen", "pointer-ease", "clock-blend"]) and tab("set ex") == ("set exposure ", [])
         assert tab("set optics ")[1] == ["clear", "eye", "lens"]
         assert tab("set exposure c") == ("set exposure camera", []) and "vegetation" in tab("set mapping ")[1]
+        assert tab("graph wa") == ("graph walk", [])
+        assert "here" in tab("graph walk ")[1]
+        assert "orbit" in tab("graph walk p12 ")[1]
         # Kept systems have short names, and any other file goes folder by folder.
         assert tab("load ") == ("load ", ["1797", "190", "278", "kinds", "sun"]) and tab("load 17") == ("load 1797", [])
         assert tab(f"load {BODIES}/sys") == (f"load {BODIES}/system/", [])
@@ -1592,6 +1595,15 @@ def survey(folder):
         assert "Surface entities" not in saved.read_text()
         assert visitor.heard()[0]["now"]["canSurvey"]
 
+        def walk(form=""):
+            count = len(all_of(visitor.heard(), "walk"))
+            visitor.send(("graph walk here " + form).strip())
+            until(lambda: len(all_of(visitor.heard(), "walk")) > count, "missing live walk")
+            return [e for e in visitor.heard() if "walk" in e][-1]
+
+        assert "No placement stream" in walk()["said"]
+        assert list((folder / "reports").iterdir()) == [saved]
+
         def inspect_region(**fields):
             data = dict(home=[1, 20, 40], firstId="never-use-first", **fields)
             (folder / "region.json").write_text(json.dumps(data))
@@ -1637,6 +1649,18 @@ def survey(folder):
         here = dict(plant, home=[1,20,40], distanceNominalM=2)
         query = dict(complete=True, radiusNominalM=16, required=2, searched=2,
                      nearest=adjacent, groups=[adjacent, here])
+        flower = dict(decisions=dict(admitted=2, canopy_shade=4), representedByStand=1,
+                      tapered=0, budgetOmitted=0, supplied=1)
+        stream = dict(home=[1,20,40], accepted=1, supplied=2, nearest=plant,
+                      nearby=dict(query, complete=False, groupsOmitted=3),
+                      detail=dict(provider="ground.layers",forms=dict(flower=flower)))
+        (folder / "region.json").write_text(json.dumps(stream))
+        result = walk("flower")
+        assert result["walk"]["detail"] == stream["detail"]
+        assert "canopy_shade 4" in result["said"] and "incomplete" in result["said"]
+        assert "No matching proposals" in walk("shrub")["said"]
+        assert "chip-2" in walk()["said"]
+        assert "shoot-1" not in walk("chip")["said"]
         summary, html = inspect_region(support="rooted", accepted=1, nearest=plant, nearby=query)
         assert "0.34 m on the chart" in summary and "chip-2" in summary and "shoot-1" not in summary
         assert "2 of 2" in html and "16.00 m" in html and "Neighbouring regions are excluded" not in html

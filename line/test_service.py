@@ -75,6 +75,30 @@ print('{"id":"cornell"}')
             with connect(control) as user, user.makefile("rb") as commands:
                 now = json.loads(commands.readline())["now"]
                 assert now["at"] == "p12" and now["graph"]["pending"]
+                # A live walk must remain usable while the external graph host
+                # is busy. Both clients see the same typed, completed entry.
+                with connect(watch) as viewer, viewer.makefile("rb") as events:
+                    assert json.loads(events.readline())["now"]["at"] == "p12"
+                    user.sendall(b"graph walk star\ngraph walk p12 orbit\ngraph walk\n")
+                    for expected in ("star", "p12", "p12"):
+                        for raw in commands:
+                            entry = json.loads(raw).get("entry", {})
+                            if entry.get("done"):
+                                break
+                        walk = entry["details"]["walk"]
+                        assert walk["id"] == expected and walk["at"] == "p12"
+                        assert entry == until(events, "entry", entry)["entry"]
+                        if expected == "star":
+                            assert "p12" in walk["children"]
+                        else:
+                            assert walk["path"] == ["star","p12"]
+                            assert walk["properties"]["orbit"] == dict(value=.993024, unit="au", origin="drawn")
+                            if entry["command"].endswith("orbit"):
+                                assert list(walk["properties"]) == ["orbit"]
+                    with connect(control) as other, other.makefile("rb") as snapshot:
+                        after = json.loads(snapshot.readline())["now"]
+                        for key in ("at", "selection", "shown", "graph", "stated"):
+                            assert after.get(key) == now.get(key)
                 user.sendall(b"quit\n")
                 until(commands, "confirm", True)
                 (root / "release").touch()

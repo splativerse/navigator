@@ -1439,6 +1439,30 @@ Surveying requires a matching body in the current system. Return to that
 system if browsing elsewhere. Missing terrain, a changed scene, a timeout
 or a write failure produces a refusal.
 
+## Walk the live graph
+
+Use `graph walk` for the current body, `graph walk p12` to visit a sheet
+without moving focus, or `graph walk p12 orbit` to inspect a single fact.
+Paths, parents and children refer to the loaded system. A changed value
+reports its current origin. Body rows open related sheets and supported
+properties link to `why`. These reads work while a graph host query runs.
+
+After landing, use `graph walk here` or `graph walk here flower`. This uses
+the same live scene, clock and terrain checks as `survey`, without writing
+a report. The whole page lists accepted records. The smaller ground window
+counts trials and rejected candidates by reason, then separates admitted
+roots represented by stands, distance taper, worker budget cuts and
+individual records sent to Ray. The nearby search can cross page edges.
+An incomplete search can miss groups. A placement can be out of view.
+Older workers may lack the breakdown.
+
+Send the same line to the command socket. The completed body entry has
+`entry.details.walk` with typed properties. A ground lookup produces an
+asynchronous `walk` event after the initial command entry finishes. Wait
+for that event or a refusal. Its form filter narrows the text. The JSON
+retains all reported groups, detail counts and nearby records for context.
+Both sockets receive results. Only the command socket takes commands.
+
 ## Run a session without a terminal
 
 Use `ray_line 190 --headless --socket "$XDG_RUNTIME_DIR/splat-control" --watch-socket "$XDG_RUNTIME_DIR/splat-watch"` with a built Bodies checkout. Use fresh absolute paths in a private directory. The command socket is required. A service ignores standard input and keeps running when its last client leaves. It skips startup windows and automatic drawing of missing thumbnails. An attached controller can still launch windows. Use `quit yes` on the command socket or send SIGTERM to stop it. A failed client command leaves the service running. Add `--json` for events on standard output.

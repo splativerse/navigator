@@ -84,6 +84,17 @@ QString placementRows(const QJsonObject& record) {
     return "<section><table><tr><th>Property<th>Value</tr>" + rows + "</table></section>";
 }
 
+bool searchedAll(const QJsonObject& nearby) {
+    const int required = nearby["required"].toInt();
+    return required>0 && nearby["searched"].toInt()==required &&
+           (!nearby["cubeVertex"].toBool() || required==3);
+}
+
+bool completeSearch(const QJsonObject& nearby) {
+    return nearby["complete"].toBool() && searchedAll(nearby) &&
+           nearby["radiusNominalM"].toDouble()>0 && !nearby["groupsOmitted"].toInt();
+}
+
 RegionalObservation observeRegion(const QJsonObject& stream) {
     if (stream.isEmpty()) return {};
     RegionalObservation result;
@@ -97,8 +108,8 @@ RegionalObservation observeRegion(const QJsonObject& stream) {
         const auto required = nearby["required"].toInt();
         const auto omitted = nearby["groupsOmitted"].toInt();
         const bool vertex = nearby["cubeVertex"].toBool();
-        const bool covered = required>0 && searched==required && (!vertex || required==3);
-        const bool complete = nearby["complete"].toBool() && covered && radius>0 && !omitted;
+        const bool covered = searchedAll(nearby);
+        const bool complete = completeSearch(nearby);
         const auto scope = radius>0 ? " within " + metres(radius) + " on the chart" : QString();
         if (!id.isEmpty()) {
             result.summary = complete ? "Nearest" : "Closest found";
@@ -311,10 +322,101 @@ QString save(const QJsonObject& report, const RegionalObservation& region) {
     if (!file.open(QIODevice::WriteOnly) || file.write(html)!=html.size() || !file.commit()) return {};
     return name;
 }
+
+// These are three distinct footprints. The worker's detail window is clipped
+// to one page. The neighbourhood can include records on adjacent pages.
+QJsonObject groundWalk(const QJsonObject& report, const QJsonObject& stream, const QString& form) {
+    const auto camera = report["camera"].toObject();
+    const auto detail = stream["detail"].toObject();
+    const auto forms = detail["forms"].toObject();
+    const auto nearby = stream["nearby"].toObject();
+    QJsonObject walk{{"body",report["body"]},{"system",report["system"]},{"hostId",report["hostId"]},
+                     {"clock",report["clock"]},{"latitudeDeg",camera["latitudeDeg"]},
+                     {"longitudeDeg",camera["longitudeDeg"]},{"filter",form}};
+    for (auto k : {"home","generation","digest","support","accepted","supplied","omitted","limited",
+                   "groups","detailBounds","detail","nearby","nearest","pending","failures","renderResident"})
+        if (stream.contains(k)) walk[k] = stream[k];
+    QStringList text;
+    text << QString("%1 · %2 · %3, %4 · page %5")
+        .arg(report["system"].toString(),report["body"].toString(),valueText(camera["latitudeDeg"],9),
+             valueText(camera["longitudeDeg"],9),valueText(stream["home"]));
+    if (!form.isEmpty()) text << "Looking for " + form;
+    if (stream.isEmpty()) text << "No placement stream in this scene.";
+    else if (!stream.contains("accepted")) text << "No resident page counts available.";
+    else text << QString("Whole page · %1 accepted of %2 supplied · %3")
+        .arg(valueText(stream["accepted"]),valueText(stream["supplied"]),stream["support"].toString());
+    const auto table = [&](const QJsonArray& columns, const QJsonArray& rows) {
+        if (!rows.isEmpty()) text << Entries::text({{"details",QJsonObject{{"columns",columns},{"rows",rows}}}});
+    };
+    const auto label = [](const QJsonObject& p) {
+        for (auto key : {"form","layer","material","morphology"})
+            if (!p[key].toString().isEmpty()) return p[key].toString();
+        return QString("unclassified");
+    };
+    QMap<QString,int> counts;
+    for (auto g : stream["groups"].toArray()) {
+        const auto group = g.toObject();
+        const auto name = label(group["properties"].toObject());
+        if (form.isEmpty() || name == form) counts[name] += group["accepted"].toInt();
+    }
+    QStringList totals;
+    for (auto it = counts.begin(); it != counts.end(); ++it)
+        totals << it.key() + " " + QString::number(it.value());
+    if (!totals.isEmpty()) text << totals.join(" · ");
+    if (!detail["forms"].isObject()) text << "No per-form placement decisions available.";
+    else {
+        text << "Ground window " + valueText(stream["detailBounds"]) + " · " + detail["provider"].toString();
+        const auto generators = detail["generators"].toObject().keys();
+        if (!generators.isEmpty()) text << "Window and neighbours · " + generators.join(", ");
+        if (const int cleared = detail["clearedPlots"].toInt(); cleared > 0)
+            text << QString("Authored clearings skipped %1 whole plots before placement.").arg(cleared);
+        QJsonArray rows;
+        for (auto it = forms.begin(); it != forms.end(); ++it) {
+            if (!form.isEmpty() && it.key() != form) continue;
+            const auto f = it.value().toObject(), d = f["decisions"].toObject();
+            QStringList reasons;
+            int proposed = 0;
+            for (auto r = d.begin(); r != d.end(); ++r) {
+                proposed += r.value().toInt();
+                if (r.key() != "admitted") reasons << r.key() + " " + valueText(r.value());
+            }
+            rows.append(QJsonArray{it.key(),QString::number(proposed),QString::number(d["admitted"].toInt()),
+                valueText(f["representedByStand"]),valueText(f["tapered"]),valueText(f["budgetOmitted"]),
+                valueText(f["supplied"]),reasons.join(", ")});
+        }
+        if (rows.isEmpty()) text << "No matching proposals in this window.";
+        table({"form","tried","admitted","grouped","tapered","budget cut","sent","rejection counts"},rows);
+        if (!rows.isEmpty() && detail["representedByStand"].toInt() > 0)
+            text << "Grouped roots share a stand. The visible blooms are part of its mesh.";
+    }
+    if (stream.contains("nearby")) {
+        const auto omitted = nearby["groupsOmitted"].toInt();
+        text << QString("Nearby · %1 of %2 pages · %3 m on chart · %4")
+            .arg(valueText(nearby["searched"]),valueText(nearby["required"]),valueText(nearby["radiusNominalM"]),
+                 completeSearch(nearby) ? "complete" : "incomplete");
+        if (omitted) text.last() += QString(" · omitted groups %1").arg(omitted);
+        for (auto g : nearby["groups"].toArray()) {
+            const auto record = g.toObject();
+            if (!form.isEmpty() && label(record["properties"].toObject()) != form) continue;
+            text << "Closest reported · " + valueText(record["distanceNominalM"],4) + " m · " + placementName(record);
+            if (record.contains("parentId")) text << "Parent · " + record["parentId"].toString();
+            break;
+        }
+    } else if (stream.contains("nearest")) {
+        const auto record = stream["nearest"].toObject();
+        if (form.isEmpty() || label(record["properties"].toObject()) == form)
+            text << "On this page · " + placementName(record);
+    }
+    auto said = text.join('\n');
+    for (auto& c : said)
+        if (c.category() == QChar::Other_Control && c != '\n') c = QChar::ReplacementCharacter;
+    return {{"from","graph walk"},{"said",said},{"walk",walk}};
+}
 }
 
 Survey::Survey(Line& session, Ray& renderer, SessionPrograms& scripts, const SessionPose& pose)
     : line(session), ray(renderer), programs(scripts), observer(pose) {
+    line.walkGround = [this](const QString& form) { return start(form); };
     line.words.push_back({"survey","survey","Measure the ground below Ray and save a report of nearby surface entities.",
         [](const QStringList&) { return Line::Ask{}; },
         [this](const QStringList& w, QString&) -> QString {
@@ -326,13 +428,14 @@ Survey::Survey(Line& session, Ray& renderer, SessionPrograms& scripts, const Ses
     ray.sampled = [this](const QJsonObject& sample) { return receive(sample); };
 }
 
-QString Survey::start() {
+QString Survey::start(std::optional<QString> form) {
     if (deadline.isActive()) return "A survey is already in progress.";
     const auto* body = line.body(line.shown);
     if (!body || !line.world.refused.isEmpty() || line.departure || !ray.shows(line.world.file) || !ray.loading().isEmpty())
         return "Wait for Ray to show a body in this system before surveying.";
     if (!Ray::knows("site-sample")) return "This Ray cannot sample terrain.";
     if (const auto why = ray.run("site-sample"); !why.isEmpty()) return why;
+    walk = form;
     file = line.world.file;
     QJsonObject properties;
     for (auto key : {"radius","gravity","air","pressure","warmth","water","ice-shell","buried-water","heat-below","light",
@@ -356,7 +459,7 @@ QString Survey::start() {
 }
 
 void Survey::refuse(const QString& why) {
-    line.tell({{"from","survey"},{"refused",why}});
+    line.tell({{"from",walk ? "graph walk" : "survey"},{"refused",why}});
     programs.completed(SessionPrograms::Work::Survey,why);
 }
 
@@ -397,6 +500,11 @@ bool Survey::receive(const QJsonObject& sample) {
     report["reliefM"] = high-low;
     report["camera"] = camera;
     report["terrain"] = terrain;
+    if (walk) {
+        line.tell(groundWalk(report,terrain["surfaceStream"].toObject(),*walk));
+        programs.completed(SessionPrograms::Work::Survey);
+        return true;
+    }
     const auto region = observeRegion(terrain["surfaceStream"].toObject());
     const auto path = save(report,region);
     if (path.isEmpty()) {

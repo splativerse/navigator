@@ -70,6 +70,7 @@ class Line {
     std::function<bool(const QStringList&,const QString&,const QString&,const QString&)> submit;
     std::function<void()> interrupt;
     std::function<QString(const QStringList&)> query;
+    std::function<QString(const QString&)> walkGround;
     Ray* ray = nullptr;                                 // without it, its words are refused
     std::function<QString(const QStringList&,QString&)> program;
     std::function<bool(const QString&,const QString&,const QString&,bool)> suspend;
@@ -300,6 +301,7 @@ class Line {
     QString findBodies(QStringList asked, QString& said);
     QString around(const QString& id, QString& said);
     QString allValues(const QString& id, QString& said);
+    QString walkBody(const QString& name, const QString& property, QString& said);
     QString tree(const QString& id, bool all, QString& said);
     QString search(const QString& text, QString& said);
     static bool major(const Body& body); // has a line of its own in a tree

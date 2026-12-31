@@ -2,6 +2,9 @@
 // those that Tab offers where one of them is asked for, since both come from offered().
 #include "line.h"
 #include "known.h"
+#include "value_text.h"
+#include <QRegularExpression>
+#include <QSet>
 #include <QFileInfo>
 #include <QLocale>
 #include <algorithm>
@@ -142,6 +145,55 @@ QString Line::search(const QString& text, QString& said) {
         if (!where.isEmpty()) rows.push_back({b.id, what(b), where.join(", ")}), clicks << "at " + b.id;
     }
     rowsAre(rows.empty() ? "Nothing here has \"" + text + "\" in its name, its kind or its values." : number(int(rows.size()), "body", "bodies") + " for \"" + text + "\"", {"body", "kind", "found in"}, rows, clicks, int(rows.size()), said);
+    return {};
+}
+
+QString Line::walkBody(const QString& name, const QString& property, QString& said) {
+    const auto* b = body(reach(name));
+    if (!b) return "There is no live body " + name + ".";
+    QStringList path, children, clicks;
+    QSet<QString> seen;
+    std::vector<QStringList> rows;
+    static const QRegularExpression token("^[A-Za-z0-9_.-]+$");
+    const auto link = [&](const QString& relation, const Body& target) {
+        rows.push_back({relation, target.id, what(target), {}});
+        clicks << (token.match(target.id).hasMatch() ? "graph walk " + target.id : QString());
+    };
+    for (auto* p = b; p; p = body(p->parent)) {
+        if (seen.contains(p->id)) return "Cycle in the parent chain of " + b->id + ".";
+        seen.insert(p->id);
+        path.prepend(p->id);
+        if (p->parent.isEmpty()) break;
+        if (!body(p->parent)) return "Missing parent " + p->parent + ".";
+    }
+    if (property.isEmpty()) {
+        if (const auto* parent = body(b->parent)) link("parent", *parent);
+        for (const auto& child : bodies)
+            if (child.parent == b->id) children << child.id, link("child", child);
+    }
+    QJsonObject facts;
+    for (auto it = b->data.begin(); it != b->data.end(); ++it) {
+        const auto key = it.key();
+        if (!property.isEmpty() && property != key) continue;
+        const auto fact = it.value().toObject();
+        if (!fact.contains("value")) continue;
+        facts[key] = fact;
+        auto value = valueText(fact["value"], property.isEmpty() ? 6 : 15);
+        if (property.isEmpty()) value = valueCell(value);
+        const auto unit = fact["unit"].toString();
+        if (!unit.isEmpty()) value += " " + unit;
+        rows.push_back({"property", key, value, fact["origin"].toString()});
+        clicks << (token.match(b->id).hasMatch() && token.match(key).hasMatch() && has(b->id,key)
+                   ? "why " + b->id + "." + key : QString());
+    }
+    if (!property.isEmpty() && facts.isEmpty()) return "No live property " + property + " on " + b->id + ".";
+    const auto system = QFileInfo(state.seed).fileName();
+    rowsAre(system + " · " + path.join(" > ") + " · " + what(*b),
+            {"relation","name","value","origin"}, rows, clicks, int(rows.size()), said);
+    QJsonObject walk{{"system",system},{"at",state.at},{"id",b->id},{"kind",b->kind},
+                     {"path",QJsonArray::fromStringList(path)},{"properties",facts}};
+    if (property.isEmpty()) walk["children"] = QJsonArray::fromStringList(children);
+    answer.details["walk"] = walk;
     return {};
 }
 
