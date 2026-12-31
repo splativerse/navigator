@@ -10,6 +10,7 @@ struct Answer;
 class SessionTools {
   public:
     void discover(const QString& file);
+    const QString& discoveryError() const { return failure; }
     QStringList names() const { return registered.keys(); }
     QString describe(const QString& name) const;
     QString list(QString& said, Answer& answer) const;
