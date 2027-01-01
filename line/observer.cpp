@@ -256,13 +256,17 @@ bool Observer::save(QJsonObject camera) {
             if (!height.open(QIODevice::ReadOnly)) {
                 warn("Cannot inspect saved terrain. Kept previous terrain pin.");
             } else {
-                const auto id = QJsonDocument::fromJson(height.read(65536)).object()["terrain"].toString().section('/',-1);
-                static const QRegularExpression valid("^[a-f0-9]{64}$");
+                const auto terrain = QJsonDocument::fromJson(height.read(65536)).object()["terrain"].toString();
+                const bool joined = terrain.section('/',-3,-3) == "joined-v1";
+                const auto id = terrain.section('/', joined ? -2 : -1);
+                static const QRegularExpression valid("^[a-f0-9]{64}(/[a-f0-9]{64})?$");
                 if (valid.match(id).hasMatch()) {
                     QSaveFile ref(pin);
                     if (!QDir().mkpath(saved) || !ref.open(QIODevice::WriteOnly) ||
-                        ref.write(id.toLatin1()) != 64 || !ref.commit())
+                        ref.write(id.toLatin1()) != id.size() || !ref.commit())
                         warn("Cannot protect saved terrain from cache eviction.");
+                } else if (joined || terrain.isEmpty()) {
+                    warn("Cannot inspect saved terrain. Kept previous terrain pin.");
                 } else QFile::remove(pin);
             }
         } else QFile::remove(pin);
