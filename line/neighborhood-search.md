@@ -36,6 +36,15 @@ star's assigned properties. Use `near home` to return. Travel requires
 an explicit command. A belt identifies a population and its extent.
 The dots in its diagram have no individual addresses.
 
+## Inspect a match
+
+From home in system 190, try `find near 30.66 16 kind=planet sea>0 sea<1`
+to look for partial seas within about 100 light-years. Pick a row, or
+enter `near s20-3 p14`. The selected body has priority when drawing
+missing thumbnails for the new system. Use `why p14.map` for the map
+source and `picture p14` for a larger portrait. A new system selection
+cancels the old thumbnail batch. The scan itself requests no portraits.
+
 ## Coverage and cost
 
 The provider supplies a finite catalogue. It covers all generated stars

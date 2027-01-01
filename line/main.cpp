@@ -341,7 +341,7 @@ int main(int argc, char** argv) {
     // A folder says in its system.jsonl how the bodies were that it shows. A
     // picture fits a body that is like that now, to 1 %. Without such a file it
     // fits the bodies of which nobody has stated anything.
-    // The others are drawn one after another, the body that Ray shows first.
+    // Draw the selected search result first. Ray can still be in another system.
     QProcess drawer;
     QByteArray before; // the bodies of the last time. Looking elsewhere changes none
     QObject::connect(&drawer, &QProcess::readyReadStandardOutput, [&] {
@@ -369,13 +369,20 @@ int main(int argc, char** argv) {
                 const auto now = b.toObject();
                 const auto id = now["id"].toString();
                 const QFileInfo picture(from + "/" + id + ".png");
-                if (id.contains('/') || !picture.isFile() || (says ? !alike(now, shown.value(id)) : !same.contains(id))) continue;
+                if (id.isEmpty() || id.contains('/') || !picture.isFile() || (says ? !alike(now, shown.value(id)) : !same.contains(id))) continue;
                 QFile::link(picture.filePath(), to.filePath(id + ".png")); // the first one stays
             }
         }
         QStringList missing;
-        for (const auto& b : bodies)
-            if (const auto id = b.toObject().value("id").toString(); b.toObject().value("kind") != "ring" && !id.contains('/') && !to.exists(id + ".png")) id == line.shown ? missing.prepend(id) : missing.append(id);
+        const auto selected = line.here();
+        const auto first = selected.isEmpty() ? line.shown : selected;
+        for (const auto& b : bodies) {
+            const auto row = b.toObject();
+            const auto id = row["id"].toString();
+            if (id.isEmpty() || row["kind"] == "ring" || id.contains('/') || to.exists(id + ".png")) continue;
+            if (id == first) missing.prepend(id);
+            else missing.append(id);
+        }
         if (!headless && options.isSet("plate") && !missing.isEmpty()) {
             drawer.start(options.value("plate"), QStringList{"--fill", to.path()} + missing);
             drawer.write(data), drawer.closeWriteChannel();

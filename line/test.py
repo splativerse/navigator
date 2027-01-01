@@ -1832,7 +1832,7 @@ def anywhere(folder):
 
 
 def draws_what_is_missing(folder):
-    """A program draws the bodies without a picture, the shown one first, and again after a change."""
+    """A program draws the bodies without a picture, the focused one first, and again after a change."""
     drawer = folder / "drawer.py"
     drawer.write_text(f"""#!/usr/bin/env python3
 import json, sys
@@ -1854,6 +1854,7 @@ for body in sys.argv[3:]: open(sys.argv[2] + "/" + body + ".png", "w").write(str
         one.send("at p4"), one.send("state p12.mass 3")
         until(lambda: (plates / "p12.png").exists() and (plates / "p12.png").read_text() == "3", "a changed body keeps its old picture")
         assert len(drawn()) == 2, "looking elsewhere draws anew"
+        assert drawn()[1][0] == "p4", drawn()
         assert {"changed": "plates", "to": str(plates)} in one.heard(), "nobody hears that pictures have come"
         # One body large comes when it is ready, and shows what is stated now.
         one.send("picture p12"), one.send("picture"), one.send("picture m1"), one.send("picture p9"), one.send("picture p99")

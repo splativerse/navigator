@@ -270,7 +270,7 @@ Line::Line() {
              const auto of = w.value(1, state.at);
              if (!body(of)) return "There is no body " + of + ".";
              if (!paint) return "Nothing here can draw a body.";
-             if (const auto why = paint(data(), of); !why.isEmpty()) return why;
+             if (const auto why = paint(sceneData(), of); !why.isEmpty()) return why;
              said = "Rendering a picture of " + of + ".";
              return {};
          },
@@ -363,7 +363,7 @@ Line::Line() {
         {"why", "why BODY.PROPERTY", "Explain how a property was determined. Use why BODY.map for Standpoint, available layers and model limits.", value,
          [this](const QStringList& w, QString& said) -> QString {
              if (!body(w[1])) return "There is no body " + w[1] + ".";
-             if (w[2] == "map" && mapped(w[1])) return surface(data(), w[1], said, answer.details);
+             if (w[2] == "map" && mapped(w[1])) return surface(sceneData(), w[1], said, answer.details);
              const auto ran = make(state, {"--why", w[1] + "." + w[2]});
              said = QString::fromUtf8(ran.out).trimmed();
              return ran.code ? QString::fromUtf8(ran.error).trimmed() : QString();
@@ -996,7 +996,7 @@ void Line::findPlates() {
     QStringList same;
     for (const auto& b : bodies)
         if (first[state.seed].value(b.id) == b.data) same << b.id;
-    if (pictures) plates = pictures(state.seed, data(), same);
+    if (pictures) plates = pictures(state.seed, sceneData(), same);
 }
 void Line::findMappings() {
     const auto was = mappings;
