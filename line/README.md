@@ -850,6 +850,13 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 
 ## Words
 
+For a short route, paste `at p3; go p3 -1.7747275 -169.9358368;` at the session
+prompt and press Enter. Each command works like a separate line. The final
+semicolon is optional. Empty segments are ignored. Quotes and backslashes
+can protect a semicolon and stay in the text. Tab completes the last command.
+For a pause between views, use a command file with explicit waits and one
+command per line.
+
 | Word | What it does |
 | --- | --- |
 | `at BODY`, `up` | Focus Navigator on a body. Use `up` to return to its parent. |

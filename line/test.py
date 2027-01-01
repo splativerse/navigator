@@ -394,6 +394,18 @@ def typed_values():
     assert json.loads(table["gas-scatter"]) == spectrum and table["gas-absorb"] == "unknown"
 
 
+def statements():
+    # Empty statements must never act like a blank Enter. A real blank
+    # line still repeats the last command, not the entire paste.
+    lines = script(";at p4.m1; ;up;;\n;;;\n")
+    assert changed(lines, "at") == ["star", "p4.m1", "p4"]
+    assert changed(script("at p4.m1; up\n\n"), "at") == ["star", "p4.m1", "p4", "star"]
+    for label in ['"west;at p4"', "'west;at p4'", r"west\;at p4"]:
+        lines = script(f"help {label};at p3;\n", code=1)
+        assert changed(lines, "at") == ["star", "p3"]
+        assert label in all_of(lines, "refused")[0]
+
+
 def by_text():
     lines = script("at p4.m1\nup\nup\n")
     assert changed(lines, "at") == ["star", "p4.m1", "p4", "star"]
@@ -832,6 +844,8 @@ def completes(folder):
             return answer["completed"], answer["offers"]
 
         assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping", "optics", "wet-lens", "windscreen", "pointer-ease", "clock-blend"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("at p3;set ex") == ("at p3;set exposure ", [])
+        assert tab("help 'a;b'; set ex") == ("help 'a;b'; set exposure ", [])
         assert tab("set optics ")[1] == ["clear", "eye", "lens"]
         assert tab("set exposure c") == ("set exposure camera", []) and "vegetation" in tab("set mapping ")[1]
         assert tab("graph wa") == ("graph walk", [])
@@ -1734,6 +1748,12 @@ def flights(folder):
         one.send("ray goto " + address)
         until(lambda: len(jumps()) == 3, "missing long signed address")
         assert jumps()[-1] == ["goto", address]
+        # One socket paste crosses a provider job before reaching Ray.
+        first = "1-plates-sea0.11@-1.7747275,-169.9358368,0,85,-6"
+        last = "1-plates-sea0.11@-1.7743606,-169.9354110,0,270,-31"
+        one.send(f"at p12;go p12 -1.7747275 -169.9358368;ray goto {first} surface;ray goto {last} surface;")
+        until(lambda: len(jumps()) >= 6, "missing pasted surface jumps")
+        assert jumps()[4:] == [["goto", first, "surface"], ["goto", last, "surface"]]
         whole.type("set exposure fixed 2")
         (folder / "refuses").touch()
         whole.type("go p4.m1 surface")
@@ -2203,6 +2223,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         session_output(Path(folder))
     typed_values()
+    statements()
     by_text()
     nearby_search()
     saved_search()

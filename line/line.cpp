@@ -1252,6 +1252,35 @@ void Line::cancel(const QString& from) {
     ask({});
 }
 
+// Leave quotes intact for the command. A possessive in a label isn't a quote.
+static qsizetype nextSeparator(const QString& text, qsizetype start) {
+    QChar quote;
+    for (auto i = start; i < text.size(); ++i) {
+        const auto c = text[i];
+        if (c == '\\') ++i;
+        else if (!quote.isNull()) {
+            if (c == quote) quote = {};
+        } else if (c == ';') return i;
+        else if (c == '"' || (c == '\'' && (i == start || text[i-1].isSpace()))) quote = c;
+    }
+    return text.size();
+}
+
+void Line::enter(const QString& text, const QString& from, bool script) {
+    // Only a genuinely blank line repeats or cancels a prompt. Feed each
+    // statement through the same foreground queue as a separate Enter.
+    if (!text.contains(';')) {
+        take(text, from, {}, script);
+        return;
+    }
+    for (qsizetype start = 0; start < text.size();) {
+        const auto end = nextSeparator(text, start);
+        const auto command = text.mid(start, end - start).trimmed();
+        if (!command.isEmpty()) take(command, from, {}, script);
+        start = end + 1;
+    }
+}
+
 bool Line::take(const QString& line, const QString& from, const QString& pane, bool script) {
     if (suspend && suspend(line,from,pane,script)) return true;
     auto text = line.simplified(); // as somebody typed it, if it is a whole command
@@ -1407,7 +1436,7 @@ QString Line::help(const QStringList& about) const {
     if (about.isEmpty()) {
         QString text;
         for (const auto& w : words) text += w.usage.leftJustified(26) + "  " + helpOf(w) + "\n";
-        return text + "\nPress Tab to complete a command or argument. Press Enter on a blank line to repeat the last command.\nIf a command prompts for a missing argument, press Enter on a blank line to cancel.";
+        return text + "\nSeparate commands with a semicolon. The final semicolon is optional.\nPress Tab to complete a command or argument. Press Enter on a blank line to repeat the last command.\nIf a command prompts for a missing argument, press Enter on a blank line to cancel.";
     }
     if (about[0] == "keys") return controls.listing();
     if (about[0] == "tool" && about.size() > 1) return tools.describe(about[1]);
@@ -1420,6 +1449,16 @@ QString Line::help(const QStringList& about) const {
 
 std::pair<std::string, std::vector<std::string>> Line::complete(const std::string& typed) const {
     const auto text = QString::fromStdString(typed);
+    qsizetype offset = 0;
+    while (offset < text.size()) {
+        const auto end = nextSeparator(text, offset);
+        if (end == text.size()) break;
+        offset = end + 1;
+    }
+    if (offset) {
+        auto [result, offers] = complete(text.mid(offset).toStdString());
+        return {text.left(offset).toStdString() + result, offers};
+    }
     const auto cut = text.lastIndexOf(' ') + 1;
     const auto head = text.left(cut), start = text.mid(cut);
     // An answer goes on with the command that waits, unless a whole one begins.

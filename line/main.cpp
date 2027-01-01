@@ -827,7 +827,7 @@ int main(int argc, char** argv) {
     screen.prompt.interrupt = [&] { if (automation.active()) automation.cancel(); else line.cancel("terminal"), screen.say("^C"); };
     const bool script = !isatty(STDIN_FILENO);
     const auto one = [&](const QString& text) {
-        if (!text.trimmed().startsWith('#')) line.take(text, "terminal", {}, script);
+        if (!text.trimmed().startsWith('#')) line.enter(text, "terminal", script);
     };
     const auto readInput = [&] {
         char bytes[4096];

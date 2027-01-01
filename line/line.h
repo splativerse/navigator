@@ -138,6 +138,8 @@ class Line {
     QJsonArray data() const;
     QJsonArray sceneData() const; // retain the catalogue's draw policy when rebuilding a graph
     QString begin(const QString& system); // a seed or a file. Returns a reason, or nothing
+    // Only split typed input. Programs, pane actions and queued commands stay atomic.
+    void enter(const QString& text, const QString& from, bool script = false);
     // A line from somebody. True unless it was refused. pane: which one sent it, if nobody typed it.
     bool take(const QString& text, const QString& from, const QString& pane = {}, bool script = false);
     bool takePrepared(const QString& text);
