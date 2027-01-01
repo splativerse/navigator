@@ -257,15 +257,21 @@ bool Observer::save(QJsonObject camera) {
                 warn("Cannot inspect saved terrain. Kept previous terrain pin.");
             } else {
                 const auto terrain = QJsonDocument::fromJson(height.read(65536)).object()["terrain"].toString();
+                // Store the entire digest suffix atomically. A mosaic includes
+                // its sorted cell indices just before the survey digests.
                 const bool joined = terrain.section('/',-3,-3) == "joined-v1";
-                const auto id = terrain.section('/', joined ? -2 : -1);
-                static const QRegularExpression valid("^[a-f0-9]{64}(/[a-f0-9]{64})?$");
-                if (valid.match(id).hasMatch()) {
+                const auto marker = QStringLiteral("/mosaic-v1/");
+                const auto mosaic = terrain.indexOf(marker);
+                const auto suffix = terrain.mid(mosaic + marker.size());
+                const auto id = mosaic >= 0 ? suffix.section('/',1) : terrain.section('/', joined ? -2 : -1);
+                const auto count = mosaic >= 0 ? suffix.section('/',0,0).count(',')+1 : (joined ? 2 : 1);
+                static const QRegularExpression valid("^[a-f0-9]{64}(/[a-f0-9]{64}){0,3}$");
+                if (valid.match(id).hasMatch() && id.count('/')+1 == count) {
                     QSaveFile ref(pin);
                     if (!QDir().mkpath(saved) || !ref.open(QIODevice::WriteOnly) ||
                         ref.write(id.toLatin1()) != id.size() || !ref.commit())
                         warn("Cannot protect saved terrain from cache eviction.");
-                } else if (joined || terrain.isEmpty()) {
+                } else if (joined || mosaic >= 0 || terrain.isEmpty()) {
                     warn("Cannot inspect saved terrain. Kept previous terrain pin.");
                 } else QFile::remove(pin);
             }
