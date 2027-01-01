@@ -136,6 +136,10 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     if (words.first() == "undo") staged.before.push_back(line.before.back());
 }
 
+void ProviderJob::prepareUpgrade(const QString& target) {
+    staged.world = staged.scene(staged.sceneData(), staged.shown, target, staged.clock);
+}
+
 void ProviderJob::prepare() {
     // Only the commands listed in needed() can run here. In particular,
     // travel, mapping edits and all device operations stay with the owner.
@@ -284,6 +288,19 @@ QString Line::clockBlocked() const {
 }
 
 void Line::previewLoaded(const QString& status) {
+    if (auto candidate = std::exchange(upgrading, {})) {
+        if (status == "deferred") {
+            surveyVisit.request = candidate->visitId;
+            surveyVisit.prepared = std::move(candidate);
+        } else if (status == "shows") {
+            world = std::move(*candidate);
+            place = surveyVisit.target;
+            surveyVisit = {world.visitId,place,{},{}};
+            explain();
+            ray->said("Terrain survey adopted at the current camera.");
+        }
+        return;
+    }
     if (auto commit = std::exchange(commitFocus, {})) {
         if (status == "shows") commit();
         return;

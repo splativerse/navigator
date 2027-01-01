@@ -10,6 +10,8 @@ class ProviderJob {
     static bool supportsShoreline(const decltype(Line::sample)& sample);
     ProviderJob(const Line& line, QStringList words, const QJsonObject& session);
     void prepare();
+    void prepareUpgrade(const QString& target);
+    Line::Scene takeUpgrade() { return std::move(staged.world); }
     bool finish(Line& line, const QString& from, const QString& pane, const QString& typed, bool cancelled, bool moreEdits);
 
   private:

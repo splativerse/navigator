@@ -27,6 +27,7 @@
 // and starts no program, that is up to whoever owns it.
 class Line {
     friend class ProviderJob;
+    friend class SessionPrograms;
     friend class Passage;
     friend class Observer;
     friend class SessionPose;
@@ -42,6 +43,7 @@ class Line {
     bool preview = false; // incomplete scene until clock pause resolves the full snapshot
     QString previewSheetFolder; // only during a scoped focus observation
     QString previewOnly; // detached playback query only. Empty for discovery, "-" for browsing
+    bool terrainTransfer() const { return upgrading.has_value(); }
     void previewLoaded(const QString& status);
     bool confirmPreview(const QJsonObject& view, SessionClock target);
     QJsonObject previewLights(const Line& sample) const;
@@ -114,6 +116,7 @@ class Line {
         FocusFrame focus = {};
         FocusSheet layer = {};
         QJsonObject previewLights = {}; // full scene's numeric offer
+        QString visitId = {}; // session-local producer receipt, never persisted
         QJsonArray directionalLights = {}; // slots present in the loaded scene
     };
     std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place, SessionClock)> scene; // the hour can depend on the place
@@ -243,6 +246,13 @@ class Line {
     std::optional<Departure> departure;
     Scene world;   // of the body that Ray can show
     std::optional<Scene> resolvingPreview;
+    // Only explicit visits opt into live updates. Saved cameras and named
+    // scenes remain pinned, even if a newer prediction becomes available.
+    struct SurveyVisit {
+        QString source, target, request;
+        std::optional<Scene> prepared;
+    } surveyVisit;
+    std::optional<Scene> upgrading;
     QString place; // the last one that somebody went to
     Ray::Goal goal() const; // that place in the scene
     QMap<QString, QStringList> been; // by seed and body: the spots that somebody went to, the last one first

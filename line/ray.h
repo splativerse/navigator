@@ -81,6 +81,7 @@ class Ray {
     // A scene file that somebody else wrote, and where in it. With `stay`
     // the camera comes back to where it was, if Ray can say where that is.
     // While Ray loads, only the last of several counts.
+    bool upgrade(const QString& file, SurfaceDatum current, SurfaceDatum destination, const QJsonObject& pose);
     void show(const QString& file, const Goal& to, bool stay, SessionClock clock = {}, SurfaceDatum datum = {});
     bool shows(const QString& file) const { return running() && !file.isEmpty() && (next.file.isEmpty() ? scene : next.file) == file; }
     // An edit can retry a rejected refresh on the same ground. It cannot
@@ -134,6 +135,8 @@ class Ray {
     struct FocusCheck { FocusFrame current, destination; qint64 serial; bool requireLight = false;
                         FocusFrame::Mode mode = FocusFrame::Mode::Focus; };
     std::optional<FocusCheck> focusCheck;
+    struct Upgrade { SurfaceDatum current; QJsonObject pose; };
+    std::optional<Upgrade> upgradeCheck;
     void requestView(Transfer step);
     quint64 captureId = 0;
     QByteArray camera;

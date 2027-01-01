@@ -21,6 +21,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include "terrain_offer.h"
 #include <QFileSystemWatcher>
 #include <QJsonDocument>
 #include <QStandardPaths>
@@ -497,6 +498,7 @@ int main(int argc, char** argv) {
         if (const auto at = Coordinates::read(place)) asked << QString("--at=%1,%2%3").arg(at->latitude, 0, 'g', 10).arg(at->longitude, 0, 'g', 10).arg(at->orbit ? ",orbit" : "");
         else if (!place.isEmpty()) asked << "--place" << place;
         if (!plate.isEmpty()) asked << "--plate" << plate << "--maps" << QDir(folder).filePath("maps"); // for the bodies in its sky
+        const auto priorVisit = terrain_offer::visit();
         const auto answer = looks(bodies, asked + clock.arguments());
         const auto o = QJsonDocument::fromJson(answer.out).object();
         if (answer.code || o.isEmpty()) return refuse("looks does not answer: " + QString::fromUtf8(answer.error).trimmed());
@@ -538,6 +540,7 @@ int main(int argc, char** argv) {
         if (file.isEmpty()) return refuse(error);
         Line::Scene out{file, o["ground"].toString(), list("places"), list("said"), {},o["illumination"].toArray()};
         out.datum = *datum;
+        if (auto id = terrain_offer::visit(); id != priorVisit) out.visitId = id;
         if (ground) {
             out.previewLights = o["previewLights"].toObject();
             out.directionalLights = o["directionalLights"].toArray();
@@ -741,9 +744,11 @@ int main(int argc, char** argv) {
             report.say("Ray · loaded " + how["of"].toString());
             report.shown = true;
         }
+        const bool upgrade = line.terrainTransfer();
         if (!how.contains("done")) session.clear();
         else line.previewLoaded(how["done"].toString());
-        observer.loading(how);
+        if (how["done"] != "deferred") observer.loading(how);
+        if (upgrade && how.contains("done")) QTimer::singleShot(0, &app, [&] { programs.drain(line); });
         hear({{"changed", "loading"}, {"to", how}});
         line.showing();
     };

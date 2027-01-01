@@ -2,6 +2,7 @@
 #include "known.h"
 #include "value_text.h"
 #include "coordinates.h"
+#include "terrain_offer.h"
 #include <QBuffer>
 #include <QDir>
 #include <QFile>
@@ -898,7 +899,16 @@ QString Line::travel(const Visit& visit, QString& said) {
     if (fly) return {}; // The displayed scene and its lighting stay in place.
     if (departure || id != shown || next.focus.data != world.focus.data) attach({});
     departure.reset();
+    // A body without an online terrain provider issues no replacement
+    // request. Withdraw only the departing visit in this private session.
+    if (next.visitId.isEmpty() && !world.visitId.isEmpty()) {
+        const auto active = terrain_offer::visit();
+        if (active == world.visitId || (!active.isEmpty() && active == surveyVisit.request))
+            QFile::remove(qEnvironmentVariable("SPLATIVERSE_TERRAIN_SESSION") + "/request.json");
+    }
     shown = id, world = next, place = to;
+    surveyVisit = {};
+    if (spot && !world.visitId.isEmpty()) surveyVisit = {world.visitId,place,world.visitId,{}};
     explain();
     if (ray->shows(world.file)) return ray->go(goal());
     if (ray->running() && !(watched && watched())) news << "Ray loads " + shown + ".";
