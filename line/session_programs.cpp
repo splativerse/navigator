@@ -32,9 +32,10 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, con
         } else if (!line.startup.isEmpty()) {
             // Navigation and terminal input can arrive before there is a system.
             // Only run commands which cannot race either provider job.
-            static const QStringList immediate{"help","quit","set","log","navigator","graph"};
+            static const QStringList immediate{"help","quit","set","get","unset","log","navigator","graph"};
             static const QStringList browsing{"at","up","list","tree","where","values","pan","filter"};
-            if (immediate.contains(command) || (line.startup.value("phase") == "scene" && browsing.contains(command))) return false;
+            if ((immediate.contains(command) && !text.simplified().section(' ',1,1).startsWith("cache.")) ||
+                (line.startup.value("phase") == "scene" && browsing.contains(command))) return false;
         } else if (dispatching || !runner.blocking() || command == "run") return false;
         if (held.size()<256) held.enqueue({text,from,pane,script});
         else line.tell({{"refused","Foreground input queue full."},{"from",from}});

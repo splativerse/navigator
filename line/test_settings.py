@@ -15,6 +15,23 @@ def at(folder, text, code=0):
     return script(text, "--settings", str(folder), code=code)
 
 
+def properties(folder):
+    def replies(commands):
+        lines = at(folder, commands)
+        return [e["details"]["property"] for e in all_of(lines, "entry") if e["done"]]
+
+    default = dict(key="mode", value="desktop", saved=None, source="default", scope="profile")
+    dark = dict(default, value="dark", saved="dark", source="saved")
+    assert replies("get mode\n") == [default]
+    assert not (folder / "navigator").exists()
+    assert replies("set mode dark\nget mode\nset mode dark\n") == [dark] * 3
+    for bad in ("get mode light", "unset mode extra", "get window", "unset panes", "get unknown", "unset"):
+        assert all_of(at(folder, bad + "\n", code=1), "refused")
+    assert replies("get mode\nunset mode\nget mode\n") == [dark, default, default]
+    exposure = replies("set exposure fixed -1.5\nget exposure\n")
+    assert exposure[0] == exposure[1] and exposure[0]["value"] == "fixed -1.5"
+
+
 def the_file(folder):
     file = folder / "navigator"
     lines = at(folder, "set mode light\nset exposure eye -1\nset exposure fixed 2\nset mapping vegetation\nstate p12.mass 2\n")
@@ -135,14 +152,20 @@ def optics(folder):
     lines = at(own, "set optics eye\nset windscreen on\nset pointer-ease 20\nset clock-blend 200\n")
     assert "no optics command" in "".join(all_of(lines, "said"))
     assert "no windscreen command" in "".join(all_of(lines, "said"))
+    for bad in ("land-memory 0", "land-wait -1", "cover-wavelets 2"):
+        assert all_of(at(own, "set " + bad + "\n", code=1), "refused")
+    changed = at(own, "set land-memory 750\nset land-wait 0\nset cover-wavelets off\n")
+    assert "".join(all_of(changed, "said")).count("next Ray launch") == 3
     (folder / "optics").touch()
     with Whole(folder, "--settings", own) as whole:
         one = Visitor(folder / "s", "one")
         settings = until(one.heard, "no settings")[0]["now"]["settings"]
-        assert settings == {"optics": "eye", "windscreen": "on", "pointer-ease": "20", "clock-blend": "200"}
+        assert settings == {"optics": "eye", "windscreen": "on", "pointer-ease": "20", "clock-blend": "200",
+                            "land-memory": "750", "land-wait": "0", "cover-wavelets": "off"}
         sent = lambda: [cmd for cmd in whole.read("ray.in").splitlines() if cmd.startswith(('["optics"', '["pointer-ease"'))]
         one.send("scene continents")
         until(lambda: sent() == ['["pointer-ease",20]', '["optics","eye",false]'], "saved settings missing at launch")
+        assert whole.read("ray.terrain").strip() == "750 0 0"
         one.send("set wet-lens on")
         one.send("set optics lens")
         one.send("scene continents")
@@ -202,7 +225,7 @@ def a_window(folder):
 
 
 def main():
-    for part in (the_file, where, while_it_runs, optics, mappings, a_window):
+    for part in (properties, the_file, where, while_it_runs, optics, mappings, a_window):
         with tempfile.TemporaryDirectory() as folder:
             part(Path(folder))
     print("The navigator remembers what somebody sets, and keeps what somebody writes.")

@@ -45,6 +45,52 @@ Line::Line() {
         if (const auto* b = body(w[1]); b && w.size() < 3) return Ask{w[0] + " which value of " + w[1] + "?", "property", properties[b->kind] + (w[0] == "why" && mapped(w[1]) ? QStringList{"map"} : QStringList())};
         return Ask{};
     };
+    const auto settingNames = [this](const QStringList& w, const QString&) {
+        return w.size() < 2 ? offered("settings") : QStringList();
+    };
+    const auto setting = [this](const QStringList& w, QString& said) -> QString {
+        if (!settings) return "Nothing here keeps settings.";
+        if (w.first() != "set" && w.size() != 2) return "Use " + w.first() + " KEY.";
+        if (w.size() < 2) {
+            for (const auto& k : Settings::known())
+                if (!k.quiet) said += k.usage.leftJustified(40) + Settings::holds(k.name, settings->value(k.name)) + "\n";
+            said += "Settings file  " + settings->file();
+            return {};
+        }
+        const auto* option = Settings::find(w[1]);
+        if (!option || (option->quiet && w.first() != "set")) return "There is no setting " + w[1] + ".";
+        if (w.first() == "get") {
+            const auto property = settings->property(*option);
+            answer.details["property"] = property;
+            said = w[1] + " = " + property["value"].toString() + " (" + property["source"].toString() + ")";
+            if (!option->rayVariable.isEmpty()) said += " (next Ray launch)";
+            return {};
+        }
+        const auto to = w.first() == "unset" ? QString("none") : w.mid(2).join(' ');
+        if (w[1] == "mapping" && to != "none") {
+            findMappings();
+            if (option->wrong(w.mid(2)).isEmpty() && !mappings.find(to)) return "There is no mapping " + to + ". There are " + mappings.names().join(", ") + ".";
+        }
+        const auto was = settings->value(w[1]);
+        if (const auto why = settings->set(w[1], to == "none" ? QString() : to); !why.isEmpty()) return why;
+        const auto is = settings->value(w[1]);
+        if (!option->quiet) {
+            answer.details["property"] = settings->property(*option);
+            said = Settings::text(w[1], is);
+            if (!option->rayVariable.isEmpty()) said += " (next Ray launch)";
+        }
+        if (is == was) return {};
+        if (w[1] == "mapping") publishMapping();
+        if (keep) keep();
+        if (tell) tell({{"changed", "settings"}, {"to", remembered()}});
+        if (option->quiet) return {};
+        answer.setting = {w[1], was, is};
+        if (const auto lacks = Ray::lacks(w[1], is); !lacks.isEmpty()) said += "\n" + lacks;
+        if (w[1] == "follow" && is != "on") observe({});
+        if (w[1] == "sync" && is == "on") pickBody(controls.selection,false,controls.spot);
+        if (ray) ray->applySetting(w[1], true);
+        return {};
+    };
     words = {
         {"at", "at BODY", "Focus Navigator on a body and show what orbits it. Ray stays in place.", which,
          [this](const QStringList& w, QString& said) {
@@ -68,6 +114,18 @@ Line::Line() {
              return tree(rest.value(0, state.at), all, said);
          },
          [this](const QStringList& w, const QString& start) { return w.size() < 2 ? (start.startsWith('-') ? QStringList{"-a"} : idsFromHere()) : w.size() == 2 && w[1] == "-a" ? idsFromHere() : QStringList(); }},
+        {"cache", "cache status|verify|prune|config|get KEY|set KEY VALUE ...|unset KEY|reset [KEY]",
+         "Manage terrain storage. Try cache set limit 8GiB reserve 20GiB target 80. Sizes default to MiB. Target is 1-99 percent.", none,
+         [](const QStringList&, QString&) -> QString { return "Cache commands require a session worker."; },
+         [](const QStringList& w, const QString&) {
+             if (w.size() == 1) return QStringList{"status","verify","prune","config","get","set","unset","reset"};
+             if ((w.value(1) == "set" && w.size() % 2 == 0) || (w.size() == 2 && QStringList{"get","unset","reset"}.contains(w[1]))) {
+                 QStringList keys{"limit","reserve","target"};
+                 for (int i = 2; i < w.size(); i += 2) keys.removeAll(w[i]);
+                 return keys;
+             }
+             return QStringList{};
+         }},
         {"tool", "tool [NAME ARGS...]", "List registered diagnostics or run one with the current session. Use help tool NAME for usage.", none,
          [this](const QStringList& w, QString& said) -> QString {
              if (w.size() != 1) return "Tool execution requires a session worker.";
@@ -233,7 +291,9 @@ Line::Line() {
              const bool on = w[1].startsWith('+') || w[1].startsWith('-');
              return look([&] { from = std::clamp(on ? from + to : to, 0., double(bodies.size())); }, said);
          }},
-        {"set", "set [NAME VALUE]", "View or change saved settings. Run set to list them or set NAME none to restore a default.",
+        {"get", "get KEY", "Read a preference and its source. Try get mode or get cache.limit. Use list settings to discover keys.", none, setting, settingNames},
+        {"unset", "unset KEY", "Remove one saved preference and show the effective value. Try unset cache.limit.", none, setting, settingNames},
+        {"set", "set [KEY VALUE]", "Save one preference. Try set mode dark or set cache.limit 8GiB. Use get KEY to read it and unset KEY to clear it.",
          [this](const QStringList& w) {
              if (w.size() != 2) return Ask{};
              const auto* k = Settings::find(w[1]);
@@ -241,36 +301,7 @@ Line::Line() {
              const auto is = settings ? settings->value(w[1]) : QString();
              return Ask{"set " + w[1] + ", now " + Settings::holds(w[1], is) + ". To what?", "setting", w[1] == "mapping" ? offered("mappings") : k->options};
          },
-         [this](const QStringList& w, QString& said) -> QString {
-             if (!settings) return "Nothing here keeps settings.";
-             if (w.size() < 2) {
-                 for (const auto& k : Settings::known())
-                     if (!k.quiet) said += k.usage.leftJustified(40) + Settings::holds(k.name, settings->value(k.name)) + "\n";
-                 said += "Settings file  " + settings->file();
-                 return {};
-             }
-             const auto to = w.mid(2).join(' ');
-             if (w[1] == "mapping" && to != "none") {
-                 findMappings();
-                 if (Settings::find(w[1])->wrong(w.mid(2)).isEmpty() && !mappings.find(to)) return "There is no mapping " + to + ". There are " + mappings.names().join(", ") + ".";
-             }
-             const auto was = settings->value(w[1]);
-             if (const auto why = settings->set(w[1], to == "none" ? QString() : to); !why.isEmpty()) return why;
-             const auto is = settings->value(w[1]);
-             if (is == was) return {};
-             if (w[1] == "mapping") publishMapping();
-             if (keep) keep();
-             if (tell) tell({{"changed", "settings"}, {"to", remembered()}});
-             if (Settings::find(w[1])->quiet) return {};
-             answer.setting = {w[1], was, is};
-             said = Settings::text(w[1], is);
-             if (const auto lacks = Ray::lacks(w[1], is); !lacks.isEmpty()) said += "\n" + lacks;
-             if (w[1] == "follow" && is != "on") observe({});
-             if (w[1] == "sync" && is == "on") pickBody(controls.selection,false,controls.spot);
-             if (ray) ray->applySetting(w[1], true);
-             return {};
-         },
-         [this](const QStringList& w, const QString&) { return w.size() < 2 ? offered("settings") : QStringList(); }},
+         setting, settingNames},
         {"mapping", "mapping NAME CHANGE", "Edit a spectral mapping. Try mapping copy vegetation demo, then mapping demo band 1 at 860. Use mapping save NAME, mapping rename OLD NEW or mapping remove NAME.",
          [this](const QStringList& w) {
              const auto next = MappingEdits::next(w.mid(1), mappings);
@@ -1415,7 +1446,7 @@ bool Line::finish(const QStringList& all, const QString& from, const QString& pa
             answer.details["text"] = said;
         } else if (kind == "help" && all.size() < 2) answer.summary = "all words", answer.details["text"] = said, answer.open = true;
         else if (kind == "set" && all.size() < 2) answer.summary = "all settings", answer.details["text"] = said, answer.open = true;
-        else if (kind == "set") answer.summary = said.section('\n', 0, 0), answer.notes = said.section('\n', 1).split('\n', Qt::SkipEmptyParts) + answer.notes;
+        else if (kind == "set" || kind == "unset") answer.summary = said.section('\n', 0, 0), answer.notes = said.section('\n', 1).split('\n', Qt::SkipEmptyParts) + answer.notes;
         else {
             answer.read(said);
             if (kind == "help" || (kind == "why" && pane != "values") || kind == "show") answer.open = true;

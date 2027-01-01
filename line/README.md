@@ -750,6 +750,20 @@ frame requests and Ray. A viewer command acknowledgement means earlier
 commands returned. A busy response causes `wait idle` to wait for a
 flight. The session host knows nothing about the movie format.
 
+### Terrain storage
+
+When the launcher supplies the Planet cache diagnostic, use
+`cache status`, `cache verify` and `cache prune` in a prompt or script.
+Use `cache config` to see current limits and their sources.
+`cache set limit 16GiB reserve 24GiB target 75` saves a policy shared
+by sessions using this terrain cache. Any single pair works too.
+`cache reset target` clears one key and `cache reset` clears all three.
+Environment overrides remain in effect. Run `cache prune` to apply a
+lower budget immediately when the producer is idle.
+The worker handles the request outside the UI thread. The online
+observer records a terrain reference after a successful checkpoint.
+A later destination request cannot change which terrain gets saved.
+
 ### Registered diagnostics
 
 Run `tool` to list available diagnostics. Use Tab after `tool ` or
@@ -916,6 +930,15 @@ command per line.
 
 ## What it remembers
 
+Use `get KEY` to inspect a preference without prompting, `set KEY VALUE`
+to save it and `unset KEY` to remove its override. For example,
+`get exposure`, `set exposure fixed -1.5` and `unset exposure`.
+Use the same verbs for `cache.limit`, `cache.reserve` and `cache.target`
+when the launcher registers the cache tool. Tab and `list settings` expose
+the available keys. A successful result includes `details.property` with
+`key`, `scope`, effective `value`, `source` and the nullable `saved` value.
+See the [session contract](https://github.com/splativerse/splativerse/blob/main/programs/README.md#read-and-change-settings).
+
 `~/.config/splativerse/navigator` holds what lasts from one time to the next, a name and its value on each line:
 
 ```
@@ -930,6 +953,7 @@ panes Figure Line        # those that are open
 - **Two more lines, `arrangement` and `window`,** say where the panes and the window are. Qt writes them, and they are not for people. Without them all stands as at first.
 - **Whoever edits the file loses nothing.** A line that is unknown or wrong is named with its number, does not count, and stays. So do remarks. An edit made while the navigator runs stays too, and counts from the next change on.
 - **Ray receives saved settings on launch.** Fresh scenes also get the exposure. When a camera is restored or transferred, it brings its own exposure. Older renderers receive the exposure modes they support.
+- **Terrain preferences apply on the next Ray launch.** `set land-memory 750` allows 750 decimal MB of system RAM for unused tiles, `set land-wait 200` sets the initial wait for more detail in milliseconds and `set cover-wavelets on` enables cover detail. Use `none` to inherit Ray's launch environment again. These values belong to the Navigator profile. The shared disk budget is under `cache config`.
 - **Nothing about a system stands there.** What somebody stated goes into a file with `keep`.
 - **Another folder:** `--settings FOLDER`, or `SPLATIVERSE_SETTINGS` in the environment. The tests use it always.
 

@@ -40,9 +40,11 @@ QStringList Line::offered(const QString& what, const QString& at) const {
     if (what == "scenes") return Ray::scenesHere();
     if (what == "commands") return names();
     QStringList all;
-    if (what == "settings")
+    if (what == "settings") {
         for (const auto& k : Settings::known())
             if (!k.quiet) all << k.name;
+        if (tools.names().contains("cache")) all << "cache.limit" << "cache.reserve" << "cache.target";
+    }
     return all;
 }
 
@@ -235,8 +237,14 @@ QString Line::list(const QString& of, QString& said) {
     }
     if (of == "settings") {
         for (const auto& n : names) {
+            if (n.startsWith("cache.")) {
+                row({n, "get " + n, n == "cache.target" ? "1-99%" : "MiB or GiB"}, "get " + n);
+                continue;
+            }
             const auto value = settings ? settings->value(n) : QString();
-            row({n, Settings::holds(n, value) + (value.isEmpty() ? " (default)" : ""), n == "mapping" ? mappings.names().join(" | ") : Settings::find(n)->usage.section(' ', 1)}, "set " + n);
+            const auto* option = Settings::find(n);
+            auto source = settings ? settings->property(*option)["source"].toString() : QString("default");
+            row({n, Settings::holds(n, value) + (value.isEmpty() ? " (" + source + ")" : ""), n == "mapping" ? mappings.names().join(" | ") : option->usage.section(' ', 1)}, "set " + n);
         }
         return done(number(int(names.size()), "setting"), {"setting", "now", "choices"});
     }

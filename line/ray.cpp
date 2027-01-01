@@ -417,6 +417,12 @@ void Ray::start(const QByteArray& restoredCamera, FocusFrame restoredFrame, cons
     // Qt can route them to journald, leaving the first-frame probe waiting.
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("QT_FORCE_STDERR_LOGGING", "1");
+    for (const auto& option : Settings::known()) {
+        if (option.rayVariable.isEmpty()) continue;
+        const auto value = preferences.value(option.name);
+        if (!value.isEmpty())
+            env.insert(option.rayVariable, value == "on" ? "1" : value == "off" ? "0" : value);
+    }
     env.insert("QT_MESSAGE_PATTERN", "%{message}");
     env.insert("RAY_LOG_SHADERS","1");
     if (checkpoint) env.insert("SPLATIVERSE_FINAL_SAMPLE","1");

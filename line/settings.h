@@ -1,4 +1,5 @@
 #pragma once
+#include <QJsonObject>
 #include <QMap>
 #include <QString>
 #include <QStringList>
@@ -18,6 +19,7 @@ class Settings {
         bool quiet = false;  // a window sets it by itself, so it is no command that somebody gave
         std::function<QString(const QStringList& words)> wrong; // a reason, or nothing
         QString usual;       // what holds as long as nobody has set it
+        QString rayVariable{}; // allowlisted launch option, never an arbitrary environment name
     };
     static const std::vector<Known>& known();
     static const Known* find(const QString& name);
@@ -32,6 +34,7 @@ class Settings {
     // Reads the file. What it says it could not use, and why, by line.
     QStringList read();
     QString value(const QString& name) const { return values.value(name); }
+    QJsonObject property(const Known& option) const;
     const QMap<QString, QString>& all() const { return values; }
     // A reason why not, or nothing. An empty value forgets it.
     QString set(const QString& name, const QString& value);

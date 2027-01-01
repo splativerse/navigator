@@ -55,6 +55,17 @@ const std::vector<Settings::Known>& Settings::known() {
         {"pointer-ease", "pointer-ease MS (0 to 20)", "Ease pointer motion over this many milliseconds. Zero disables easing.", {}, false, milliseconds(20), "local"},
         {"clock-blend", "clock-blend MS (0 to 200)", "Blend successive sky samples during playback. Zero disables blending.", {}, false, milliseconds(200),
          qEnvironmentVariableIsSet("SPLATIVERSE_CLOCK_BLEND_MS") ? QString::number(std::clamp(qEnvironmentVariableIntValue("SPLATIVERSE_CLOCK_BLEND_MS"), 0, 200)) : "148"},
+        {"land-memory", "land-memory MB", "Unused terrain tile memory in decimal MB on next launch.", {}, false,
+         [](const QStringList& w) { return w.size() == 1 && w[0].toInt() > 0 ? QString() : QString("it takes a positive whole number of MB."); },
+         qEnvironmentVariable("RAY_LAND_MEMORY", "automatic"), "RAY_LAND_MEMORY"},
+        {"land-wait", "land-wait MS", "Initial wait for terrain detail once coarse land is visible, on next Ray launch.", {}, false,
+         [](const QStringList& w) {
+             bool ok = false;
+             const auto ms = w.value(0).toInt(&ok);
+             return w.size() == 1 && ok && ms >= 0 ? QString() : QString("it takes nonnegative whole milliseconds.");
+         }, qEnvironmentVariable("RAY_LAND_WAIT", "600"), "RAY_LAND_WAIT"},
+        {"cover-wavelets", "cover-wavelets on | off", "Enable terrain cover wavelets on next Ray launch.",
+         {"on","off"}, false, one({"on","off"}), qEnvironmentVariable("RAY_COVER_WAVELETS", "1").toInt() == 1 ? "on" : "off", "RAY_COVER_WAVELETS"},
         {"panes", "panes NAME ...", "The panes that are open.", {}, true, [](const QStringList& w) { return w.isEmpty() ? QString("it takes the names of panes.") : QString(); }},
         {"arrangement", "arrangement", "Where the panes are, as the window says it. Without it they stand as at first.", {}, true, bytes},
         {"window", "window", "Where the window is, as the desktop says it.", {}, true, bytes},
@@ -74,6 +85,15 @@ QString Settings::holds(const QString& name, const QString& value) {
 QString Settings::text(const QString& name, const QString& value) {
     const auto stops = name == "exposure" ? value.section(' ', 1) : QString();
     return name.left(1).toUpper() + name.mid(1) + ": " + (value.isEmpty() ? holds(name, value) : value.section(' ', 0, 0)) + (stops.isEmpty() ? "" : ", " + stops + (std::abs(stops.toDouble()) == 1 ? " stop" : " stops"));
+}
+
+QJsonObject Settings::property(const Known& option) const {
+    const auto saved = value(option.name);
+    const auto variable = option.name == "clock-blend" ? QString("SPLATIVERSE_CLOCK_BLEND_MS") : option.rayVariable;
+    const bool inherited = !variable.isEmpty() && qEnvironmentVariableIsSet(variable.toLatin1().constData());
+    return {{"key",option.name}, {"scope","profile"}, {"value",holds(option.name,saved)},
+            {"saved",saved.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(saved)},
+            {"source",!saved.isEmpty() ? "saved" : inherited ? "environment" : "default"}};
 }
 
 QString Settings::usual() {

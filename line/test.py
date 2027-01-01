@@ -24,7 +24,8 @@ KEPT = BODIES / "system/kept-190.jsonl"
 OTHER = BODIES / "system/kept-1797.jsonl"
 REMEMBERED = tempfile.TemporaryDirectory()  # never the folder of whoever runs this
 os.environ["SPLATIVERSE_SETTINGS"] = REMEMBERED.name
-os.environ.pop("SPLATIVERSE_CLOCK_BLEND_MS", None)
+for key in ("SPLATIVERSE_CLOCK_BLEND_MS", "RAY_LAND_MEMORY", "RAY_LAND_WAIT", "RAY_COVER_WAVELETS"):
+    os.environ.pop(key, None)
 STAND_IN = """#!/usr/bin/env python3
 import json, os, sys, time
 if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
@@ -72,6 +73,8 @@ if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
 if "--control-stdin" in sys.argv:
     assert os.environ.get("QT_FORCE_STDERR_LOGGING") == "1"
     assert os.environ.get("QT_MESSAGE_PATTERN") == "%{{message}}"
+    with open("{folder}/ray.terrain", "w") as f:
+        print(*(os.environ.get("RAY_" + k, "-") for k in ("LAND_MEMORY", "LAND_WAIT", "COVER_WAVELETS")), file=f)
 with open(here + ".pids", "a") as f: print(os.getpid(), file=f)
 with open(here + ".args", "w") as f: print(*sys.argv[1:], sep="\\n", file=f)
 if sys.argv[-1] == "no-such-scene":
@@ -843,7 +846,9 @@ def completes(folder):
             assert answer["of"] == text, answer
             return answer["completed"], answer["offers"]
 
-        assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping", "optics", "wet-lens", "windscreen", "pointer-ease", "clock-blend"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping", "optics", "wet-lens", "windscreen", "pointer-ease", "clock-blend", "land-memory", "land-wait", "cover-wavelets"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("cache set ") == ("cache set ", ["limit", "reserve", "target"])
+        assert tab("get ")[1] == tab("unset ")[1] == tab("set ")[1]
         assert tab("at p3;set ex") == ("at p3;set exposure ", [])
         assert tab("help 'a;b'; set ex") == ("help 'a;b'; set exposure ", [])
         assert tab("set optics ")[1] == ["clear", "eye", "lens"]
@@ -932,7 +937,7 @@ def lists(folder):
         for what, asks in {"places": "go p12 ", "systems": "load ", "settings": "set ", "mappings": "set mapping ", "scenes": "scene ", "commands": "help "}.items():
             assert names("list " + what) == tab(asks) != [], f"list {what} and Tab differ"
         # A setting says what holds, also if nobody has chosen it.
-        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "on (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)", "clear (default)", "off (default)", "off (default)", "local (default)", "148 (default)"]
+        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "on (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)", "clear (default)", "off (default)", "off (default)", "local (default)", "148 (default)", "automatic (default)", "600 (default)", "on (default)"]
         answer("set mode dark")
         assert answer("list settings")["details"]["rows"][0][1] == "dark" and answer("set mode none")["summary"] == "Mode: desktop"
         answer("set size 2")
@@ -2140,6 +2145,8 @@ if mode == "wait":
 print(json.dumps(dict(summary="Sampled.", details=dict(reports=["sample.html"], data="measurements.json"))))
 """)
     assert "No tools registered." in all_of(script("tool\n"), "said")
+    assert "Unregistered" in all_of(script("cache status\n", code=1), "refused")[0]
+    assert "cache set limit 8GiB" in all_of(script("help cache\n"), "said")[0]
     bad = script("tool ../trusted\ntool python3\ntool inspect fail\ntool inspect large\n", "--tools", runner, code=1)
     refused = all_of(bad, "refused")
     assert len(refused) == 4 and all("Unregistered" in why for why in refused[:2])
