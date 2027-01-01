@@ -256,7 +256,14 @@ bool Observer::save(QJsonObject camera) {
             if (!height.open(QIODevice::ReadOnly)) {
                 warn("Cannot inspect saved terrain. Kept previous terrain pin.");
             } else {
-                const auto terrain = QJsonDocument::fromJson(height.read(65536)).object()["terrain"].toString();
+                // A surveyed bed has its own geometric identity. Only the
+                // underlying terrain names files in the prediction cache.
+                constexpr int limit = 128 * 1024;
+                const auto data = height.read(limit+1);
+                const auto survey = data.size() <= limit && height.atEnd() && height.error()==QFileDevice::NoError
+                    ? QJsonDocument::fromJson(data).object() : QJsonObject{};
+                const auto terrain = survey.contains("banks") ? survey["banks"].toObject()["base"].toString()
+                                                               : survey["terrain"].toString();
                 // Store the entire digest suffix atomically. A mosaic includes
                 // its sorted cell indices just before the survey digests.
                 const bool joined = terrain.section('/',-3,-3) == "joined-v1";
