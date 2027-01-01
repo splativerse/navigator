@@ -63,6 +63,28 @@ int main(int argc, char** argv) {
     link.now = {{"at", "star"}, {"seed", "190"}, {"sort", "well"}, {"from", 0}, {"bodies", bodies}, {"worlds", QJsonObject{{"p12", QJsonArray{"coast", "orbit", "home"}}}}, {"paints", true}};
     for (const auto& l : link.listeners) l({{"now", link.now}});
     check(until([&] { return shows == "star" && places > 30; }), "no figure");
+    // Deliver the new focus before the host rows, as can happen when
+    // the command socket splits a nearby system update.
+    QString failure;
+    pane.trouble = [&](const QString& reason) { failure = reason; };
+    link.now["at"] = "away";
+    for (const auto& listener : link.listeners) listener({{"changed", "at"}, {"to", "away"}});
+    pane.draw();
+    auto next = bodies;
+    for (auto row : next) {
+        auto b = row.toObject();
+        if (b["id"] == "p12") b["id"] = "away";
+        if (b["parent"] == "p12") b["parent"] = "away";
+        row = b;
+    }
+    link.now["bodies"] = next;
+    for (const auto& listener : link.listeners) listener({{"changed","bodies"},{"to",next}});
+    check(until([&] { return shows == "away" || !failure.isEmpty(); }) && failure.isEmpty(),
+          "mixed system preview " + failure);
+    link.now["at"] = "star";
+    link.now["bodies"] = bodies;
+    for (const auto& listener : link.listeners) listener({{"now", link.now}});
+    check(until([&] { return shows == "star" && places > 30; }), "return to home figure");
     auto* page = pane.findChild<QScrollArea*>()->widget();
 
     const auto click = [&](QPointF at) {

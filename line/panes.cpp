@@ -397,7 +397,14 @@ void FigurePane::ask(const QPoint& at, const QString& id, const QString& spot) {
 }
 
 void FigurePane::draw() {
-    if (link.now["bodies"].toArray().isEmpty() || !isVisible()) return;
+    if (!isVisible()) return;
+    // A nearby hop can deliver focus and catalogue in separate socket
+    // reads. Wait for the matching row before asking either renderer.
+    const auto bodies = link.now["bodies"].toArray();
+    const auto at = link.now["at"].toString();
+    if (at.isEmpty() || std::none_of(bodies.begin(), bodies.end(), [&](const auto& row) {
+        return row.toObject()["id"] == at;
+    })) return;
     if (busy) return void(stale = true);
     stale = false;
     // An upright scroll bar takes room, and always has it.
@@ -426,6 +433,9 @@ void FigurePane::draw() {
 void FigurePane::take(const QString& error) {
     busy = false;
     if (stale) QTimer::singleShot(0, this, [this] { draw(); }); // something changed meanwhile
+    // A new graph or selection invalidated the submitted input file.
+    // A thumbnail completion alone leaves that input valid.
+    if (!written) return;
     if (!error.isEmpty()) return trouble(error);
     QFile map(folder.filePath("map")), bare(folder.filePath("figure"));
     if (!map.open(QIODevice::ReadOnly)) return trouble("The figure cannot be read.");
