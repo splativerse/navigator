@@ -847,7 +847,7 @@ def completes(folder):
             return answer["completed"], answer["offers"]
 
         assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping", "optics", "wet-lens", "windscreen", "pointer-ease", "clock-blend", "land-memory", "land-wait", "cover-wavelets"]) and tab("set ex") == ("set exposure ", [])
-        assert tab("cache set ") == ("cache set ", ["limit", "reserve", "target"])
+        assert tab("cache set ") == ("cache set ", ["limit", "reserve", "target", "ram", "vram"])
         assert tab("get ")[1] == tab("unset ")[1] == tab("set ")[1]
         assert tab("at p3;set ex") == ("at p3;set exposure ", [])
         assert tab("help 'a;b'; set ex") == ("help 'a;b'; set exposure ", [])

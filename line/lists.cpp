@@ -43,7 +43,7 @@ QStringList Line::offered(const QString& what, const QString& at) const {
     if (what == "settings") {
         for (const auto& k : Settings::known())
             if (!k.quiet) all << k.name;
-        if (tools.names().contains("cache")) all << "cache.limit" << "cache.reserve" << "cache.target";
+        if (tools.names().contains("cache")) all << "cache.limit" << "cache.reserve" << "cache.target" << "cache.ram" << "cache.vram";
     }
     return all;
 }

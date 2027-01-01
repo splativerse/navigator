@@ -115,12 +115,12 @@ Line::Line() {
          },
          [this](const QStringList& w, const QString& start) { return w.size() < 2 ? (start.startsWith('-') ? QStringList{"-a"} : idsFromHere()) : w.size() == 2 && w[1] == "-a" ? idsFromHere() : QStringList(); }},
         {"cache", "cache status|verify|prune|config|get KEY|set KEY VALUE ...|unset KEY|reset [KEY]",
-         "Manage terrain storage. Try cache set limit 8GiB reserve 20GiB target 80. Sizes default to MiB. Target is 1-99 percent.", none,
+         "Manage storage and terrain generation. Try cache set limit 8GiB reserve 20GiB target 80 ram 6GiB vram 4608MiB. Sizes default to MiB. Target is 1-99 percent.", none,
          [](const QStringList&, QString&) -> QString { return "Cache commands require a session worker."; },
          [](const QStringList& w, const QString&) {
              if (w.size() == 1) return QStringList{"status","verify","prune","config","get","set","unset","reset"};
              if ((w.value(1) == "set" && w.size() % 2 == 0) || (w.size() == 2 && QStringList{"get","unset","reset"}.contains(w[1]))) {
-                 QStringList keys{"limit","reserve","target"};
+                 QStringList keys{"limit","reserve","target","ram","vram"};
                  for (int i = 2; i < w.size(); i += 2) keys.removeAll(w[i]);
                  return keys;
              }
