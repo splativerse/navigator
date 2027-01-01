@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QRegularExpression>
 
 namespace {
 QByteArray json(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
@@ -243,6 +244,29 @@ bool Observer::save(QJsonObject camera) {
     if (bytes.size()>65536 || !QDir().mkpath(QFileInfo(path).absolutePath()) ||
         !out.open(QIODevice::WriteOnly) || !out.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner) ||
         out.write(bytes)!=bytes.size() || !out.commit()) return false;
+    // Use the actual scene on disk. The latest background request may
+    // already belong to another destination. A failed checkpoint never
+    // replaces the previous pin. Only the launcher supplies a cache path.
+    const auto root = qEnvironmentVariable("SPLATIVERSE_TERRAIN_ROOT");
+    if (!root.isEmpty()) {
+        const auto saved = root + "/.saved";
+        const auto pin = saved + "/" + digest(QFileInfo(path).absoluteFilePath().toUtf8());
+        QFile height(QFileInfo(actual).dir().filePath("planet.height"));
+        if (anchor["kind"] == "body" && height.exists()) {
+            if (!height.open(QIODevice::ReadOnly)) {
+                warn("Cannot inspect saved terrain. Kept previous terrain pin.");
+            } else {
+                const auto id = QJsonDocument::fromJson(height.read(65536)).object()["terrain"].toString().section('/',-1);
+                static const QRegularExpression valid("^[a-f0-9]{64}$");
+                if (valid.match(id).hasMatch()) {
+                    QSaveFile ref(pin);
+                    if (!QDir().mkpath(saved) || !ref.open(QIODevice::WriteOnly) ||
+                        ref.write(id.toLatin1()) != 64 || !ref.commit())
+                        warn("Cannot protect saved terrain from cache eviction.");
+                } else QFile::remove(pin);
+            }
+        } else QFile::remove(pin);
+    }
     record = next;
     publish("saved",camera);
     return true;
