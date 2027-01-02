@@ -750,6 +750,20 @@ frame requests and Ray. A viewer command acknowledgement means earlier
 commands returned. A busy response causes `wait idle` to wait for a
 flight. The session host knows nothing about the movie format.
 
+### Terrain storage
+
+When the launcher supplies the Planet cache diagnostic, use
+`cache status`, `cache verify` and `cache prune` in a prompt or script.
+Use `cache config` to see current limits and their sources.
+`cache set limit 16GiB reserve 24GiB target 75` saves a policy shared
+by sessions using this terrain cache. Any single pair works too.
+`cache reset target` clears one key and `cache reset` clears all three.
+Environment overrides remain in effect. Run `cache prune` to apply a
+lower budget immediately when the producer is idle.
+The worker handles the request outside the UI thread. The online
+observer records a terrain reference after a successful checkpoint.
+A later destination request cannot change which terrain gets saved.
+
 ### Registered diagnostics
 
 Run `tool` to list available diagnostics. Use Tab after `tool ` or
@@ -850,6 +864,13 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 
 ## Words
 
+For a short route, paste `at p3; go p3 -1.7747275 -169.9358368;` at the session
+prompt and press Enter. Each command works like a separate line. The final
+semicolon is optional. Empty segments are ignored. Quotes and backslashes
+can protect a semicolon and stay in the text. Tab completes the last command.
+For a pause between views, use a command file with explicit waits and one
+command per line.
+
 | Word | What it does |
 | --- | --- |
 | `at BODY`, `up` | Focus Navigator on a body. Use `up` to return to its parent. |
@@ -909,6 +930,15 @@ At **Reality**, System pairs a two-direction torus with a cube whose opposite fa
 
 ## What it remembers
 
+Use `get KEY` to inspect a preference without prompting, `set KEY VALUE`
+to save it and `unset KEY` to remove its override. For example,
+`get exposure`, `set exposure fixed -1.5` and `unset exposure`.
+Use the same verbs for `cache.limit`, `cache.reserve` and `cache.target`
+when the launcher registers the cache tool. Tab and `list settings` expose
+the available keys. A successful result includes `details.property` with
+`key`, `scope`, effective `value`, `source` and the nullable `saved` value.
+See the [session contract](https://github.com/splativerse/splativerse/blob/main/programs/README.md#read-and-change-settings).
+
 `~/.config/splativerse/navigator` holds what lasts from one time to the next, a name and its value on each line:
 
 ```
@@ -923,6 +953,7 @@ panes Figure Line        # those that are open
 - **Two more lines, `arrangement` and `window`,** say where the panes and the window are. Qt writes them, and they are not for people. Without them all stands as at first.
 - **Whoever edits the file loses nothing.** A line that is unknown or wrong is named with its number, does not count, and stays. So do remarks. An edit made while the navigator runs stays too, and counts from the next change on.
 - **Ray receives saved settings on launch.** Fresh scenes also get the exposure. When a camera is restored or transferred, it brings its own exposure. Older renderers receive the exposure modes they support.
+- **Terrain preferences apply on the next Ray launch.** `set land-memory 750` allows 750 decimal MB of system RAM for unused tiles, `set land-wait 200` sets the initial wait for more detail in milliseconds and `set cover-wavelets on` enables cover detail. Use `none` to inherit Ray's launch environment again. These values belong to the Navigator profile. Use `cache config` for shared storage and prediction budgets. `get cache.ram` reports the producer's sampled host memory limit. `get cache.vram` reports the GPU allocator limit. For example, `set cache.ram 6GiB` changes the next admission check without restarting Ray.
 - **Nothing about a system stands there.** What somebody stated goes into a file with `keep`.
 - **Another folder:** `--settings FOLDER`, or `SPLATIVERSE_SETTINGS` in the environment. The tests use it always.
 
@@ -1438,6 +1469,30 @@ result. A scene without a stream still yields a terrain survey.
 Surveying requires a matching body in the current system. Return to that
 system if browsing elsewhere. Missing terrain, a changed scene, a timeout
 or a write failure produces a refusal.
+
+## Walk the live graph
+
+Use `graph walk` for the current body, `graph walk p12` to visit a sheet
+without moving focus, or `graph walk p12 orbit` to inspect a single fact.
+Paths, parents and children refer to the loaded system. A changed value
+reports its current origin. Body rows open related sheets and supported
+properties link to `why`. These reads work while a graph host query runs.
+
+After landing, use `graph walk here` or `graph walk here flower`. This uses
+the same live scene, clock and terrain checks as `survey`, without writing
+a report. The whole page lists accepted records. The smaller ground window
+counts trials and rejected candidates by reason, then separates admitted
+roots represented by stands, distance taper, worker budget cuts and
+individual records sent to Ray. The nearby search can cross page edges.
+An incomplete search can miss groups. A placement can be out of view.
+Older workers may lack the breakdown.
+
+Send the same line to the command socket. The completed body entry has
+`entry.details.walk` with typed properties. A ground lookup produces an
+asynchronous `walk` event after the initial command entry finishes. Wait
+for that event or a refusal. Its form filter narrows the text. The JSON
+retains all reported groups, detail counts and nearby records for context.
+Both sockets receive results. Only the command socket takes commands.
 
 ## Run a session without a terminal
 

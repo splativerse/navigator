@@ -2,6 +2,13 @@
 #include <QJsonDocument>
 #include <algorithm>
 
+namespace {
+bool cacheProperty(const QStringList& words) {
+    return (words.first() == "get" || words.first() == "set" || words.first() == "unset")
+        && words.value(1).startsWith("cache.");
+}
+}
+
 bool ProviderJob::supportsShoreline(const decltype(Line::sample)& sample) {
     if (!sample) return false;
     const auto reply = sample({"--schema"}, {});
@@ -22,6 +29,7 @@ bool ProviderJob::needed(const Line& line, const QStringList& words) {
     const auto& command = words.first();
     if (command == "clock") return words.size() > 1 && words[1] != "speed" && words[1] != "frame";
     if (command == "site") return true;
+    if (command == "cache" || cacheProperty(words)) return true;
     if (command == "tool") return words.size() > 1;
     if (command == "cross") return line.crossing && line.signsOf && Ray::knows("pose") &&
         line.ray && line.ray->loading().isEmpty() && line.passage.value("state") != "flying" &&
@@ -71,7 +79,7 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
         if (!line.attached.isEmpty() && words[1] == "reset")
             refusal = "Run clock frame world before resetting time.";
     }
-    if (words.first() == "tool") {
+    if (words.first() == "tool" || words.first() == "cache" || cacheProperty(words)) {
         staged.tools = line.tools;
         if (!line.preview) sessionSnapshot = session;
         else sessionSnapshot["clock"] = line.clockState();
@@ -128,13 +136,34 @@ ProviderJob::ProviderJob(const Line& line, QStringList input, const QJsonObject&
     if (words.first() == "undo") staged.before.push_back(line.before.back());
 }
 
+void ProviderJob::prepareUpgrade(const QString& target) {
+    staged.world = staged.scene(staged.sceneData(), staged.shown, target, staged.clock);
+}
+
 void ProviderJob::prepare() {
     // Only the commands listed in needed() can run here. In particular,
     // travel, mapping edits and all device operations stay with the owner.
     if (!refusal.isEmpty()) return;
     if (words.first() == "clock") refusal = staged.prepareClock(words, result);
     else if (words.first() == "go") refusal = staged.prepareVisit(words, visit);
-    else if (words.first() == "tool") refusal = staged.tools.run(words, sessionSnapshot, result, staged.answer);
+    else if (words.first() == "tool" || words.first() == "cache" || cacheProperty(words)) {
+        auto request = words;
+        if (cacheProperty(words)) {
+            const bool write = words.first() == "set";
+            if (words.size() != (write ? 3 : 2)) {
+                refusal = "Use get KEY, set KEY VALUE or unset KEY.";
+                return;
+            }
+            request[1] = words[1].mid(6);
+            if (write && words[2] == "none") {
+                request.removeLast();
+                request[0] = "unset";
+            }
+            request.prepend("cache");
+        }
+        if (request.first() == "cache") request.prepend("tool");
+        refusal = staged.tools.run(request, sessionSnapshot, result, staged.answer);
+    }
     else if (words.first() == "pin") refusal = staged.configurePin(words, result, output.published);
     else if (words.first() == "site") refusal = staged.inspectSite(words, sessionSnapshot["clock"].toObject(), result);
     else if (words.first() == "cross") refusal = staged.crossing(staged, words[1] == "resume", plan);
@@ -216,7 +245,7 @@ QString ProviderJob::apply(Line& line, QString& said, bool moreEdits) {
     line.news << staged.news;
     if (verb == "find") line.nextPage = std::move(staged.nextPage);
     if (verb == "find") line.searchLog.latest = std::move(staged.searchLog.latest);
-    if (verb == "why" || verb == "find" || verb == "tool" || verb == "site") return {};
+    if (verb == "why" || verb == "find" || verb == "tool" || verb == "cache" || cacheProperty(words) || verb == "site") return {};
     if (verb == "at" || verb == "up") {
         line.focusOn(staged.state.at);
         return {};
@@ -259,6 +288,19 @@ QString Line::clockBlocked() const {
 }
 
 void Line::previewLoaded(const QString& status) {
+    if (auto candidate = std::exchange(upgrading, {})) {
+        if (status == "deferred") {
+            surveyVisit.request = candidate->visitId;
+            surveyVisit.prepared = std::move(candidate);
+        } else if (status == "shows") {
+            world = std::move(*candidate);
+            place = surveyVisit.target;
+            surveyVisit = {world.visitId,place,{},{}};
+            explain();
+            ray->said("Terrain survey adopted at the current camera.");
+        }
+        return;
+    }
     if (auto commit = std::exchange(commitFocus, {})) {
         if (status == "shows") commit();
         return;

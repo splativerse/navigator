@@ -1,4 +1,5 @@
 #include "ray.h"
+#include "terrain_offer.h"
 #include "focus_frame.h"
 #include "hud_modes.h"
 #include "settings.h"
@@ -257,6 +258,18 @@ QString Ray::checkFocus(const FocusFrame& current, const QString& file, SessionC
     return {};
 }
 
+bool Ray::upgrade(const QString& file, SurfaceDatum current, SurfaceDatum destination, const QJsonObject& pose) {
+    if (!running() || !ready || transferring() || landing || since.isValid() || !next.file.isEmpty() ||
+        !knows("scene-view") || !knows("view-sample") || pendingSun ||
+        sceneSerial != pose["sceneSerial"].toInteger() || current.referenceRadiusM != destination.referenceRadiusM ||
+        current.explicitRadius != destination.explicitRadius || destination.terrain.isEmpty() ||
+        destination.terrain == current.terrain) return false;
+    upgradeCheck = Upgrade{current,pose};
+    next = {file,{},true,active,destination};
+    requestView(Transfer::Sampling);
+    return true;
+}
+
 void Ray::requestView(Transfer step) {
     transfer = step;
     if (!since.isValid()) {
@@ -271,6 +284,16 @@ void Ray::requestView(Transfer step) {
 
 void Ray::sampledView(QJsonObject view) {
     const auto step = std::exchange(transfer, Transfer::Idle);
+    const auto upgrade = std::exchange(upgradeCheck, {});
+    if (upgrade) {
+        if (!validCamera(view) || !active.matches(view) || !terrain_offer::high(upgrade->current,view) ||
+            !terrain_offer::held(upgrade->pose,view)) {
+            next = {};
+            return finish("deferred");
+        }
+        // Only the height source changes. Keep full precision XYZ and lens.
+        view["address"] = next.datum.terrain + '@' + view["address"].toString().section('@',1);
+    }
     if (focusCheck) {
         const auto& check = *focusCheck;
         const bool valid = view["scene"] == scene && validCamera(view) && active.matches(view);
@@ -339,7 +362,7 @@ void Ray::sampledView(QJsonObject view) {
     if (radius.isDouble()) view["terrain"] = QJsonObject{{"referenceRadiusM",radius}};
     camera = QJsonDocument(view).toJson(QJsonDocument::Compact);
     transfer = Transfer::Opening;
-    open(orbitalJump);
+    open(orbitalJump || upgrade.has_value());
 }
 
 static QString viewToken(const QByteArray& view) {
@@ -371,6 +394,7 @@ void Ray::begin(const QString& file, SessionClock clock) {
 void Ray::finish(const QString& how) {
     if (!since.isValid()) return;
     focusCheck.reset();
+    upgradeCheck.reset();
     auto end = loading();
     end.remove("for"), end["done"] = how;
     if (how != "refused") retry.clear();
@@ -417,6 +441,12 @@ void Ray::start(const QByteArray& restoredCamera, FocusFrame restoredFrame, cons
     // Qt can route them to journald, leaving the first-frame probe waiting.
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("QT_FORCE_STDERR_LOGGING", "1");
+    for (const auto& option : Settings::known()) {
+        if (option.rayVariable.isEmpty()) continue;
+        const auto value = preferences.value(option.name);
+        if (!value.isEmpty())
+            env.insert(option.rayVariable, value == "on" ? "1" : value == "off" ? "0" : value);
+    }
     env.insert("QT_MESSAGE_PATTERN", "%{message}");
     env.insert("RAY_LOG_SHADERS","1");
     if (checkpoint) env.insert("SPLATIVERSE_FINAL_SAMPLE","1");

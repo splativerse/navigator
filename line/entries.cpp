@@ -53,6 +53,8 @@ void Answer::read(const QString& said) {
 
 QJsonObject Entries::begin(const QStringList& words, const QString& command, const QString& pane, const QString& typed) {
     word = words.value(0);
+    // A cache write returns a provider result, outside the pane's profile edits.
+    if (word == "set" && words.value(1).startsWith("cache.")) word = "cache";
     const bool view = !pane.isEmpty() && QStringList{"at", "up", "pan"}.contains(word);
     // What a hand does in one go is one entry: the settings of one pane in a row, also
     // if it moved the view meanwhile, and the ways along a strip.
@@ -108,7 +110,9 @@ QJsonObject Entries::end(const Answer& a) {
                 commands.append("set " + name + " " + (k && k->wrong(now.split(' ')).isEmpty() ? now : "none"));
             }
             summary = all.size() > 3 ? QString("%1 settings").arg(all.size()) : all.join(", ");
-            details = {{"columns", QJsonArray{"setting", "before", "now"}}, {"rows", rows}, {"commands", commands}};
+            details["columns"] = QJsonArray{"setting", "before", "now"};
+            details["rows"] = rows;
+            details["commands"] = commands;
         } else {
             if (summary.isEmpty()) summary = command;
             if (details.isEmpty()) details = {{"commands", QJsonArray{command}}};

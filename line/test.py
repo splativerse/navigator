@@ -24,7 +24,8 @@ KEPT = BODIES / "system/kept-190.jsonl"
 OTHER = BODIES / "system/kept-1797.jsonl"
 REMEMBERED = tempfile.TemporaryDirectory()  # never the folder of whoever runs this
 os.environ["SPLATIVERSE_SETTINGS"] = REMEMBERED.name
-os.environ.pop("SPLATIVERSE_CLOCK_BLEND_MS", None)
+for key in ("SPLATIVERSE_CLOCK_BLEND_MS", "RAY_LAND_MEMORY", "RAY_LAND_WAIT", "RAY_COVER_WAVELETS"):
+    os.environ.pop(key, None)
 STAND_IN = """#!/usr/bin/env python3
 import json, os, sys, time
 if sys.argv[1:] == ["--commands"]:  # what a real Ray has printed
@@ -72,6 +73,8 @@ if "--forms" in sys.argv:  # what a scene can say, asked by the line itself
 if "--control-stdin" in sys.argv:
     assert os.environ.get("QT_FORCE_STDERR_LOGGING") == "1"
     assert os.environ.get("QT_MESSAGE_PATTERN") == "%{{message}}"
+    with open("{folder}/ray.terrain", "w") as f:
+        print(*(os.environ.get("RAY_" + k, "-") for k in ("LAND_MEMORY", "LAND_WAIT", "COVER_WAVELETS")), file=f)
 with open(here + ".pids", "a") as f: print(os.getpid(), file=f)
 with open(here + ".args", "w") as f: print(*sys.argv[1:], sep="\\n", file=f)
 if sys.argv[-1] == "no-such-scene":
@@ -392,6 +395,18 @@ def typed_values():
     assert value(events, "p3", "gas-absorb")["none"] in replies["values p3 gas-absorb"]["summary"]
     table = {key:cell for key,cell,_ in replies["values p3"]["details"]["rows"]}
     assert json.loads(table["gas-scatter"]) == spectrum and table["gas-absorb"] == "unknown"
+
+
+def statements():
+    # Empty statements must never act like a blank Enter. A real blank
+    # line still repeats the last command, not the entire paste.
+    lines = script(";at p4.m1; ;up;;\n;;;\n")
+    assert changed(lines, "at") == ["star", "p4.m1", "p4"]
+    assert changed(script("at p4.m1; up\n\n"), "at") == ["star", "p4.m1", "p4", "star"]
+    for label in ['"west;at p4"', "'west;at p4'", r"west\;at p4"]:
+        lines = script(f"help {label};at p3;\n", code=1)
+        assert changed(lines, "at") == ["star", "p3"]
+        assert label in all_of(lines, "refused")[0]
 
 
 def by_text():
@@ -831,9 +846,16 @@ def completes(folder):
             assert answer["of"] == text, answer
             return answer["completed"], answer["offers"]
 
-        assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping", "optics", "wet-lens", "windscreen", "pointer-ease", "clock-blend"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("set ") == ("set ", ["mode", "size", "lines", "follow", "sync", "night", "atlas", "atlas-with-others", "exposure", "mapping", "optics", "wet-lens", "windscreen", "pointer-ease", "clock-blend", "land-memory", "land-wait", "cover-wavelets"]) and tab("set ex") == ("set exposure ", [])
+        assert tab("cache set ") == ("cache set ", ["limit", "reserve", "target", "ram", "vram"])
+        assert tab("get ")[1] == tab("unset ")[1] == tab("set ")[1]
+        assert tab("at p3;set ex") == ("at p3;set exposure ", [])
+        assert tab("help 'a;b'; set ex") == ("help 'a;b'; set exposure ", [])
         assert tab("set optics ")[1] == ["clear", "eye", "lens"]
         assert tab("set exposure c") == ("set exposure camera", []) and "vegetation" in tab("set mapping ")[1]
+        assert tab("graph wa") == ("graph walk", [])
+        assert "here" in tab("graph walk ")[1]
+        assert "orbit" in tab("graph walk p12 ")[1]
         # Kept systems have short names, and any other file goes folder by folder.
         assert tab("load ") == ("load ", ["1797", "190", "278", "kinds", "sun"]) and tab("load 17") == ("load 1797", [])
         assert tab(f"load {BODIES}/sys") == (f"load {BODIES}/system/", [])
@@ -915,7 +937,7 @@ def lists(folder):
         for what, asks in {"places": "go p12 ", "systems": "load ", "settings": "set ", "mappings": "set mapping ", "scenes": "scene ", "commands": "help "}.items():
             assert names("list " + what) == tab(asks) != [], f"list {what} and Tab differ"
         # A setting says what holds, also if nobody has chosen it.
-        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "on (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)", "clear (default)", "off (default)", "off (default)", "local (default)", "148 (default)"]
+        assert [row[1] for row in answer("list settings")["details"]["rows"]] == ["desktop (default)", "as the screen needs it (default)", "summary (default)", "off (default)", "off (default)", "on (default)", "open (default)", "closed (default)", "eye (default)", "eye (default)", "clear (default)", "off (default)", "off (default)", "local (default)", "148 (default)", "automatic (default)", "600 (default)", "on (default)"]
         answer("set mode dark")
         assert answer("list settings")["details"]["rows"][0][1] == "dark" and answer("set mode none")["summary"] == "Mode: desktop"
         answer("set size 2")
@@ -1592,6 +1614,15 @@ def survey(folder):
         assert "Surface entities" not in saved.read_text()
         assert visitor.heard()[0]["now"]["canSurvey"]
 
+        def walk(form=""):
+            count = len(all_of(visitor.heard(), "walk"))
+            visitor.send(("graph walk here " + form).strip())
+            until(lambda: len(all_of(visitor.heard(), "walk")) > count, "missing live walk")
+            return [e for e in visitor.heard() if "walk" in e][-1]
+
+        assert "No placement stream" in walk()["said"]
+        assert list((folder / "reports").iterdir()) == [saved]
+
         def inspect_region(**fields):
             data = dict(home=[1, 20, 40], firstId="never-use-first", **fields)
             (folder / "region.json").write_text(json.dumps(data))
@@ -1637,6 +1668,18 @@ def survey(folder):
         here = dict(plant, home=[1,20,40], distanceNominalM=2)
         query = dict(complete=True, radiusNominalM=16, required=2, searched=2,
                      nearest=adjacent, groups=[adjacent, here])
+        flower = dict(decisions=dict(admitted=2, canopy_shade=4), representedByStand=1,
+                      tapered=0, budgetOmitted=0, supplied=1)
+        stream = dict(home=[1,20,40], accepted=1, supplied=2, nearest=plant,
+                      nearby=dict(query, complete=False, groupsOmitted=3),
+                      detail=dict(provider="ground.layers",forms=dict(flower=flower)))
+        (folder / "region.json").write_text(json.dumps(stream))
+        result = walk("flower")
+        assert result["walk"]["detail"] == stream["detail"]
+        assert "canopy_shade 4" in result["said"] and "incomplete" in result["said"]
+        assert "No matching proposals" in walk("shrub")["said"]
+        assert "chip-2" in walk()["said"]
+        assert "shoot-1" not in walk("chip")["said"]
         summary, html = inspect_region(support="rooted", accepted=1, nearest=plant, nearby=query)
         assert "0.34 m on the chart" in summary and "chip-2" in summary and "shoot-1" not in summary
         assert "2 of 2" in html and "16.00 m" in html and "Neighbouring regions are excluded" not in html
@@ -1710,6 +1753,12 @@ def flights(folder):
         one.send("ray goto " + address)
         until(lambda: len(jumps()) == 3, "missing long signed address")
         assert jumps()[-1] == ["goto", address]
+        # One socket paste crosses a provider job before reaching Ray.
+        first = "1-plates-sea0.11@-1.7747275,-169.9358368,0,85,-6"
+        last = "1-plates-sea0.11@-1.7743606,-169.9354110,0,270,-31"
+        one.send(f"at p12;go p12 -1.7747275 -169.9358368;ray goto {first} surface;ray goto {last} surface;")
+        until(lambda: len(jumps()) >= 6, "missing pasted surface jumps")
+        assert jumps()[4:] == [["goto", first, "surface"], ["goto", last, "surface"]]
         whole.type("set exposure fixed 2")
         (folder / "refuses").touch()
         whole.type("go p4.m1 surface")
@@ -1783,7 +1832,7 @@ def anywhere(folder):
 
 
 def draws_what_is_missing(folder):
-    """A program draws the bodies without a picture, the shown one first, and again after a change."""
+    """A program draws the bodies without a picture, the focused one first, and again after a change."""
     drawer = folder / "drawer.py"
     drawer.write_text(f"""#!/usr/bin/env python3
 import json, sys
@@ -1805,6 +1854,7 @@ for body in sys.argv[3:]: open(sys.argv[2] + "/" + body + ".png", "w").write(str
         one.send("at p4"), one.send("state p12.mass 3")
         until(lambda: (plates / "p12.png").exists() and (plates / "p12.png").read_text() == "3", "a changed body keeps its old picture")
         assert len(drawn()) == 2, "looking elsewhere draws anew"
+        assert drawn()[1][0] == "p4", drawn()
         assert {"changed": "plates", "to": str(plates)} in one.heard(), "nobody hears that pictures have come"
         # One body large comes when it is ready, and shows what is stated now.
         one.send("picture p12"), one.send("picture"), one.send("picture m1"), one.send("picture p9"), one.send("picture p99")
@@ -2096,6 +2146,8 @@ if mode == "wait":
 print(json.dumps(dict(summary="Sampled.", details=dict(reports=["sample.html"], data="measurements.json"))))
 """)
     assert "No tools registered." in all_of(script("tool\n"), "said")
+    assert "Unregistered" in all_of(script("cache status\n", code=1), "refused")[0]
+    assert "cache set limit 8GiB" in all_of(script("help cache\n"), "said")[0]
     bad = script("tool ../trusted\ntool python3\ntool inspect fail\ntool inspect large\n", "--tools", runner, code=1)
     refused = all_of(bad, "refused")
     assert len(refused) == 4 and all("Unregistered" in why for why in refused[:2])
@@ -2179,6 +2231,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         session_output(Path(folder))
     typed_values()
+    statements()
     by_text()
     nearby_search()
     saved_search()

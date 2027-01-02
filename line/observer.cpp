@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QRegularExpression>
 
 namespace {
 QByteArray json(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
@@ -243,6 +244,46 @@ bool Observer::save(QJsonObject camera) {
     if (bytes.size()>65536 || !QDir().mkpath(QFileInfo(path).absolutePath()) ||
         !out.open(QIODevice::WriteOnly) || !out.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner) ||
         out.write(bytes)!=bytes.size() || !out.commit()) return false;
+    // Use the actual scene on disk. The latest background request may
+    // already belong to another destination. A failed checkpoint never
+    // replaces the previous pin. Only the launcher supplies a cache path.
+    const auto root = qEnvironmentVariable("SPLATIVERSE_TERRAIN_ROOT");
+    if (!root.isEmpty()) {
+        const auto saved = root + "/.saved";
+        const auto pin = saved + "/" + digest(QFileInfo(path).absoluteFilePath().toUtf8());
+        QFile height(QFileInfo(actual).dir().filePath("planet.height"));
+        if (anchor["kind"] == "body" && height.exists()) {
+            if (!height.open(QIODevice::ReadOnly)) {
+                warn("Cannot inspect saved terrain. Kept previous terrain pin.");
+            } else {
+                // A surveyed bed has its own geometric identity. Only the
+                // underlying terrain names files in the prediction cache.
+                constexpr int limit = 128 * 1024;
+                const auto data = height.read(limit+1);
+                const auto survey = data.size() <= limit && height.atEnd() && height.error()==QFileDevice::NoError
+                    ? QJsonDocument::fromJson(data).object() : QJsonObject{};
+                const auto terrain = survey.contains("banks") ? survey["banks"].toObject()["base"].toString()
+                                                               : survey["terrain"].toString();
+                // Store the entire digest suffix atomically. A mosaic includes
+                // its sorted cell indices just before the survey digests.
+                const bool joined = terrain.section('/',-3,-3) == "joined-v1";
+                const auto marker = QStringLiteral("/mosaic-v1/");
+                const auto mosaic = terrain.indexOf(marker);
+                const auto suffix = terrain.mid(mosaic + marker.size());
+                const auto id = mosaic >= 0 ? suffix.section('/',1) : terrain.section('/', joined ? -2 : -1);
+                const auto count = mosaic >= 0 ? suffix.section('/',0,0).count(',')+1 : (joined ? 2 : 1);
+                static const QRegularExpression valid("^[a-f0-9]{64}(/[a-f0-9]{64}){0,3}$");
+                if (valid.match(id).hasMatch() && id.count('/')+1 == count) {
+                    QSaveFile ref(pin);
+                    if (!QDir().mkpath(saved) || !ref.open(QIODevice::WriteOnly) ||
+                        ref.write(id.toLatin1()) != id.size() || !ref.commit())
+                        warn("Cannot protect saved terrain from cache eviction.");
+                } else if (joined || mosaic >= 0 || terrain.isEmpty()) {
+                    warn("Cannot inspect saved terrain. Kept previous terrain pin.");
+                } else QFile::remove(pin);
+            }
+        } else QFile::remove(pin);
+    }
     record = next;
     publish("saved",camera);
     return true;

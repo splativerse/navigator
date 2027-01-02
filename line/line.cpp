@@ -2,6 +2,7 @@
 #include "known.h"
 #include "value_text.h"
 #include "coordinates.h"
+#include "terrain_offer.h"
 #include <QBuffer>
 #include <QDir>
 #include <QFile>
@@ -45,6 +46,52 @@ Line::Line() {
         if (const auto* b = body(w[1]); b && w.size() < 3) return Ask{w[0] + " which value of " + w[1] + "?", "property", properties[b->kind] + (w[0] == "why" && mapped(w[1]) ? QStringList{"map"} : QStringList())};
         return Ask{};
     };
+    const auto settingNames = [this](const QStringList& w, const QString&) {
+        return w.size() < 2 ? offered("settings") : QStringList();
+    };
+    const auto setting = [this](const QStringList& w, QString& said) -> QString {
+        if (!settings) return "Nothing here keeps settings.";
+        if (w.first() != "set" && w.size() != 2) return "Use " + w.first() + " KEY.";
+        if (w.size() < 2) {
+            for (const auto& k : Settings::known())
+                if (!k.quiet) said += k.usage.leftJustified(40) + Settings::holds(k.name, settings->value(k.name)) + "\n";
+            said += "Settings file  " + settings->file();
+            return {};
+        }
+        const auto* option = Settings::find(w[1]);
+        if (!option || (option->quiet && w.first() != "set")) return "There is no setting " + w[1] + ".";
+        if (w.first() == "get") {
+            const auto property = settings->property(*option);
+            answer.details["property"] = property;
+            said = w[1] + " = " + property["value"].toString() + " (" + property["source"].toString() + ")";
+            if (!option->rayVariable.isEmpty()) said += " (next Ray launch)";
+            return {};
+        }
+        const auto to = w.first() == "unset" ? QString("none") : w.mid(2).join(' ');
+        if (w[1] == "mapping" && to != "none") {
+            findMappings();
+            if (option->wrong(w.mid(2)).isEmpty() && !mappings.find(to)) return "There is no mapping " + to + ". There are " + mappings.names().join(", ") + ".";
+        }
+        const auto was = settings->value(w[1]);
+        if (const auto why = settings->set(w[1], to == "none" ? QString() : to); !why.isEmpty()) return why;
+        const auto is = settings->value(w[1]);
+        if (!option->quiet) {
+            answer.details["property"] = settings->property(*option);
+            said = Settings::text(w[1], is);
+            if (!option->rayVariable.isEmpty()) said += " (next Ray launch)";
+        }
+        if (is == was) return {};
+        if (w[1] == "mapping") publishMapping();
+        if (keep) keep();
+        if (tell) tell({{"changed", "settings"}, {"to", remembered()}});
+        if (option->quiet) return {};
+        answer.setting = {w[1], was, is};
+        if (const auto lacks = Ray::lacks(w[1], is); !lacks.isEmpty()) said += "\n" + lacks;
+        if (w[1] == "follow" && is != "on") observe({});
+        if (w[1] == "sync" && is == "on") pickBody(controls.selection,false,controls.spot);
+        if (ray) ray->applySetting(w[1], true);
+        return {};
+    };
     words = {
         {"at", "at BODY", "Focus Navigator on a body and show what orbits it. Ray stays in place.", which,
          [this](const QStringList& w, QString& said) {
@@ -68,16 +115,34 @@ Line::Line() {
              return tree(rest.value(0, state.at), all, said);
          },
          [this](const QStringList& w, const QString& start) { return w.size() < 2 ? (start.startsWith('-') ? QStringList{"-a"} : idsFromHere()) : w.size() == 2 && w[1] == "-a" ? idsFromHere() : QStringList(); }},
+        {"cache", "cache status|verify|prune|config|get KEY|set KEY VALUE ...|unset KEY|reset [KEY]",
+         "Manage storage and terrain generation. Try cache set limit 8GiB reserve 20GiB target 80 ram 6GiB vram 4608MiB. Sizes default to MiB. Target is 1-99 percent.", none,
+         [](const QStringList&, QString&) -> QString { return "Cache commands require a session worker."; },
+         [](const QStringList& w, const QString&) {
+             if (w.size() == 1) return QStringList{"status","verify","prune","config","get","set","unset","reset"};
+             if ((w.value(1) == "set" && w.size() % 2 == 0) || (w.size() == 2 && QStringList{"get","unset","reset"}.contains(w[1]))) {
+                 QStringList keys{"limit","reserve","target","ram","vram"};
+                 for (int i = 2; i < w.size(); i += 2) keys.removeAll(w[i]);
+                 return keys;
+             }
+             return QStringList{};
+         }},
         {"tool", "tool [NAME ARGS...]", "List registered diagnostics or run one with the current session. Use help tool NAME for usage.", none,
          [this](const QStringList& w, QString& said) -> QString {
              if (w.size() != 1) return "Tool execution requires a session worker.";
              return tools.list(said, answer);
          },
          [this](const QStringList& w, const QString&) { return w.size() == 1 ? tools.names() : QStringList{}; }},
-        {"graph", "graph ACTION [ID]", "Query the graph with schema, path ID, resolve ID or inspect ID.PROPERTY. For an atlas, use browse ID or near KIND X Y Z.", none,
+        {"graph", "graph walk [BODY [PROPERTY] | here [FORM]] | graph ACTION [ID]", "Walk the current system without moving. Try graph walk p3 cloud or graph walk here for placements below Ray. Query the graph host with schema, path ID, resolve ID or inspect ID.PROPERTY. For an atlas, use browse ID or near KIND X Y Z.", none,
          [this](const QStringList& w, QString& said) -> QString {
-             if (!query) return "Start the session through splat to query a graph.";
              const auto action = w.value(1);
+             if (action == "walk") {
+                 if (w.size() > 4) return "Use graph walk [BODY [PROPERTY]] or graph walk here [FORM].";
+                 if (w.value(2) == "here")
+                     return walkGround ? walkGround(w.value(3)) : QString("A live Ray session is required.");
+                 return walkBody(w.value(2, state.at), w.value(3), said);
+             }
+             if (!query) return "Start the session through splat to query a graph.";
              const auto axis = [](const QString& part) {
                  static const QRegularExpression number(R"(^(-?[0-9]+:)?-?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$)");
                  return number.match(part).hasMatch();
@@ -85,12 +150,24 @@ Line::Line() {
              if (!(action == "schema" && w.size() == 2) &&
                  !(action == "near" && w.size() == 6 && !w[2].startsWith('-') && axis(w[3]) && axis(w[4]) && axis(w[5])) &&
                  !((action == "path" || action == "resolve" || action == "inspect" || action == "browse") && w.size() == 3 && !w[2].startsWith('-')))
-                 return "Use graph schema, graph path ID, graph resolve ID, graph inspect ID.PROPERTY, graph browse ID or graph near KIND X Y Z.";
+                 return "Use graph walk, graph schema, graph path ID, graph resolve ID, graph inspect ID.PROPERTY, graph browse ID or graph near KIND X Y Z.";
              const auto error = query(w.mid(1));
              if (error.isEmpty()) said = "Reading " + graph["profile"].toString() + ".";
              return error;
          },
-         [](const QStringList& w, const QString&) { return w.size() == 1 ? QStringList{"schema", "path", "resolve", "inspect", "browse", "near"} : QStringList(); }},
+         [this](const QStringList& w, const QString&) -> QStringList {
+             if (w.size() == 1) return {"walk", "schema", "path", "resolve", "inspect", "browse", "near"};
+             if (w.value(1) != "walk") return {};
+             if (w.size() == 2) return QStringList{"here"} + idsFromHere();
+             if (w.size() == 3)
+                 if (const auto* b = body(reach(w[2]))) {
+                     QStringList names;
+                     for (auto it = b->data.begin(); it != b->data.end(); ++it)
+                         if (it.value().toObject().contains("value")) names << it.key();
+                     return names;
+                 }
+             return {};
+         }},
         {"grep", "grep TEXT", "Search the current system by name, type or feature. Try grep ice or grep ring. The search ignores filters.",
          [](const QStringList& w) { return w.size() < 2 ? Ask{"grep for what?", "", {}} : Ask{}; },
          [this](const QStringList& w, QString& said) { return search(w.mid(1).join(' '), said); }},
@@ -194,7 +271,7 @@ Line::Line() {
              const auto of = w.value(1, state.at);
              if (!body(of)) return "There is no body " + of + ".";
              if (!paint) return "Nothing here can draw a body.";
-             if (const auto why = paint(data(), of); !why.isEmpty()) return why;
+             if (const auto why = paint(sceneData(), of); !why.isEmpty()) return why;
              said = "Rendering a picture of " + of + ".";
              return {};
          },
@@ -215,7 +292,9 @@ Line::Line() {
              const bool on = w[1].startsWith('+') || w[1].startsWith('-');
              return look([&] { from = std::clamp(on ? from + to : to, 0., double(bodies.size())); }, said);
          }},
-        {"set", "set [NAME VALUE]", "View or change saved settings. Run set to list them or set NAME none to restore a default.",
+        {"get", "get KEY", "Read a preference and its source. Try get mode or get cache.limit. Use list settings to discover keys.", none, setting, settingNames},
+        {"unset", "unset KEY", "Remove one saved preference and show the effective value. Try unset cache.limit.", none, setting, settingNames},
+        {"set", "set [KEY VALUE]", "Save one preference. Try set mode dark or set cache.limit 8GiB. Use get KEY to read it and unset KEY to clear it.",
          [this](const QStringList& w) {
              if (w.size() != 2) return Ask{};
              const auto* k = Settings::find(w[1]);
@@ -223,36 +302,7 @@ Line::Line() {
              const auto is = settings ? settings->value(w[1]) : QString();
              return Ask{"set " + w[1] + ", now " + Settings::holds(w[1], is) + ". To what?", "setting", w[1] == "mapping" ? offered("mappings") : k->options};
          },
-         [this](const QStringList& w, QString& said) -> QString {
-             if (!settings) return "Nothing here keeps settings.";
-             if (w.size() < 2) {
-                 for (const auto& k : Settings::known())
-                     if (!k.quiet) said += k.usage.leftJustified(40) + Settings::holds(k.name, settings->value(k.name)) + "\n";
-                 said += "Settings file  " + settings->file();
-                 return {};
-             }
-             const auto to = w.mid(2).join(' ');
-             if (w[1] == "mapping" && to != "none") {
-                 findMappings();
-                 if (Settings::find(w[1])->wrong(w.mid(2)).isEmpty() && !mappings.find(to)) return "There is no mapping " + to + ". There are " + mappings.names().join(", ") + ".";
-             }
-             const auto was = settings->value(w[1]);
-             if (const auto why = settings->set(w[1], to == "none" ? QString() : to); !why.isEmpty()) return why;
-             const auto is = settings->value(w[1]);
-             if (is == was) return {};
-             if (w[1] == "mapping") publishMapping();
-             if (keep) keep();
-             if (tell) tell({{"changed", "settings"}, {"to", remembered()}});
-             if (Settings::find(w[1])->quiet) return {};
-             answer.setting = {w[1], was, is};
-             said = Settings::text(w[1], is);
-             if (const auto lacks = Ray::lacks(w[1], is); !lacks.isEmpty()) said += "\n" + lacks;
-             if (w[1] == "follow" && is != "on") observe({});
-             if (w[1] == "sync" && is == "on") pickBody(controls.selection,false,controls.spot);
-             if (ray) ray->applySetting(w[1], true);
-             return {};
-         },
-         [this](const QStringList& w, const QString&) { return w.size() < 2 ? offered("settings") : QStringList(); }},
+         setting, settingNames},
         {"mapping", "mapping NAME CHANGE", "Edit a spectral mapping. Try mapping copy vegetation demo, then mapping demo band 1 at 860. Use mapping save NAME, mapping rename OLD NEW or mapping remove NAME.",
          [this](const QStringList& w) {
              const auto next = MappingEdits::next(w.mid(1), mappings);
@@ -314,7 +364,7 @@ Line::Line() {
         {"why", "why BODY.PROPERTY", "Explain how a property was determined. Use why BODY.map for Standpoint, available layers and model limits.", value,
          [this](const QStringList& w, QString& said) -> QString {
              if (!body(w[1])) return "There is no body " + w[1] + ".";
-             if (w[2] == "map" && mapped(w[1])) return surface(data(), w[1], said, answer.details);
+             if (w[2] == "map" && mapped(w[1])) return surface(sceneData(), w[1], said, answer.details);
              const auto ran = make(state, {"--why", w[1] + "." + w[2]});
              said = QString::fromUtf8(ran.out).trimmed();
              return ran.code ? QString::fromUtf8(ran.error).trimmed() : QString();
@@ -849,7 +899,16 @@ QString Line::travel(const Visit& visit, QString& said) {
     if (fly) return {}; // The displayed scene and its lighting stay in place.
     if (departure || id != shown || next.focus.data != world.focus.data) attach({});
     departure.reset();
+    // A body without an online terrain provider issues no replacement
+    // request. Withdraw only the departing visit in this private session.
+    if (next.visitId.isEmpty() && !world.visitId.isEmpty()) {
+        const auto active = terrain_offer::visit();
+        if (active == world.visitId || (!active.isEmpty() && active == surveyVisit.request))
+            QFile::remove(qEnvironmentVariable("SPLATIVERSE_TERRAIN_SESSION") + "/request.json");
+    }
     shown = id, world = next, place = to;
+    surveyVisit = {};
+    if (spot && !world.visitId.isEmpty()) surveyVisit = {world.visitId,place,world.visitId,{}};
     explain();
     if (ray->shows(world.file)) return ray->go(goal());
     if (ray->running() && !(watched && watched())) news << "Ray loads " + shown + ".";
@@ -947,7 +1006,7 @@ void Line::findPlates() {
     QStringList same;
     for (const auto& b : bodies)
         if (first[state.seed].value(b.id) == b.data) same << b.id;
-    if (pictures) plates = pictures(state.seed, data(), same);
+    if (pictures) plates = pictures(state.seed, sceneData(), same);
 }
 void Line::findMappings() {
     const auto was = mappings;
@@ -1234,6 +1293,35 @@ void Line::cancel(const QString& from) {
     ask({});
 }
 
+// Leave quotes intact for the command. A possessive in a label isn't a quote.
+static qsizetype nextSeparator(const QString& text, qsizetype start) {
+    QChar quote;
+    for (auto i = start; i < text.size(); ++i) {
+        const auto c = text[i];
+        if (c == '\\') ++i;
+        else if (!quote.isNull()) {
+            if (c == quote) quote = {};
+        } else if (c == ';') return i;
+        else if (c == '"' || (c == '\'' && (i == start || text[i-1].isSpace()))) quote = c;
+    }
+    return text.size();
+}
+
+void Line::enter(const QString& text, const QString& from, bool script) {
+    // Only a genuinely blank line repeats or cancels a prompt. Feed each
+    // statement through the same foreground queue as a separate Enter.
+    if (!text.contains(';')) {
+        take(text, from, {}, script);
+        return;
+    }
+    for (qsizetype start = 0; start < text.size();) {
+        const auto end = nextSeparator(text, start);
+        const auto command = text.mid(start, end - start).trimmed();
+        if (!command.isEmpty()) take(command, from, {}, script);
+        start = end + 1;
+    }
+}
+
 bool Line::take(const QString& line, const QString& from, const QString& pane, bool script) {
     if (suspend && suspend(line,from,pane,script)) return true;
     auto text = line.simplified(); // as somebody typed it, if it is a whole command
@@ -1288,7 +1376,7 @@ bool Line::take(const QString& line, const QString& from, const QString& pane, b
         // must never launch Ray in a browsing-only session.
         const bool finishFilm = ray && ray->running() &&
             (all == QStringList{"ray","record","stop"} || all == QStringList{"record","stop"});
-        if (preview && all.first() == "survey")
+        if (preview && (all.first() == "survey" || all.mid(0,3) == QStringList{"graph","walk","here"}))
             trouble = "Run clock pause to resolve the full scene before measuring it.";
         else if (!finishFilm && (blocked.contains(all.first()) || (!find(all.first()) && Ray::knows(all.first())) ||
             (all.first() == "clock" && (all.value(1) == "set" || all.value(1) == "step" || all.value(1) == "reset"))))
@@ -1368,7 +1456,7 @@ bool Line::finish(const QStringList& all, const QString& from, const QString& pa
             answer.details["text"] = said;
         } else if (kind == "help" && all.size() < 2) answer.summary = "all words", answer.details["text"] = said, answer.open = true;
         else if (kind == "set" && all.size() < 2) answer.summary = "all settings", answer.details["text"] = said, answer.open = true;
-        else if (kind == "set") answer.summary = said.section('\n', 0, 0), answer.notes = said.section('\n', 1).split('\n', Qt::SkipEmptyParts) + answer.notes;
+        else if (kind == "set" || kind == "unset") answer.summary = said.section('\n', 0, 0), answer.notes = said.section('\n', 1).split('\n', Qt::SkipEmptyParts) + answer.notes;
         else {
             answer.read(said);
             if (kind == "help" || (kind == "why" && pane != "values") || kind == "show") answer.open = true;
@@ -1389,7 +1477,7 @@ QString Line::help(const QStringList& about) const {
     if (about.isEmpty()) {
         QString text;
         for (const auto& w : words) text += w.usage.leftJustified(26) + "  " + helpOf(w) + "\n";
-        return text + "\nPress Tab to complete a command or argument. Press Enter on a blank line to repeat the last command.\nIf a command prompts for a missing argument, press Enter on a blank line to cancel.";
+        return text + "\nSeparate commands with a semicolon. The final semicolon is optional.\nPress Tab to complete a command or argument. Press Enter on a blank line to repeat the last command.\nIf a command prompts for a missing argument, press Enter on a blank line to cancel.";
     }
     if (about[0] == "keys") return controls.listing();
     if (about[0] == "tool" && about.size() > 1) return tools.describe(about[1]);
@@ -1402,6 +1490,16 @@ QString Line::help(const QStringList& about) const {
 
 std::pair<std::string, std::vector<std::string>> Line::complete(const std::string& typed) const {
     const auto text = QString::fromStdString(typed);
+    qsizetype offset = 0;
+    while (offset < text.size()) {
+        const auto end = nextSeparator(text, offset);
+        if (end == text.size()) break;
+        offset = end + 1;
+    }
+    if (offset) {
+        auto [result, offers] = complete(text.mid(offset).toStdString());
+        return {text.left(offset).toStdString() + result, offers};
+    }
     const auto cut = text.lastIndexOf(' ') + 1;
     const auto head = text.left(cut), start = text.mid(cut);
     // An answer goes on with the command that waits, unless a whole one begins.

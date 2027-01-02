@@ -114,7 +114,7 @@ void SessionSockets::readCommands(QLocalSocket* one) {
             if (!action.isEmpty() && !action.startsWith(':')) line.take(action,one->property("name").toString());
         }
         else if (text.startsWith('@')) line.take(text.section(' ', 1), one->property("name").toString(), text.section(' ', 0, 0).mid(1));
-        else line.take(text, one->property("name").toString());
+        else line.enter(text, one->property("name").toString());
         one->setProperty("spoken", true);
     }
     if (one->bytesAvailable() >= 65536) one->abort();

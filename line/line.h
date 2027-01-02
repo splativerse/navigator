@@ -27,6 +27,7 @@
 // and starts no program, that is up to whoever owns it.
 class Line {
     friend class ProviderJob;
+    friend class SessionPrograms;
     friend class Passage;
     friend class Observer;
     friend class SessionPose;
@@ -42,6 +43,7 @@ class Line {
     bool preview = false; // incomplete scene until clock pause resolves the full snapshot
     QString previewSheetFolder; // only during a scoped focus observation
     QString previewOnly; // detached playback query only. Empty for discovery, "-" for browsing
+    bool terrainTransfer() const { return upgrading.has_value(); }
     void previewLoaded(const QString& status);
     bool confirmPreview(const QJsonObject& view, SessionClock target);
     QJsonObject previewLights(const Line& sample) const;
@@ -70,6 +72,7 @@ class Line {
     std::function<bool(const QStringList&,const QString&,const QString&,const QString&)> submit;
     std::function<void()> interrupt;
     std::function<QString(const QStringList&)> query;
+    std::function<QString(const QString&)> walkGround;
     Ray* ray = nullptr;                                 // without it, its words are refused
     std::function<QString(const QStringList&,QString&)> program;
     std::function<bool(const QString&,const QString&,const QString&,bool)> suspend;
@@ -113,6 +116,7 @@ class Line {
         FocusFrame focus = {};
         FocusSheet layer = {};
         QJsonObject previewLights = {}; // full scene's numeric offer
+        QString visitId = {}; // session-local producer receipt, never persisted
         QJsonArray directionalLights = {}; // slots present in the loaded scene
     };
     std::function<Scene(const QJsonArray& bodies, const QString& of, const QString& place, SessionClock)> scene; // the hour can depend on the place
@@ -137,6 +141,8 @@ class Line {
     QJsonArray data() const;
     QJsonArray sceneData() const; // retain the catalogue's draw policy when rebuilding a graph
     QString begin(const QString& system); // a seed or a file. Returns a reason, or nothing
+    // Only split typed input. Programs, pane actions and queued commands stay atomic.
+    void enter(const QString& text, const QString& from, bool script = false);
     // A line from somebody. True unless it was refused. pane: which one sent it, if nobody typed it.
     bool take(const QString& text, const QString& from, const QString& pane = {}, bool script = false);
     bool takePrepared(const QString& text);
@@ -240,6 +246,13 @@ class Line {
     std::optional<Departure> departure;
     Scene world;   // of the body that Ray can show
     std::optional<Scene> resolvingPreview;
+    // Only explicit visits opt into live updates. Saved cameras and named
+    // scenes remain pinned, even if a newer prediction becomes available.
+    struct SurveyVisit {
+        QString source, target, request;
+        std::optional<Scene> prepared;
+    } surveyVisit;
+    std::optional<Scene> upgrading;
     QString place; // the last one that somebody went to
     Ray::Goal goal() const; // that place in the scene
     QMap<QString, QStringList> been; // by seed and body: the spots that somebody went to, the last one first
@@ -300,6 +313,7 @@ class Line {
     QString findBodies(QStringList asked, QString& said);
     QString around(const QString& id, QString& said);
     QString allValues(const QString& id, QString& said);
+    QString walkBody(const QString& name, const QString& property, QString& said);
     QString tree(const QString& id, bool all, QString& said);
     QString search(const QString& text, QString& said);
     static bool major(const Body& body); // has a line of its own in a tree

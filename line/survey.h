@@ -1,6 +1,7 @@
 #pragma once
 #include <QJsonObject>
 #include <QTimer>
+#include <optional>
 
 class Line;
 class Ray;
@@ -20,7 +21,9 @@ private:
     QTimer deadline;
     QString file;
     QJsonObject report;
-    QString start();
+    // No walk requests the saved survey. An empty filter walks all forms.
+    std::optional<QString> walk;
+    QString start(std::optional<QString> form = {});
     bool receive(const QJsonObject& sample);
     void refuse(const QString& why);
 };

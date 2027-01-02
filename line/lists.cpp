@@ -2,6 +2,9 @@
 // those that Tab offers where one of them is asked for, since both come from offered().
 #include "line.h"
 #include "known.h"
+#include "value_text.h"
+#include <QRegularExpression>
+#include <QSet>
 #include <QFileInfo>
 #include <QLocale>
 #include <algorithm>
@@ -37,9 +40,11 @@ QStringList Line::offered(const QString& what, const QString& at) const {
     if (what == "scenes") return Ray::scenesHere();
     if (what == "commands") return names();
     QStringList all;
-    if (what == "settings")
+    if (what == "settings") {
         for (const auto& k : Settings::known())
             if (!k.quiet) all << k.name;
+        if (tools.names().contains("cache")) all << "cache.limit" << "cache.reserve" << "cache.target" << "cache.ram" << "cache.vram";
+    }
     return all;
 }
 
@@ -145,6 +150,55 @@ QString Line::search(const QString& text, QString& said) {
     return {};
 }
 
+QString Line::walkBody(const QString& name, const QString& property, QString& said) {
+    const auto* b = body(reach(name));
+    if (!b) return "There is no live body " + name + ".";
+    QStringList path, children, clicks;
+    QSet<QString> seen;
+    std::vector<QStringList> rows;
+    static const QRegularExpression token("^[A-Za-z0-9_.-]+$");
+    const auto link = [&](const QString& relation, const Body& target) {
+        rows.push_back({relation, target.id, what(target), {}});
+        clicks << (token.match(target.id).hasMatch() ? "graph walk " + target.id : QString());
+    };
+    for (auto* p = b; p; p = body(p->parent)) {
+        if (seen.contains(p->id)) return "Cycle in the parent chain of " + b->id + ".";
+        seen.insert(p->id);
+        path.prepend(p->id);
+        if (p->parent.isEmpty()) break;
+        if (!body(p->parent)) return "Missing parent " + p->parent + ".";
+    }
+    if (property.isEmpty()) {
+        if (const auto* parent = body(b->parent)) link("parent", *parent);
+        for (const auto& child : bodies)
+            if (child.parent == b->id) children << child.id, link("child", child);
+    }
+    QJsonObject facts;
+    for (auto it = b->data.begin(); it != b->data.end(); ++it) {
+        const auto key = it.key();
+        if (!property.isEmpty() && property != key) continue;
+        const auto fact = it.value().toObject();
+        if (!fact.contains("value")) continue;
+        facts[key] = fact;
+        auto value = valueText(fact["value"], property.isEmpty() ? 6 : 15);
+        if (property.isEmpty()) value = valueCell(value);
+        const auto unit = fact["unit"].toString();
+        if (!unit.isEmpty()) value += " " + unit;
+        rows.push_back({"property", key, value, fact["origin"].toString()});
+        clicks << (token.match(b->id).hasMatch() && token.match(key).hasMatch() && has(b->id,key)
+                   ? "why " + b->id + "." + key : QString());
+    }
+    if (!property.isEmpty() && facts.isEmpty()) return "No live property " + property + " on " + b->id + ".";
+    const auto system = QFileInfo(state.seed).fileName();
+    rowsAre(system + " · " + path.join(" > ") + " · " + what(*b),
+            {"relation","name","value","origin"}, rows, clicks, int(rows.size()), said);
+    QJsonObject walk{{"system",system},{"at",state.at},{"id",b->id},{"kind",b->kind},
+                     {"path",QJsonArray::fromStringList(path)},{"properties",facts}};
+    if (property.isEmpty()) walk["children"] = QJsonArray::fromStringList(children);
+    answer.details["walk"] = walk;
+    return {};
+}
+
 QString Line::allValues(const QString& id, QString& said) {
     const auto* b = body(id);
     if (!b) return "There is no body " + id + ". There are " + ids().join(", ") + ".";
@@ -183,8 +237,14 @@ QString Line::list(const QString& of, QString& said) {
     }
     if (of == "settings") {
         for (const auto& n : names) {
+            if (n.startsWith("cache.")) {
+                row({n, "get " + n, n == "cache.target" ? "1-99%" : "MiB or GiB"}, "get " + n);
+                continue;
+            }
             const auto value = settings ? settings->value(n) : QString();
-            row({n, Settings::holds(n, value) + (value.isEmpty() ? " (default)" : ""), n == "mapping" ? mappings.names().join(" | ") : Settings::find(n)->usage.section(' ', 1)}, "set " + n);
+            const auto* option = Settings::find(n);
+            auto source = settings ? settings->property(*option)["source"].toString() : QString("default");
+            row({n, Settings::holds(n, value) + (value.isEmpty() ? " (" + source + ")" : ""), n == "mapping" ? mappings.names().join(" | ") : option->usage.section(' ', 1)}, "set " + n);
         }
         return done(number(int(names.size()), "setting"), {"setting", "now", "choices"});
     }

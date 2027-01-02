@@ -32,10 +32,12 @@ private:
     std::unique_ptr<QThread> worker;
     std::unique_ptr<QThread> siteCheck;
     bool dispatching = false, cancelled = false, stopping = false;
-    QTimer ticks, frameLimit;
+    QTimer ticks, frameLimit, surveys;
     qint64 frameRequest = 0;
     std::function<void(const QJsonObject&)> awaitingFrame;
     void sampleClock(Line& line);
+    void pollSurvey(Line& line, Ray& ray, const SessionPose& session);
+    QJsonObject previousPose;
     void cancelProvider();
     Work waiting = Work::None;
 };

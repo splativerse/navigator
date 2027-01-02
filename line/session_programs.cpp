@@ -24,22 +24,27 @@ SessionPrograms::SessionPrograms(Line& line, Ray& ray, SessionPose& session, con
     line.suspend = [this,&line](const QString& text,const QString& from,const QString& pane,bool script) {
         const auto command = text.simplified().section(' ',0,0);
         if (stopping) return true;
-        if (worker || awaitingFrame) {
+        if (worker || awaitingFrame || line.upgrading) {
             // Interactive help and exit must remain usable. A piped script
             // keeps strict order, including a final quit after its commands.
-            if (!script && (text.simplified() == "clock" || command == "help" || command == "man" || command == "quit" ||
+            if (!line.upgrading && !script && (text.simplified() == "clock" || command == "help" || command == "man" || command == "quit" ||
                             command == "exit" || command == "log" || (command == "run" && !restored))) return false;
         } else if (!line.startup.isEmpty()) {
             // Navigation and terminal input can arrive before there is a system.
             // Only run commands which cannot race either provider job.
-            static const QStringList immediate{"help","quit","set","log","navigator","graph"};
+            static const QStringList immediate{"help","quit","set","get","unset","log","navigator","graph"};
             static const QStringList browsing{"at","up","list","tree","where","values","pan","filter"};
-            if (immediate.contains(command) || (line.startup.value("phase") == "scene" && browsing.contains(command))) return false;
+            if ((immediate.contains(command) && !text.simplified().section(' ',1,1).startsWith("cache.")) ||
+                (line.startup.value("phase") == "scene" && browsing.contains(command))) return false;
         } else if (dispatching || !runner.blocking() || command == "run") return false;
         if (held.size()<256) held.enqueue({text,from,pane,script});
         else line.tell({{"refused","Foreground input queue full."},{"from",from}});
         return true;
     };
+    if (!qEnvironmentVariableIsEmpty("SPLATIVERSE_TERRAIN_SESSION")) {
+        surveys.callOnTimeout([this,&line,&ray,&session] { pollSurvey(line,ray,session); });
+        surveys.start(750);
+    }
     line.interrupt = [this] { cancelProvider(); };
     runner.occupied = [this] { return bool(worker) || bool(awaitingFrame); };
     runner.interrupt = [this] { if (waiting == Work::Provider) cancelProvider(); };
@@ -147,6 +152,7 @@ void SessionPrograms::checkSiteCapabilities(Line& line) {
 
 void SessionPrograms::shutdown() {
     stopping = true;
+    surveys.stop();
     ticks.stop();
     frameLimit.stop();
     awaitingFrame = {};
@@ -164,7 +170,7 @@ void SessionPrograms::shutdown() {
 void SessionPrograms::drain(Line& line) {
     // A phase change can release browsing commands and leave others queued.
     // Retry each pending command at most once on this pass.
-    for (auto left = held.size(); left > 0 && !held.isEmpty() && !runner.blocking() && !worker && !awaitingFrame && !stopping; --left) {
+    for (auto left = held.size(); left > 0 && !held.isEmpty() && !runner.blocking() && !worker && !awaitingFrame && !line.upgrading && !stopping; --left) {
         const auto input = held.dequeue();
         line.take(input.text,input.from,input.pane,input.script);
         if (!worker) line.flushFollow();
